@@ -102,9 +102,13 @@ class SalesReportController extends Controller
             ->where('status', 'completed')
             ->whereBetween('completed_at', [$from, $to]);
 
-        $dailySales = (clone $sales)
-            ->selectRaw("{$localDateExpression} as sale_date, COUNT(*) as sale_count, SUM(total) as sales_total", $localDateBindings)
-            ->groupByRaw($localDateExpression, $localDateBindings)
+        $salesByLocalDate = (clone $sales)
+            ->selectRaw("{$localDateExpression} as sale_date, total", $localDateBindings);
+        $dailySales = DB::query()
+            ->fromSub($salesByLocalDate, 'sales_by_local_date')
+            ->select('sale_date')
+            ->selectRaw('COUNT(*) as sale_count, SUM(total) as sales_total')
+            ->groupBy('sale_date')
             ->orderBy('sale_date')
             ->get();
         $salesSummary = (clone $sales)

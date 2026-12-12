@@ -2,13 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Models\Customer;
 use App\Models\Payment;
 use App\Models\Role;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\ServiceJob;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class SalesReportingTest extends TestCase
@@ -28,6 +32,25 @@ class SalesReportingTest extends TestCase
         $firstSale = $this->sale($cashier, 'RPT-001', 100, 'completed', '2026-03-10 10:00:00');
         $secondSale = $this->sale($cashier, 'RPT-002', 50, 'completed', '2026-03-10 12:00:00');
         $this->sale($cashier, 'RPT-003', 900, 'voided', '2026-03-10 13:00:00');
+        $firstSale->update([
+            'subtotal' => 110,
+            'discount_amount' => 10,
+        ]);
+        $customer = Customer::query()->create([
+            'customer_number' => 'RPT-CUS-001',
+            'name' => 'Service report customer',
+        ]);
+        $serviceJob = ServiceJob::query()->create([
+            'job_number' => 'RPT-JOB-001',
+            'customer_id' => $customer->id,
+            'device_type' => 'Installation',
+            'reported_problem' => 'Service report fixture.',
+            'service_price' => 50,
+            'status' => 'completed',
+            'payment_status' => 'paid',
+            'created_by' => $cashier->id,
+        ]);
+        $secondSale->update(['service_job_id' => $serviceJob->id]);
         Payment::query()->create([
             'sale_id' => $firstSale->id,
             'method' => 'cash',
@@ -41,6 +64,16 @@ class SalesReportingTest extends TestCase
             'amount' => 50,
             'status' => 'completed',
             'paid_at' => '2026-03-10 12:00:00',
+        ]);
+        SaleItem::query()->create([
+            'sale_id' => $secondSale->id,
+            'item_type' => 'service',
+            'description' => 'Installation labor',
+            'quantity' => 1,
+            'unit_price' => 50,
+            'unit_cost' => 0,
+            'discount_amount' => 0,
+            'line_total' => 50,
         ]);
         SaleItem::query()->create([
             'sale_id' => $firstSale->id,
@@ -63,7 +96,40 @@ class SalesReportingTest extends TestCase
             ->assertSee('Test product')
             ->assertSee('Cash')
             ->assertSee('Card')
+            ->assertDontSee('Installation labor')
             ->assertDontSee('₱1,050.00');
+    }
+
+    public function test_empty_report_returns_zero_totals_and_groups_by_the_local_date_alias(): void
+    {
+        $reportUser = $this->userWithRole('hr_staff');
+        $dailySalesSql = null;
+        $dailySalesBindings = [];
+
+        DB::listen(function (QueryExecuted $query) use (&$dailySalesSql, &$dailySalesBindings): void {
+            $sql = strtolower($query->sql);
+
+            if (str_contains($sql, 'as sale_date') && str_contains($sql, 'group by')) {
+                $dailySalesSql = $sql;
+                $dailySalesBindings = $query->bindings;
+            }
+        });
+
+        $this->actingAs($reportUser)->getJson(route('reports.sales.data', [
+            'from' => '2026-03-10',
+            'to' => '2026-03-10',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('saleCount', 0)
+            ->assertJsonPath('salesTotal', 0)
+            ->assertJsonPath('averageSale', 0)
+            ->assertJsonPath('dailySales', [])
+            ->assertJsonPath('paymentBreakdown', [])
+            ->assertJsonPath('topProducts', []);
+
+        $this->assertNotNull($dailySalesSql);
+        $this->assertStringContainsString('group by "sale_date"', $dailySalesSql);
+        $this->assertSame(4, count($dailySalesBindings));
     }
 
     public function test_report_data_endpoint_returns_fresh_local_day_aggregates_without_caching(): void
