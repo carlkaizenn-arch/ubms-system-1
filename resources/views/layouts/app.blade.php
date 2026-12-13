@@ -116,7 +116,7 @@
                 </div>
             </header>
 
-            <main class="page-content">
+            <main class="page-content {{ request()->routeIs('services.*') ? 'service-page' : '' }}">
                 @yield('content')
             </main>
         </div>

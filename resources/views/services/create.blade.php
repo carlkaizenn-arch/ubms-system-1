@@ -19,9 +19,9 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route('services.store') }}" enctype="multipart/form-data" class="panel form-panel service-form">
+    <form method="POST" action="{{ route('services.store') }}" enctype="multipart/form-data" class="panel form-panel service-form service-job-create-form">
         @csrf
-        <label class="form-field"><span>Job type</span>
+        <label class="form-field service-job-type-field"><span>Job type</span>
             <select name="job_type" id="service-job-type" required>
                 <option value="repair" @selected(old('job_type', 'repair') === 'repair')>Repair</option>
                 <option value="installation" @selected(old('job_type') === 'installation')>Installation</option>

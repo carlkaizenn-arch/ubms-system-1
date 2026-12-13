@@ -22,9 +22,9 @@
         </div>
     @endif
 
-    <section class="panel form-panel">
+    <section class="panel form-panel service-catalog-entry">
         <h2>Add service category</h2>
-        <form method="POST" action="{{ route('services.catalog.store') }}" class="service-form-grid">
+        <form method="POST" action="{{ route('services.catalog.store') }}" class="service-form-grid service-catalog-form">
             @csrf
             <label class="form-field"><span>Service code</span><input name="service_code" value="{{ old('service_code') }}" maxlength="60" required></label>
             <label class="form-field"><span>Service name</span><input name="name" value="{{ old('name') }}" maxlength="255" required></label>
@@ -54,7 +54,7 @@
             <button class="button button-secondary" type="submit">Apply</button>
         </form>
         <div class="table-scroll">
-            <table class="data-table">
+            <table class="data-table service-catalog-table">
                 <thead><tr><th>Code / service</th><th>Category</th><th>Type</th><th>Rate</th><th>Duration</th><th>Availability</th><th>Update</th></tr></thead>
                 <tbody>
                     @forelse ($services as $service)

@@ -538,6 +538,40 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .service-action-panel { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .service-action-panel .form-field { width: 100%; margin: 0; }
 .service-history-panel { margin-top: 14px; }
+.service-page { display: flex; flex-direction: column; gap: 14px; }
+.service-page > .page-heading, .service-page > .notice { margin: 0; }
+.service-page > .page-heading { align-items: center; }
+.service-page .page-heading-actions { align-items: center; justify-content: flex-end; margin-left: auto; }
+.service-page .inventory-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.service-page .inventory-stats > div { min-width: 0; min-height: 82px; justify-content: center; padding: 13px 14px; }
+.service-page .inventory-stats span { font-size: 11px; line-height: 1.35; }
+.service-page .inventory-stats strong { font-size: 21px; font-variant-numeric: tabular-nums; }
+.service-page .user-admin-list-heading { align-items: flex-start; padding: 18px 20px 14px; }
+.service-page .service-detail-grid, .service-page .service-work-grid { margin: 0; }
+.service-page .service-history-panel { margin: 0; }
+.service-page .service-detail-card dl > div { grid-template-columns: minmax(120px, .36fr) minmax(0, 1fr); align-items: start; }
+.service-page .service-action-panel .button { align-self: flex-start; }
+.service-job-filters { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(145px, 1fr) minmax(155px, 1fr) minmax(150px, 1fr) auto; align-items: end; }
+.service-job-filters > .search-control { width: 100%; min-width: 0; max-width: none; }
+.service-job-filters > select, .service-job-filters > .form-field { width: 100%; min-width: 0; margin: 0; }
+.service-job-filters > .form-field input { min-height: 39px; }
+.service-job-filters > .button { white-space: nowrap; }
+.service-job-table { min-width: 1050px; }
+.service-job-table td { vertical-align: middle; white-space: normal; line-height: 1.45; }
+.service-job-table td:first-child { white-space: nowrap; }
+.service-job-create-form { padding: 22px; }
+.service-job-create-form > .service-job-type-field { width: min(360px, 100%); }
+.service-job-create-form > .role-options { width: 100%; }
+.service-job-create-form > .button { align-self: flex-start; min-width: 190px; }
+.service-catalog-entry h2 { margin: 0 0 15px; color: #203550; font-size: 17px; }
+.service-catalog-form { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
+.service-catalog-form > .button { justify-self: start; }
+.service-catalog-form textarea { width: 100%; min-height: 84px; padding: 10px 11px; border: 1px solid #dbe3ee; border-radius: 9px; color: #243650; background: #fff; font: inherit; font-size: 13px; resize: vertical; }
+.service-catalog-form textarea:focus { border-color: #75a8f3; outline: 0; box-shadow: 0 0 0 3px rgba(23,105,232,.08); }
+.service-catalog-table { min-width: 1050px; }
+.service-catalog-table td { vertical-align: middle; white-space: normal; }
+.service-catalog-table input, .service-catalog-table select, .service-catalog-table textarea { width: 100%; min-width: 115px; min-height: 40px; padding: 8px 9px; border: 1px solid #dbe3ee; border-radius: 8px; color: #243650; background: #fff; font: inherit; font-size: 12px; }
+.service-catalog-table textarea { min-height: 68px; resize: vertical; }
 
 @media (max-width: 1100px) {
     .sidebar { width: 215px; flex-basis: 215px; }
@@ -545,6 +579,7 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .form-layout { grid-template-columns: 1fr; }
     .finance-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .service-page .inventory-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
     .auth-page { padding: 0; background: #fff; }
@@ -640,7 +675,22 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .service-detail-grid, .service-work-grid { grid-template-columns: 1fr; }
     .service-form-grid { grid-template-columns: 1fr; }
     .service-full-field { grid-column: auto; }
+    .service-page { gap: 12px; }
+    .service-page > .page-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
+    .service-page .page-heading-actions { width: 100%; justify-content: flex-start; margin-left: 0; }
+    .service-page .inventory-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .service-page .inventory-stats > div { min-height: 74px; }
+    .service-job-filters { grid-template-columns: 1fr; align-items: stretch; padding: 12px; }
+    .service-job-filters > .search-control, .service-job-filters > select, .service-job-filters > .form-field, .service-job-filters > .button { width: 100%; }
+    .service-page .service-detail-card dl > div { grid-template-columns: minmax(100px, .42fr) minmax(0, 1fr); }
+    .service-job-create-form { padding: 15px; }
+    .service-catalog-form { grid-template-columns: 1fr; }
+    .service-catalog-form > .service-full-field { grid-column: auto; }
+    .service-catalog-form > .button { justify-self: stretch; }
     .page-footer { flex-direction: column; gap: 5px; }
+}
+@media (max-width: 420px) {
+    .service-page .service-detail-card dl > div { grid-template-columns: 1fr; gap: 3px; }
 }
 @media print {
     body, .app-page { background: #fff; }

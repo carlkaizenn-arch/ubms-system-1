@@ -9,15 +9,17 @@
             <h1>Service jobs</h1>
             <p>Track repairs and installations from intake through completion.</p>
         </div>
-        @if (auth()->user()->hasPermission('services.create'))
-            <a class="button button-primary" href="{{ route('services.create') }}">＋ New job</a>
-        @endif
-        @if (auth()->user()->hasPermission('services.manage'))
-            <a class="button button-secondary" href="{{ route('services.catalog.index') }}">Manage service rates</a>
-        @endif
+        <div class="page-heading-actions">
+            @if (auth()->user()->hasPermission('services.create'))
+                <a class="button button-primary" href="{{ route('services.create') }}">＋ New job</a>
+            @endif
+            @if (auth()->user()->hasPermission('services.manage'))
+                <a class="button button-secondary" href="{{ route('services.catalog.index') }}">Manage service rates</a>
+            @endif
+        </div>
     </section>
 
-    <section class="inventory-stats">
+    <section class="inventory-stats service-job-stats">
         <div><span>Pending jobs</span><strong data-pending-job-count>{{ number_format($pendingJobCount) }}</strong></div>
         <div><span>Ongoing jobs</span><strong data-ongoing-job-count>{{ number_format($ongoingJobCount) }}</strong></div>
         <div><span>Awaiting payment</span><strong data-awaiting-payment-count>{{ number_format($awaitingPaymentCount) }}</strong></div>
@@ -66,7 +68,7 @@
     @endforeach
 
     <section class="panel inventory-panel">
-        <form class="inventory-filters" method="GET" action="{{ route('services.index') }}">
+        <form class="inventory-filters service-job-filters" method="GET" action="{{ route('services.index') }}">
             <label class="search-control"><span aria-hidden="true">⌕</span><input type="search" name="search" value="{{ $search }}" placeholder="Search job, customer, device, or serial"></label>
             <select name="job_type" aria-label="Filter by job type">
                 @foreach (['all' => 'All job types', 'repair' => 'Repair', 'installation' => 'Installation'] as $value => $label)
@@ -82,7 +84,7 @@
             <button class="button button-secondary" type="submit">Apply</button>
         </form>
         <div class="table-scroll">
-            <table class="data-table">
+            <table class="data-table service-job-table">
                 <thead><tr><th>Job</th><th>Customer</th><th>Type</th><th>Device / installation</th><th>Assigned employees</th><th>Scheduled / expected</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                     @forelse ($jobs as $job)
