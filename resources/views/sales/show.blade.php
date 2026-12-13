@@ -47,13 +47,14 @@
         </div>
         <div class="table-scroll">
             <table class="data-table">
-                <thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead>
+                <thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Discount</th><th>Line total</th></tr></thead>
                 <tbody>
                     @foreach ($sale->items as $item)
                         <tr>
                             <td>{{ $item->description }}</td>
                             <td>{{ number_format((float) $item->quantity, 3) }}</td>
                             <td>₱{{ number_format((float) $item->unit_price, 2) }}</td>
+                            <td>₱{{ number_format((float) $item->discount_amount, 2) }}</td>
                             <td>₱{{ number_format((float) $item->line_total, 2) }}</td>
                         </tr>
                     @endforeach
@@ -63,6 +64,9 @@
         <div class="receipt-totals">
             <div><span>{{ (float) $sale->tax_amount > 0 ? 'VATable sales (excl. VAT)' : 'Subtotal' }}</span><strong>₱{{ number_format((float) $sale->subtotal, 2) }}</strong></div>
             <div><span>{{ (float) $sale->tax_amount > 0 ? 'VAT (12% included)' : 'Tax' }}</span><strong>₱{{ number_format((float) $sale->tax_amount, 2) }}</strong></div>
+            @if ((float) $sale->discount_amount > 0)
+                <div><span>Discount applied (already reflected in total)</span><strong>₱{{ number_format((float) $sale->discount_amount, 2) }}</strong></div>
+            @endif
             <div class="receipt-total"><span>{{ (float) $sale->tax_amount > 0 ? 'Total (VAT inclusive)' : 'Total payable' }}</span><strong>₱{{ number_format((float) $sale->total, 2) }}</strong></div>
             <div><span>Paid</span><strong>₱{{ number_format($amountPaid, 2) }}</strong></div>
             <div><span>Remaining balance</span><strong>₱{{ number_format($balanceDue, 2) }}</strong></div>

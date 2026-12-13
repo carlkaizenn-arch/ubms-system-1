@@ -86,7 +86,7 @@ class StockTransferController extends Controller
         abort_unless($source->location_type === WarehouseLocation::TYPE_WAREHOUSE, 404);
         $product = Product::query()->with('unit:id,abbreviation')->findOrFail($validated['product_id']);
         abort_unless($product->tracks_inventory, 404);
-        $availableMilliUnits = $stockLedger->availableMilliUnits($product, $source);
+        $availableMilliUnits = $stockLedger->availableForAllocationMilliUnits($product, $source);
 
         return response()->json([
             'available_stock' => number_format($availableMilliUnits / 1000, 3, '.', ''),
@@ -287,7 +287,7 @@ class StockTransferController extends Controller
             foreach ($items as $item) {
                 $product = $products->get($item->product_id);
                 $quantityMilliUnits = (int) round((float) $item->quantity * 1000);
-                $availableMilliUnits = $stockLedger->availableMilliUnits($product, $source);
+                $availableMilliUnits = $stockLedger->availableForAllocationMilliUnits($product, $source);
 
                 if (! $product->is_active
                     || ! $product->tracks_inventory

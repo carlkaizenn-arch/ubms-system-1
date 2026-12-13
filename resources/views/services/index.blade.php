@@ -12,48 +12,58 @@
         @if (auth()->user()->hasPermission('services.create'))
             <a class="button button-primary" href="{{ route('services.create') }}">＋ New job</a>
         @endif
+        @if (auth()->user()->hasPermission('services.manage'))
+            <a class="button button-secondary" href="{{ route('services.catalog.index') }}">Manage service rates</a>
+        @endif
     </section>
 
     <section class="inventory-stats">
-        <div><span>Open jobs</span><strong data-open-job-count>{{ number_format($openJobCount) }}</strong></div>
+        <div><span>Pending jobs</span><strong data-pending-job-count>{{ number_format($pendingJobCount) }}</strong></div>
+        <div><span>Ongoing jobs</span><strong data-ongoing-job-count>{{ number_format($ongoingJobCount) }}</strong></div>
+        <div><span>Awaiting payment</span><strong data-awaiting-payment-count>{{ number_format($awaitingPaymentCount) }}</strong></div>
         <div><span>Completed jobs</span><strong data-completed-job-count>{{ number_format($completedJobCount) }}</strong></div>
-        <div><span>Jobs in view</span><strong>{{ number_format($jobs->total()) }}</strong></div>
+        <div><span>Available technicians</span><strong data-available-technician-count>{{ number_format($availableTechnicianCount) }}</strong></div>
+        <div><span>Available installers</span><strong data-available-installer-count>{{ number_format($availableInstallerCount) }}</strong></div>
     </section>
 
-    @if ($technicians->isNotEmpty())
-        <section class="panel inventory-panel">
-            <div class="user-admin-list-heading">
-                <div>
-                    <span class="panel-kicker">EMPLOYEE TECHNICIANS</span>
-                    <h2>Technician availability &amp; workload</h2>
-                    <p>Availability reflects current assignments and today's recorded attendance.</p>
+    @foreach ([['Technicians', $technicians, 'completed_repairs_count'], ['Installers', $installers, null]] as [$employeeType, $employees, $completedCountField])
+        @if ($employees->isNotEmpty())
+            <section class="panel inventory-panel">
+                <div class="user-admin-list-heading">
+                    <div>
+                        <span class="panel-kicker">EMPLOYEE {{ strtoupper($employeeType) }}</span>
+                        <h2>{{ $employeeType }} availability &amp; workload</h2>
+                        <p>Availability reflects active assignments, attendance, approved leave, and the work schedule for today.</p>
+                    </div>
                 </div>
-            </div>
-            <div class="table-scroll">
-                <table class="data-table">
-                    <thead><tr><th>Technician</th><th>Attendance today</th><th>Availability</th><th>Active jobs</th><th>Completed repairs</th><th>Current assignments</th></tr></thead>
-                    <tbody>
-                        @foreach ($technicians as $technician)
-                            <tr>
-                                <td><strong>{{ $technician->fullName() }}</strong></td>
-                                <td>{{ $technician->attendance_status_label }}</td>
-                                <td><span class="status-badge {{ $technician->is_available ? 'status-active' : ($technician->availability_status === 'Busy' ? 'status-pending' : 'status-inactive') }}">{{ $technician->availability_status }}</span></td>
-                                <td>{{ number_format((int) $technician->active_service_job_count) }}</td>
-                                <td>{{ number_format((int) $technician->completed_repairs_count) }}</td>
-                                <td>
-                                    @forelse ($technician->serviceAssignments as $assignment)
-                                        <a class="table-action" href="{{ route('services.show', $assignment->serviceJob) }}">{{ $assignment->serviceJob->job_number }}</a>@if (! $loop->last), @endif
-                                    @empty
-                                        —
-                                    @endforelse
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </section>
-    @endif
+                <div class="table-scroll">
+                    <table class="data-table">
+                        <thead><tr><th>{{ $employeeType }}</th><th>Attendance today</th><th>Availability</th><th>Active jobs</th>@if ($completedCountField)<th>Completed repairs</th>@endif<th>Current assignments</th></tr></thead>
+                        <tbody>
+                            @foreach ($employees as $employee)
+                                <tr>
+                                    <td><strong>{{ $employee->fullName() }}</strong></td>
+                                    <td>{{ $employee->attendance_status_label }}</td>
+                                    <td><span class="status-badge {{ $employee->is_available ? 'status-active' : ($employee->availability_status === 'Busy' ? 'status-pending' : 'status-inactive') }}">{{ $employee->availability_status }}</span></td>
+                                    <td>{{ number_format((int) $employee->active_service_job_count) }}</td>
+                                    @if ($completedCountField)
+                                        <td>{{ number_format((int) $employee->{$completedCountField}) }}</td>
+                                    @endif
+                                    <td>
+                                        @forelse ($employee->serviceAssignments as $assignment)
+                                            <a class="table-action" href="{{ route('services.show', $assignment->serviceJob) }}">{{ $assignment->serviceJob->job_number }}</a>@if (! $loop->last), @endif
+                                        @empty
+                                            —
+                                        @endforelse
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        @endif
+    @endforeach
 
     <section class="panel inventory-panel">
         <form class="inventory-filters" method="GET" action="{{ route('services.index') }}">
@@ -64,15 +74,16 @@
                 @endforeach
             </select>
             <select name="status" aria-label="Filter by service job status">
-                @foreach (['all' => 'All statuses', 'pending' => 'Pending', 'scheduled' => 'Scheduled', 'diagnosed' => 'Diagnosed', 'in_progress' => 'In progress', 'waiting_for_parts' => 'Waiting for parts', 'completed' => 'Completed', 'sales_order_created' => 'Sales order created', 'closed' => 'Paid / Closed', 'released' => 'Released', 'cancelled' => 'Cancelled'] as $value => $label)
+                @foreach (['all' => 'All statuses', 'pending' => 'Pending', 'assigned' => 'Assigned', 'scheduled' => 'Scheduled', 'diagnosed' => 'Diagnosed', 'in_progress' => 'In progress', 'waiting_for_parts' => 'Waiting for parts', 'awaiting_payment' => 'Awaiting payment', 'completed' => 'Completed', 'sales_order_created' => 'Legacy sales order created', 'closed' => 'Legacy closed', 'released' => 'Released', 'cancelled' => 'Cancelled'] as $value => $label)
                     <option value="{{ $value }}" @selected($status === $value)>{{ $label }}</option>
                 @endforeach
             </select>
+            <label class="form-field"><span class="sr-only">Scheduled date</span><input type="date" name="scheduled_date" value="{{ $scheduledDate }}" aria-label="Filter by scheduled date"></label>
             <button class="button button-secondary" type="submit">Apply</button>
         </form>
         <div class="table-scroll">
             <table class="data-table">
-                <thead><tr><th>Job</th><th>Customer</th><th>Type</th><th>Device / installation</th><th>Technicians</th><th>Scheduled / expected</th><th>Status</th><th>Action</th></tr></thead>
+                <thead><tr><th>Job</th><th>Customer</th><th>Type</th><th>Device / installation</th><th>Assigned employees</th><th>Scheduled / expected</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                     @forelse ($jobs as $job)
                         <tr data-service-job-id="{{ $job->id }}">
@@ -81,7 +92,7 @@
                             <td><span class="status-badge {{ $job->job_type === 'installation' ? 'status-pending' : 'status-inactive' }}">{{ str($job->job_type)->title() }}</span></td>
                             <td>
                                 @if ($job->job_type === 'installation')
-                                    {{ str($job->installation_category)->replace('_', ' ')->title() }}
+                                    {{ $job->service?->name ?? str($job->installation_category)->replace('_', ' ')->title() }}
                                     {{ $job->installation_address }}
                                     <small>{{ $job->scheduled_at?->setTimezone(config('app.business_timezone'))->format('M j, Y g:i A') ?? 'Not scheduled' }}</small>
                                 @else
@@ -97,7 +108,7 @@
                                 @endforelse
                             </td>
                             <td>{{ ($job->scheduled_at ?? $job->expected_completion_at)?->setTimezone(config('app.business_timezone'))->format('M j, Y') ?? '—' }}</td>
-                            <td><span data-service-job-status class="status-badge {{ in_array($job->status, ['completed', 'sales_order_created', 'closed', 'released']) ? 'status-active' : 'status-inactive' }}">{{ str($job->status)->replace('_', ' ')->title() }}</span></td>
+                            <td><span data-service-job-status class="status-badge {{ in_array($job->status, ['completed', 'sales_order_created', 'closed', 'released']) ? 'status-active' : (in_array($job->status, ['awaiting_payment', 'waiting_for_parts']) ? 'status-pending' : 'status-inactive') }}">{{ str($job->status)->replace('_', ' ')->title() }}</span></td>
                             <td><a class="table-action" href="{{ route('services.show', $job) }}">Open job</a></td>
                         </tr>
                     @empty
@@ -146,8 +157,12 @@
                     }
 
                     const updates = await response.json();
-                    document.querySelector('[data-open-job-count]').textContent = Number(updates.openJobCount).toLocaleString();
+                    document.querySelector('[data-pending-job-count]').textContent = Number(updates.pendingJobCount).toLocaleString();
+                    document.querySelector('[data-ongoing-job-count]').textContent = Number(updates.ongoingJobCount).toLocaleString();
+                    document.querySelector('[data-awaiting-payment-count]').textContent = Number(updates.awaitingPaymentCount).toLocaleString();
                     document.querySelector('[data-completed-job-count]').textContent = Number(updates.completedJobCount).toLocaleString();
+                    document.querySelector('[data-available-technician-count]').textContent = Number(updates.availableTechnicianCount).toLocaleString();
+                    document.querySelector('[data-available-installer-count]').textContent = Number(updates.availableInstallerCount).toLocaleString();
 
                     for (const job of updates.changedJobs) {
                         const row = document.querySelector(`[data-service-job-id="${job.id}"]`);
@@ -156,7 +171,8 @@
                         if (badge) {
                             badge.textContent = job.statusLabel;
                             badge.classList.toggle('status-active', ['completed', 'sales_order_created', 'closed', 'released'].includes(job.status));
-                            badge.classList.toggle('status-inactive', !['completed', 'sales_order_created', 'closed', 'released'].includes(job.status));
+                            badge.classList.toggle('status-pending', ['awaiting_payment', 'waiting_for_parts'].includes(job.status));
+                            badge.classList.toggle('status-inactive', !['completed', 'sales_order_created', 'closed', 'released', 'awaiting_payment', 'waiting_for_parts'].includes(job.status));
                         }
                     }
 

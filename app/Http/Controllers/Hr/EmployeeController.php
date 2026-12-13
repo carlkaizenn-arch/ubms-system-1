@@ -7,7 +7,9 @@ use App\Models\ActivityLog;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\EmployeeDocument;
+use App\Models\EmployeeServiceCompensationRate;
 use App\Models\Position;
+use App\Models\Service;
 use App\Models\User;
 use App\Models\WorkSchedule;
 use App\Services\Hr\EmployeeDocumentStorage;
@@ -75,11 +77,13 @@ class EmployeeController extends Controller
         $validated = $this->validateEmployee($request);
         $canManageSalary = $request->user()->hasPermission('payroll.manage');
         $workSchedules = $validated['work_schedules'] ?? null;
+        $serviceCompensationRates = $validated['service_compensation_rates'] ?? null;
         $newDocuments = array_values(array_filter(
             $validated['new_documents'] ?? [],
             fn (array $document): bool => ($document['file'] ?? null) instanceof UploadedFile,
         ));
         unset($validated['work_schedules']);
+        unset($validated['service_compensation_rates']);
         unset($validated['new_documents']);
 
         if (! $canManageSalary) {
@@ -88,7 +92,7 @@ class EmployeeController extends Controller
 
         $storedPaths = [];
         try {
-            $employee = DB::transaction(function () use ($validated, $request, $canManageSalary, $workSchedules, $newDocuments, $documentStorage, &$storedPaths): Employee {
+            $employee = DB::transaction(function () use ($validated, $request, $canManageSalary, $workSchedules, $serviceCompensationRates, $newDocuments, $documentStorage, &$storedPaths): Employee {
                 $employee = Employee::query()->create($validated + [
                     'employee_number' => 'TMP-'.Str::uuid(),
                     'basic_salary' => $canManageSalary ? $validated['basic_salary'] : 0,
@@ -98,6 +102,10 @@ class EmployeeController extends Controller
 
                 if (is_array($workSchedules)) {
                     $this->syncWorkSchedules($employee, $workSchedules);
+                }
+
+                if ($canManageSalary && is_array($serviceCompensationRates)) {
+                    $this->syncServiceCompensationRates($employee, $serviceCompensationRates);
                 }
 
                 $documentStorage->storeMany($employee, $newDocuments, $request->user(), $storedPaths);
@@ -134,11 +142,13 @@ class EmployeeController extends Controller
         $validated = $this->validateEmployee($request, $employee);
         $canManageSalary = $request->user()->hasPermission('payroll.manage');
         $workSchedules = $validated['work_schedules'] ?? null;
+        $serviceCompensationRates = $validated['service_compensation_rates'] ?? null;
         $newDocuments = array_values(array_filter(
             $validated['new_documents'] ?? [],
             fn (array $document): bool => ($document['file'] ?? null) instanceof UploadedFile,
         ));
         unset($validated['work_schedules']);
+        unset($validated['service_compensation_rates']);
         unset($validated['new_documents']);
 
         if (! $canManageSalary) {
@@ -147,12 +157,16 @@ class EmployeeController extends Controller
 
         $storedPaths = [];
         try {
-            DB::transaction(function () use ($validated, $employee, $request, $workSchedules, $newDocuments, $documentStorage, &$storedPaths): void {
+            DB::transaction(function () use ($validated, $employee, $request, $workSchedules, $serviceCompensationRates, $canManageSalary, $newDocuments, $documentStorage, &$storedPaths): void {
                 $lockedEmployee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
                 $lockedEmployee->update($validated);
 
                 if (is_array($workSchedules)) {
                     $this->syncWorkSchedules($lockedEmployee, $workSchedules);
+                }
+
+                if ($canManageSalary && is_array($serviceCompensationRates)) {
+                    $this->syncServiceCompensationRates($lockedEmployee, $serviceCompensationRates);
                 }
 
                 $documentStorage->storeMany($lockedEmployee, $newDocuments, $request->user(), $storedPaths);
@@ -195,6 +209,7 @@ class EmployeeController extends Controller
             'emergency_contact_phone' => ['nullable', 'string', 'max:40'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'position_id' => ['nullable', 'integer', 'exists:positions,id'],
+            'service_specializations' => ['nullable', 'string', 'max:2000'],
             'employment_type' => ['required', Rule::in(['full_time', 'part_time', 'contract', 'temporary'])],
             'status' => ['required', Rule::in(['active', 'on_leave', 'terminated'])],
             'hired_at' => ['nullable', 'date'],
@@ -213,6 +228,21 @@ class EmployeeController extends Controller
         if ($request->user()->hasPermission('payroll.manage')) {
             $rules['basic_salary'] = ['required', 'numeric', 'min:0', 'decimal:0,2'];
             $rules['service_fee_per_completed_repair'] = ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'];
+            $rules['service_compensation_rates'] = ['nullable', 'array'];
+            $rules['service_compensation_rates.*'] = ['required', 'array:service_id,amount'];
+            $rules['service_compensation_rates.*.service_id'] = [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists('services', 'id')->where('job_type', 'installation')->where('is_active', true),
+            ];
+            $rules['service_compensation_rates.*.amount'] = [
+                'nullable',
+                'numeric',
+                'min:0',
+                'decimal:0,2',
+                'max:999999999999.99',
+            ];
         }
 
         $validated = $request->validate($rules);
@@ -229,6 +259,20 @@ class EmployeeController extends Controller
 
         if ($positionCode !== 'TECHNICIAN') {
             $validated['service_fee_per_completed_repair'] = null;
+        }
+
+        if ($positionCode !== null && ! in_array($positionCode, ['TECHNICIAN', 'INSTALLER'], true)) {
+            $validated['service_specializations'] = null;
+        } else {
+            $validated['service_specializations'] = $this->normalizeSpecializations(
+                $validated['service_specializations'] ?? null,
+            );
+        }
+
+        if (isset($validated['service_compensation_rates']) && $positionCode !== 'INSTALLER') {
+            throw ValidationException::withMessages([
+                'service_compensation_rates' => 'Installation compensation rates can only be configured for an employee with the Installer position.',
+            ]);
         }
 
         if (($validated['user_id'] ?? null) !== null
@@ -266,6 +310,7 @@ class EmployeeController extends Controller
     {
         $employee?->loadMissing([
             'workSchedules',
+            'serviceCompensationRates',
             'documents' => fn ($query) => $query->orderByDesc('uploaded_at')->orderByDesc('id'),
         ]);
         $today = now()->toDateString();
@@ -281,6 +326,14 @@ class EmployeeController extends Controller
             'documentTypes' => EmployeeDocument::types(),
             'departments' => Department::query()->where('is_active', true)->orderBy('name')->get(),
             'positions' => Position::query()->where('is_active', true)->orderBy('title')->get(),
+            'installationServices' => Service::query()
+                ->where('job_type', 'installation')
+                ->where('is_active', true)
+                ->orderBy('category')
+                ->orderBy('name')
+                ->get(['id', 'service_code', 'name', 'category']),
+            'serviceCompensationRatesByService' => ($employee?->serviceCompensationRates ?? collect())
+                ->keyBy('service_id'),
             'userAccounts' => User::query()
                 ->where('is_active', true)
                 ->where(function (Builder $query) use ($employee): void {
@@ -335,5 +388,46 @@ class EmployeeController extends Controller
                 'effective_from' => $today,
             ]);
         }
+    }
+
+    /**
+     * @param  array<int|string, array{service_id: int|string, amount?: string|float|int|null}>  $rates
+     */
+    private function syncServiceCompensationRates(Employee $employee, array $rates): void
+    {
+        foreach ($rates as $rate) {
+            $serviceId = (int) $rate['service_id'];
+            $amount = trim((string) ($rate['amount'] ?? ''));
+            $query = EmployeeServiceCompensationRate::query()
+                ->where('employee_id', $employee->id)
+                ->where('service_id', $serviceId);
+
+            if ($amount === '') {
+                $query->delete();
+
+                continue;
+            }
+
+            $query->updateOrCreate(
+                ['employee_id' => $employee->id, 'service_id' => $serviceId],
+                ['amount' => $amount],
+            );
+        }
+    }
+
+    /**
+     * @return list<string>|null
+     */
+    private function normalizeSpecializations(?string $specializations): ?array
+    {
+        $values = collect(preg_split('/[\r\n,]+/u', $specializations ?? '') ?: [])
+            ->map(fn (string $specialization): string => trim($specialization))
+            ->filter()
+            ->map(fn (string $specialization): string => mb_substr($specialization, 0, 80))
+            ->unique(fn (string $specialization): string => mb_strtolower($specialization))
+            ->values()
+            ->all();
+
+        return $values === [] ? null : $values;
     }
 }

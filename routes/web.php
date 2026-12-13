@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\DatabaseInfoController;
 use App\Http\Controllers\Admin\SystemSettingsController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
@@ -33,6 +34,8 @@ use App\Http\Controllers\Reports\SalesReportController;
 use App\Http\Controllers\Sales\CustomerController;
 use App\Http\Controllers\Sales\SaleController;
 use App\Http\Controllers\Sales\SalePaymentController;
+use App\Http\Controllers\Services\ServiceCatalogController;
+use App\Http\Controllers\Services\ServiceJobAttachmentController;
 use App\Http\Controllers\Services\ServiceJobController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -71,6 +74,10 @@ Route::middleware(['auth', 'permission:users.manage'])
         Route::post('/', [UserController::class, 'store'])->name('store');
         Route::put('/{user}', [UserController::class, 'update'])->name('update');
     });
+
+Route::get('/admin/db-info', DatabaseInfoController::class)
+    ->middleware(['auth', 'permission:users.manage'])
+    ->name('admin.db-info');
 
 Route::middleware(['auth', 'permission:settings.manage'])
     ->prefix('/admin/settings')
@@ -339,6 +346,16 @@ Route::middleware(['auth', 'permission:services.view'])
         Route::get('/', [ServiceJobController::class, 'index'])->name('index');
         Route::get('/status-updates', [ServiceJobController::class, 'statusUpdates'])->name('status-updates');
     });
+
+Route::middleware(['auth', 'permission:services.manage'])
+    ->prefix('/services/catalog')
+    ->name('services.catalog.')
+    ->group(function (): void {
+        Route::get('/', [ServiceCatalogController::class, 'index'])->name('index');
+        Route::post('/', [ServiceCatalogController::class, 'store'])->name('store');
+        Route::put('/{service}', [ServiceCatalogController::class, 'update'])->whereNumber('service')->name('update');
+    });
+
 Route::get('/services/{serviceJob}', [ServiceJobController::class, 'show'])
     ->middleware('auth')
     ->name('services.show');
@@ -346,9 +363,19 @@ Route::get('/services/{serviceJob}', [ServiceJobController::class, 'show'])
 Route::post('/services/{serviceJob}/assignments', [ServiceJobController::class, 'assign'])
     ->middleware(['auth', 'permission:services.assign'])
     ->name('services.assignments.store');
+Route::put('/services/{serviceJob}/schedule', [ServiceJobController::class, 'schedule'])
+    ->middleware(['auth', 'permission:services.assign'])
+    ->name('services.schedule');
 Route::post('/services/{serviceJob}/updates', [ServiceJobController::class, 'update'])
     ->middleware('auth')
     ->name('services.updates.store');
+Route::post('/services/{serviceJob}/attachments', [ServiceJobAttachmentController::class, 'store'])
+    ->middleware('auth')
+    ->name('services.attachments.store');
+Route::get('/services/{serviceJob}/attachments/{attachment}', [ServiceJobAttachmentController::class, 'download'])
+    ->whereNumber('attachment')
+    ->middleware('auth')
+    ->name('services.attachments.download');
 Route::post('/services/{serviceJob}/parts', [ServiceJobController::class, 'recordPart'])
     ->middleware(['auth', 'permission:services.parts.record'])
     ->name('services.parts.store');

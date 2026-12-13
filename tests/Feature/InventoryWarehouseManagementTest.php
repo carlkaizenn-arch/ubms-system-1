@@ -3,10 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Customer;
 use App\Models\InventoryBalance;
 use App\Models\InventoryMovement;
 use App\Models\Product;
 use App\Models\Role;
+use App\Models\ServiceJob;
+use App\Models\ServicePartUsed;
 use App\Models\StockTransfer;
 use App\Models\Unit;
 use App\Models\User;
@@ -98,6 +101,50 @@ class InventoryWarehouseManagementTest extends TestCase
         $this->assertSame('3.000', $this->balance($firstProduct, $source));
         $this->assertSame('5.000', $this->balance($secondProduct, $source));
         $this->assertSame('0.000', $this->balance($firstProduct, $destination));
+        $this->assertSame('approved', $transfer->fresh()->status);
+    }
+
+    public function test_transfer_cannot_dispatch_service_reserved_stock(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $source = WarehouseLocation::query()->where('code', 'WH-001')->firstOrFail();
+        $destination = WarehouseLocation::query()->where('code', 'WH-002')->firstOrFail();
+        $product = $this->product('RESERVED-TRANSFER-001');
+        $this->receiveStock($product, $source, 5, $administrator);
+        $customer = Customer::query()->create([
+            'customer_number' => 'CUS-RESERVED-TRANSFER',
+            'name' => 'Transfer Reservation Customer',
+        ]);
+        $job = ServiceJob::query()->create([
+            'job_number' => 'JOB-RESERVED-TRANSFER',
+            'customer_id' => $customer->id,
+            'device_type' => 'Laptop',
+            'reported_problem' => 'Needs a replacement part.',
+            'service_price' => 100,
+            'status' => 'in_progress',
+            'payment_status' => 'unpaid',
+        ]);
+        ServicePartUsed::query()->create([
+            'service_job_id' => $job->id,
+            'product_id' => $product->id,
+            'warehouse_location_id' => $source->id,
+            'recorded_by' => $administrator->id,
+            'quantity' => 4,
+            'unit_cost' => 100,
+            'usage_type' => 'repair_part',
+            'notes' => 'Reserved for repair.',
+        ]);
+        $transfer = $this->createTransfer($administrator, $product, $source, $destination, 2);
+        $this->actingAs($administrator)->post(route('inventory.transfers.approve', $transfer))->assertRedirect();
+
+        $this->actingAs($administrator)
+            ->from(route('inventory.transfers.show', $transfer))
+            ->post(route('inventory.transfers.dispatch', $transfer))
+            ->assertRedirect(route('inventory.transfers.show', $transfer))
+            ->assertSessionHasErrors('items');
+
+        $this->assertSame('5.000', $this->balance($product, $source));
+        $this->assertSame('0.000', $this->balance($product, $destination));
         $this->assertSame('approved', $transfer->fresh()->status);
     }
 

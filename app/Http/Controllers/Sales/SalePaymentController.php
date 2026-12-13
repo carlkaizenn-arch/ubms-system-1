@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Sales;
 
 use App\Http\Controllers\Controller;
 use App\Models\Sale;
+use App\Services\Hr\EmployeeServiceFeeAccrual;
 use App\Services\SalePaymentService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -11,8 +12,12 @@ use Illuminate\Validation\Rule;
 
 class SalePaymentController extends Controller
 {
-    public function store(Request $request, Sale $sale, SalePaymentService $payments): RedirectResponse
-    {
+    public function store(
+        Request $request,
+        Sale $sale,
+        SalePaymentService $payments,
+        EmployeeServiceFeeAccrual $serviceFeeAccrual,
+    ): RedirectResponse {
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
             'payment_method' => ['required', Rule::in(['cash', 'card', 'bank_transfer', 'mobile_wallet'])],
@@ -34,6 +39,7 @@ class SalePaymentController extends Controller
             $request->user(),
             $request->ip(),
             $request->userAgent(),
+            $serviceFeeAccrual,
         );
 
         return redirect()

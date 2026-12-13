@@ -29,6 +29,7 @@ class RolePermissionSeeder extends Seeder
             'services.update' => ['services', 'Update assigned service jobs'],
             'services.parts.record' => ['services', 'Record parts used'],
             'services.bill' => ['services', 'Bill completed service jobs'],
+            'services.manage' => ['services', 'Manage service categories and rates'],
             'employees.view' => ['employees', 'View employee profiles'],
             'employees.manage' => ['employees', 'Manage employees'],
             'attendance.view' => ['attendance', 'View attendance'],

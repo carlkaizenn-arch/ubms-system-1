@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'terminated_at',
     'basic_salary',
     'service_fee_per_completed_repair',
+    'service_specializations',
     'profile_photo_path',
 ])]
 class Employee extends Model
@@ -43,6 +44,8 @@ class Employee extends Model
             'terminated_at' => 'date',
             'basic_salary' => 'decimal:2',
             'service_fee_per_completed_repair' => 'decimal:2',
+            'service_fee_per_completed_installation' => 'decimal:2',
+            'service_specializations' => 'array',
         ];
     }
 
@@ -113,6 +116,11 @@ class Employee extends Model
     public function serviceFeeEarnings(): HasMany
     {
         return $this->hasMany(EmployeeServiceFeeEarning::class);
+    }
+
+    public function serviceCompensationRates(): HasMany
+    {
+        return $this->hasMany(EmployeeServiceCompensationRate::class);
     }
 
     public function cashAdvances(): HasMany

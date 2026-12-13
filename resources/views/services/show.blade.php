@@ -7,10 +7,45 @@
         <div>
             <p class="eyebrow">{{ $job->job_type === 'installation' ? 'INSTALLATION SERVICE' : 'REPAIR SERVICE' }}</p>
             <h1>{{ $job->job_number }}</h1>
-            <p>{{ $job->customer->name }} · {{ $job->device_type }} · {{ str($job->status)->replace('_', ' ')->title() }}</p>
+            <p>{{ $job->customer->name }} · {{ $job->service?->name ?? $job->device_type }} · {{ str($job->status)->replace('_', ' ')->title() }}</p>
         </div>
         <a class="button button-secondary" href="{{ route('services.index') }}">Back to jobs</a>
     </section>
+
+    @if ($customerServiceHistory->isNotEmpty())
+        <section class="panel service-history-panel">
+            <h2>Customer service history</h2>
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead><tr><th>Job</th><th>Service / device</th><th>Type</th><th>Status</th><th>Created</th></tr></thead>
+                    <tbody>
+                        @foreach ($customerServiceHistory as $historyJob)
+                            <tr>
+                                <td><a class="table-action" href="{{ route('services.show', $historyJob) }}">{{ $historyJob->job_number }}</a></td>
+                                <td>{{ $historyJob->service?->name ?? $historyJob->device_type }}</td>
+                                <td>{{ str($historyJob->job_type)->title() }}</td>
+                                <td>{{ str($historyJob->status)->replace('_', ' ')->title() }}</td>
+                                <td>{{ $historyJob->created_at->setTimezone(config('app.business_timezone'))->format('M j, Y') }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    @endif
+
+    @if (auth()->user()->hasPermission('services.assign') && in_array($job->status, ['pending', 'assigned', 'scheduled'], true))
+        <section class="panel service-history-panel">
+            <h2>Service schedule</h2>
+            <form method="POST" action="{{ route('services.schedule', $job) }}" class="service-action-form">
+                @csrf
+                @method('PUT')
+                <label class="form-field"><span>Scheduled date and time</span><input name="scheduled_at" type="datetime-local" min="{{ now(config('app.business_timezone'))->format('Y-m-d\TH:i') }}" value="{{ old('scheduled_at', $job->scheduled_at?->setTimezone(config('app.business_timezone'))->format('Y-m-d\TH:i')) }}" required></label>
+                <label class="form-field"><span>Scheduling note</span><input name="notes" maxlength="2000"></label>
+                <button class="button button-secondary" type="submit">Save schedule</button>
+            </form>
+        </section>
+    @endif
 
     @if (session('status'))
         <div class="notice notice-success" role="status">{{ session('status') }}</div>
@@ -28,12 +63,19 @@
             <dl>
                 <div><dt>Customer</dt><dd>{{ $job->customer->name }}</dd></div>
                 <div><dt>Contact</dt><dd>{{ $job->customer_contact ?? '—' }}</dd></div>
+                @if ($job->service)
+                    <div><dt>Configured service</dt><dd>{{ $job->service->name }} · {{ $job->service->category }}</dd></div>
+                @endif
                 @if ($job->job_type === 'installation')
                     <div><dt>Installation type</dt><dd>{{ str($job->installation_category)->replace('_', ' ')->title() }}</dd></div>
                     <div><dt>Installation address</dt><dd>{{ $job->installation_address }}</dd></div>
+                    <div><dt>Site requirements</dt><dd>{{ $job->site_requirements ?: '—' }}</dd></div>
                     <div><dt>Scheduled</dt><dd>{{ $job->scheduled_at?->setTimezone(config('app.business_timezone'))->format('M j, Y g:i A') ?? '—' }}</dd></div>
                     <div><dt>Installation notes</dt><dd>{{ $job->service_notes ?: '—' }}</dd></div>
                     <div><dt>Labor fee</dt><dd>₱{{ number_format((float) $job->service_price, 2) }}</dd></div>
+                    @if ((float) $job->service_discount > 0)
+                        <div><dt>Service discount</dt><dd>₱{{ number_format((float) $job->service_discount, 2) }}</dd></div>
+                    @endif
                     <div><dt>Customer sign-off</dt><dd>{{ $job->customer_signoff_name ?: ($job->customer_signoff_confirmed ? 'Confirmed' : 'Pending') }}</dd></div>
                     @if ($job->customer_signoff_notes)
                         <div><dt>Sign-off notes</dt><dd>{{ $job->customer_signoff_notes }}</dd></div>
@@ -41,9 +83,15 @@
                 @else
                     <div><dt>Device</dt><dd>{{ trim($job->device_brand.' '.$job->device_model) ?: $job->device_type }}</dd></div>
                     <div><dt>Serial number</dt><dd>{{ $job->serial_number ?? '—' }}</dd></div>
+                    <div><dt>Device condition</dt><dd>{{ $job->device_condition ?: '—' }}</dd></div>
+                    <div><dt>Accessories received</dt><dd>{{ $job->accessories_received ?: '—' }}</dd></div>
                     <div><dt>Reported problem</dt><dd>{{ $job->reported_problem }}</dd></div>
                     <div><dt>Requested service</dt><dd>{{ $job->requested_service ?: '—' }}</dd></div>
+                    <div><dt>Diagnosis</dt><dd>{{ $job->diagnosis ?: '—' }}</dd></div>
                     <div><dt>Quoted price</dt><dd>₱{{ number_format((float) $job->service_price, 2) }}</dd></div>
+                    @if ((float) $job->service_discount > 0)
+                        <div><dt>Service discount</dt><dd>₱{{ number_format((float) $job->service_discount, 2) }}</dd></div>
+                    @endif
                     <div><dt>Expected completion</dt><dd>{{ $job->expected_completion_at?->setTimezone(config('app.business_timezone'))->format('M j, Y') ?? '—' }}</dd></div>
                 @endif
                 <div><dt>Payment status</dt><dd>{{ str($job->payment_status)->replace('_', ' ')->title() }}</dd></div>
@@ -57,16 +105,16 @@
             <h2>Assignment history</h2>
             @forelse ($job->assignments as $assignment)
                 <div class="service-history-item">
-                    <strong>{{ $assignment->employee?->fullName() ?? $assignment->technician?->name ?? 'Former technician' }}</strong>
+                    <strong>{{ $assignment->employee?->fullName() ?? $assignment->technician?->name ?? 'Former employee' }}</strong>
                     <span>{{ $assignment->assigned_at->format('M j, Y g:i A') }}{{ $assignment->ended_at ? ' – '.$assignment->ended_at->format('M j, Y g:i A') : ' · Active' }}</span>
                 </div>
             @empty
-                <p class="muted-copy">No technician has been assigned.</p>
+                <p class="muted-copy">No service employee has been assigned.</p>
             @endforelse
-            @if (auth()->user()->hasPermission('services.assign') && ! in_array($job->status, ['completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true))
+            @if (auth()->user()->hasPermission('services.assign') && ! in_array($job->status, ['service_finished', 'awaiting_payment', 'completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true))
                 <form method="POST" action="{{ route('services.assignments.store', $job) }}" class="service-action-form">
                     @csrf
-                    <label class="form-field"><span>Assign or reassign technician</span>
+                    <label class="form-field"><span>Assign or reassign {{ $job->job_type === 'installation' ? 'installers' : 'technician' }}</span>
                         @if ($job->job_type === 'installation')
                             <select name="assignees[]" multiple required size="5">
                                 @foreach ($technicians as $technician)
@@ -77,7 +125,7 @@
                                     >{{ $technician->fullName() }} — {{ $technician->availability_status }} · {{ $technician->active_service_job_count }} active jobs</option>
                                 @endforeach
                             </select>
-                            <small>Use Ctrl (Windows) or Command (Mac) to select multiple technicians.</small>
+                            <small>Use Ctrl (Windows) or Command (Mac) to select multiple installers for a larger project.</small>
                         @else
                             <select name="assignee" required>
                                 <option value="" disabled selected hidden>Choose technician</option>
@@ -92,17 +140,17 @@
                         @endif
                     </label>
                     <label class="form-field"><span>Assignment note</span><input name="notes" maxlength="2000"></label>
-                    <p class="muted-copy">Absent, on-leave, or busy technicians cannot be assigned. Attendance not recorded is shown separately.</p>
-                    <button class="button button-secondary" type="submit">Assign technician</button>
+                    <p class="muted-copy">Availability checks attendance, approved leave, work schedules, specialization, and active assignments.</p>
+                    <button class="button button-secondary" type="submit">Save assignment</button>
                 </form>
             @endif
         </div>
     </section>
 
-    @if ($job->status === 'completed' && $job->sale_id === null && auth()->user()->hasPermission('services.bill'))
+    @if (in_array($job->status, ['service_finished', 'awaiting_payment', 'completed'], true) && $job->sale_id === null && auth()->user()->hasPermission('services.bill'))
         <section class="panel service-history-panel">
             <h2>Create linked sales order</h2>
-            <p>This completed job does not yet have an order. Previously issued installation stock will not be deducted a second time.</p>
+            <p>This finished job does not yet have an order. Stock already deducted will not be charged to inventory twice.</p>
             <form method="POST" action="{{ route('services.orders.store', $job) }}">
                 @csrf
                 <button class="button button-primary" type="submit">Create sales order</button>
@@ -147,27 +195,27 @@
     @endif
 
     <section class="service-work-grid">
-        @if ($canUpdateJob && ! in_array($job->status, ['completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true))
+        @if ($canUpdateJob && ! in_array($job->status, ['service_finished', 'awaiting_payment', 'completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true))
             <form method="POST" action="{{ route('services.updates.store', $job) }}" class="panel service-action-panel">
                 @csrf
                 <h2>Update job</h2>
                 <label class="form-field"><span>Status</span><select name="status" id="service-job-status" required>@foreach ($statusOptions as $value => $label)<option value="{{ $value }}" @selected($job->status === $value)>{{ $label }}</option>@endforeach</select></label>
-                @if (isset($statusOptions['completed']) && $job->job_type === 'repair')
-                    <p class="muted-copy">Completing the repair creates its linked sales order and makes the technician available for another job. The order follows the normal payment and revenue rules.</p>
-                @elseif (isset($statusOptions['completed']))
-                    <p class="muted-copy">Completing the installation records the sign-off, issues the linked sales order, and makes assigned technicians available. The installation closes after the order is fully paid.</p>
+                @if (isset($statusOptions['service_finished']) && $job->job_type === 'repair')
+                    <p class="muted-copy">Finishing the repair creates its linked sales order and releases the technician. The transaction remains open until the customer pays the balance in full.</p>
+                @elseif (isset($statusOptions['service_finished']))
+                    <p class="muted-copy">Finishing the installation records the customer sign-off, consumes the reserved stock, creates one linked sales order, and releases assigned installers. The job completes only after full payment.</p>
                 @else
                     <p class="muted-copy">
                         @if ($job->status !== 'in_progress')
-                            Move the job to In progress.
+                            Progress the job through assignment, scheduling, diagnosis, and in-progress work.
                         @endif
                         @if (! $hasActiveAssignment)
-                            Assign an active technician.
+                            Assign an available service employee.
                         @endif
-                        Completion requires both steps.
+                        Work cannot be finished without an active assignment.
                     </p>
                 @endif
-                @if ($job->job_type === 'installation' && isset($statusOptions['completed']))
+                @if ($job->job_type === 'installation' && isset($statusOptions['service_finished']))
                     <div id="installation-signoff-fields" hidden>
                         <label class="form-field"><span>Customer sign-off name (or confirm below)</span><input name="customer_signoff_name" maxlength="255"></label>
                         <label class="role-options"><input type="checkbox" name="customer_signoff_confirmed" value="1"> Customer sign-off confirmed</label>
@@ -179,10 +227,10 @@
             </form>
         @endif
 
-        @if (auth()->user()->hasPermission('services.parts.record') && ! in_array($job->status, ['completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true))
+        @if (auth()->user()->hasPermission('services.parts.record') && ! in_array($job->status, ['service_finished', 'awaiting_payment', 'completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true))
             <form method="POST" action="{{ route('services.parts.store', $job) }}" class="panel service-action-panel">
                 @csrf
-                <h2>Record parts used</h2>
+                <h2>{{ $job->job_type === 'installation' ? 'Reserve products and materials' : 'Reserve repair parts' }}</h2>
                 <label class="form-field">
                     <span>Inventory item</span>
                     <select name="product_id" id="service-part-product" required>
@@ -228,7 +276,7 @@
                 @endif
                 <label class="form-field"><span>Quantity</span><input name="quantity" id="service-part-quantity" type="number" min="0.001" step="0.001" value="{{ old('quantity') }}" required></label>
                 <label class="form-field"><span>Usage note</span><input name="notes" maxlength="1000" required></label>
-                <button class="button button-primary" id="service-part-submit" type="submit">Record parts</button>
+                <button class="button button-primary" id="service-part-submit" type="submit">Reserve inventory</button>
             </form>
         @endif
     </section>
@@ -250,16 +298,16 @@
                                 @if ($part->removed_at)
                                     Removed{{ $part->return_inventory_movement_id ? ' · Stock returned' : '' }}
                                 @elseif ($part->inventory_movement_id)
-                                    Issued
+                                    Consumed
                                 @else
-                                    Pending issue
+                                    Reserved
                                 @endif
                             </td>
                             <td>{{ $part->notes }}</td>
                             <td>
                                 @if (! $part->removed_at
                                     && auth()->user()->hasPermission('services.parts.record')
-                                    && ! in_array($job->status, ['completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true))
+                                    && ! in_array($job->status, ['service_finished', 'awaiting_payment', 'completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true))
                                     <form method="POST" action="{{ route('services.parts.destroy', [$job, $part]) }}">
                                         @csrf
                                         @method('DELETE')
@@ -275,6 +323,37 @@
             </div>
         </section>
     @endif
+
+    <section class="panel service-history-panel">
+        <h2>Supporting attachments</h2>
+        @if ($job->attachments->isNotEmpty())
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead><tr><th>File</th><th>Size</th><th>Uploaded by</th><th>Date</th><th>Action</th></tr></thead>
+                    <tbody>
+                        @foreach ($job->attachments as $attachment)
+                            <tr>
+                                <td>{{ $attachment->original_name }}</td>
+                                <td>{{ number_format($attachment->size_bytes / 1024, 1) }} KB</td>
+                                <td>{{ $attachment->uploadedBy?->name ?? 'System' }}</td>
+                                <td>{{ $attachment->uploaded_at->setTimezone(config('app.business_timezone'))->format('M j, Y g:i A') }}</td>
+                                <td><a class="table-action" href="{{ route('services.attachments.download', [$job, $attachment]) }}">Download</a></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @else
+            <p class="muted-copy">No attachments have been uploaded.</p>
+        @endif
+        @if ($canUpdateJob)
+            <form method="POST" action="{{ route('services.attachments.store', $job) }}" enctype="multipart/form-data" class="service-action-form">
+                @csrf
+                <label class="form-field"><span>Add documents or device photos (up to 5 files, 10 MB each)</span><input name="attachments[]" type="file" accept=".pdf,.jpg,.jpeg,.png,.docx" multiple required></label>
+                <button class="button button-secondary" type="submit">Upload attachments</button>
+            </form>
+        @endif
+    </section>
 
     <section class="panel service-history-panel">
         <h2>Job timeline</h2>
@@ -294,7 +373,7 @@
         const installationSignoffFields = document.querySelector('#installation-signoff-fields');
         if (serviceJobStatus && installationSignoffFields) {
             const updateSignoffVisibility = () => {
-                const isCompleting = serviceJobStatus.value === 'completed';
+                const isCompleting = serviceJobStatus.value === 'service_finished';
                 installationSignoffFields.hidden = !isCompleting;
                 installationSignoffFields.querySelectorAll('input, textarea').forEach((input) => {
                     input.disabled = !isCompleting;

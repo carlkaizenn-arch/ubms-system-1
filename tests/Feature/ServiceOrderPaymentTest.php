@@ -62,7 +62,7 @@ class ServiceOrderPaymentTest extends TestCase
                 'release' => 'The device can only be released after its linked sales order is fully paid.',
             ]);
 
-        $this->assertSame('completed', $job->fresh()->status);
+        $this->assertSame('awaiting_payment', $job->fresh()->status);
         $this->assertNull($job->fresh()->released_at);
 
         $this->actingAs($cashier)->post(route('sales.payments.store', $sale), [
@@ -197,13 +197,14 @@ class ServiceOrderPaymentTest extends TestCase
             'assigned_by' => $cashier->id,
             'assigned_at' => now(),
         ]);
+        $job->update(['status' => 'assigned']);
 
         $this->actingAs($cashier)->post(route('services.updates.store', $job), [
             'status' => 'in_progress',
             'notes' => 'Repair started.',
         ])->assertRedirect();
         $this->actingAs($cashier)->post(route('services.updates.store', $job), [
-            'status' => 'completed',
+            'status' => 'service_finished',
             'notes' => 'Repair completed.',
         ])->assertRedirect();
 

@@ -5,6 +5,7 @@ namespace App\Services\Inventory;
 use App\Models\InventoryBalance;
 use App\Models\InventoryMovement;
 use App\Models\Product;
+use App\Models\ServicePartUsed;
 use App\Models\User;
 use App\Models\WarehouseLocation;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,18 @@ class StockLedger
             ->value('quantity');
 
         return (int) round((float) ($quantity ?? 0) * 1000);
+    }
+
+    public function availableForAllocationMilliUnits(Product $product, WarehouseLocation $location): int
+    {
+        $reservedMilliUnits = (int) round((float) ServicePartUsed::query()
+            ->where('product_id', $product->id)
+            ->where('warehouse_location_id', $location->id)
+            ->whereNull('inventory_movement_id')
+            ->whereNull('removed_at')
+            ->sum('quantity') * 1000);
+
+        return max(0, $this->availableMilliUnits($product, $location) - $reservedMilliUnits);
     }
 
     public function change(

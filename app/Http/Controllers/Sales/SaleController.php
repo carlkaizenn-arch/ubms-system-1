@@ -155,7 +155,7 @@ class SaleController extends Controller
                     "items.{$index}.quantity",
                 );
                 $quantityMilliUnits = (int) round((float) $item['quantity'] * 1000);
-                $stockMilliUnits = $stockLedger->availableMilliUnits($product, $store);
+                $stockMilliUnits = $stockLedger->availableForAllocationMilliUnits($product, $store);
 
                 if ($product->tracks_inventory && $stockMilliUnits < $quantityMilliUnits) {
                     throw ValidationException::withMessages([

@@ -6,6 +6,8 @@
     @php($selectedPositionId = old('position_id', $employee?->position_id))
     @php($selectedPosition = $positions->firstWhere('id', (int) $selectedPositionId))
     @php($serviceFeePositionSelected = $selectedPosition?->code === 'TECHNICIAN')
+    @php($serviceEmployeePositionSelected = in_array($selectedPosition?->code, ['TECHNICIAN', 'INSTALLER'], true))
+    @php($installerPositionSelected = $selectedPosition?->code === 'INSTALLER')
 
     <section class="page-heading">
         <div>
@@ -97,10 +99,44 @@
                 @endif
             </div>
             <label class="full-field">Home address<textarea name="address" rows="2" maxlength="2000">{{ old('address', $employee?->address) }}</textarea></label>
+            <label class="full-field" id="employee-service-specializations-field" @if (! $serviceEmployeePositionSelected) hidden @endif>
+                Service specializations
+                <textarea id="employee-service-specializations-input" name="service_specializations" rows="2" maxlength="2000" @disabled(! $serviceEmployeePositionSelected)>{{ old('service_specializations', implode(', ', $employee?->service_specializations ?? [])) }}</textarea>
+                <small class="panel-footnote">Enter configurable skill tags separated by commas, such as cellphone repair, laptop diagnostics, or solar systems.</small>
+            </label>
             <div class="form-grid">
                 <label>Emergency contact name<input name="emergency_contact_name" value="{{ old('emergency_contact_name', $employee?->emergency_contact_name) }}" maxlength="255"></label>
                 <label>Emergency contact phone<input name="emergency_contact_phone" type="tel" value="{{ old('emergency_contact_phone', $employee?->emergency_contact_phone) }}" maxlength="40"></label>
             </div>
+            @if ($canManageSalary)
+                <fieldset class="full-field" id="employee-installation-rates-field" @if (! $installerPositionSelected) hidden @endif>
+                    <legend>Installation compensation rates</legend>
+                    <p class="panel-footnote">Optional per-employee rates are earned only after the assigned installation is finished and the customer has paid in full. Cashiers cannot edit these rates.</p>
+                    @forelse ($installationServices as $service)
+                        <label class="form-field">
+                            <span>{{ $service->category }} · {{ $service->name }}</span>
+                            <input
+                                type="hidden"
+                                name="service_compensation_rates[{{ $service->id }}][service_id]"
+                                value="{{ $service->id }}"
+                                @disabled(! $installerPositionSelected)
+                            >
+                            <input
+                                type="number"
+                                name="service_compensation_rates[{{ $service->id }}][amount]"
+                                min="0"
+                                max="999999999999.99"
+                                step="0.01"
+                                placeholder="No additional compensation"
+                                value="{{ old('service_compensation_rates.'.$service->id.'.amount', $serviceCompensationRatesByService->get($service->id)?->amount) }}"
+                                @disabled(! $installerPositionSelected)
+                            >
+                        </label>
+                    @empty
+                        <p class="muted-copy">Create active installation categories in the service catalog before configuring rates.</p>
+                    @endforelse
+                </fieldset>
+            @endif
             <section class="full-field employee-document-section">
                 <div class="employee-document-heading">
                     <div><strong>Employee Documents</strong><p class="panel-footnote">PDF, JPG, JPEG, PNG, or DOCX · up to 10 MB per file · access is restricted to employee administrators.</p></div>
@@ -192,15 +228,35 @@
             const positionSelect = document.getElementById('employee-position');
             const serviceFeeField = document.getElementById('employee-service-fee-field');
             const serviceFeeInput = document.getElementById('employee-service-fee-input');
+            const specializationsField = document.getElementById('employee-service-specializations-field');
+            const specializationsInput = document.getElementById('employee-service-specializations-input');
+            const installationRatesField = document.getElementById('employee-installation-rates-field');
 
-            if (positionSelect && serviceFeeField && serviceFeeInput) {
+            if (positionSelect) {
                 const updateServiceFeeVisibility = () => {
-                    const isTechnician = positionSelect.selectedOptions[0]?.dataset.positionCode === 'TECHNICIAN';
-                    serviceFeeField.hidden = !isTechnician;
-                    serviceFeeInput.disabled = !isTechnician;
+                    const positionCode = positionSelect.selectedOptions[0]?.dataset.positionCode;
+                    const isTechnician = positionCode === 'TECHNICIAN';
+                    const isServiceEmployee = isTechnician || positionCode === 'INSTALLER';
+                    const isInstaller = positionCode === 'INSTALLER';
+                    if (serviceFeeField && serviceFeeInput) {
+                        serviceFeeField.hidden = !isTechnician;
+                        serviceFeeInput.disabled = !isTechnician;
 
-                    if (!isTechnician) {
-                        serviceFeeInput.value = '';
+                        if (!isTechnician) {
+                            serviceFeeInput.value = '';
+                        }
+                    }
+
+                    if (specializationsField && specializationsInput) {
+                        specializationsField.hidden = !isServiceEmployee;
+                        specializationsInput.disabled = !isServiceEmployee;
+                    }
+
+                    if (installationRatesField) {
+                        installationRatesField.hidden = !isInstaller;
+                        installationRatesField.querySelectorAll('input').forEach((input) => {
+                            input.disabled = !isInstaller;
+                        });
                     }
                 };
 

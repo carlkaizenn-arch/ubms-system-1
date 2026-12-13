@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'job_number',
@@ -19,12 +18,17 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'device_brand',
     'device_model',
     'serial_number',
+    'device_condition',
+    'accessories_received',
+    'diagnosis',
     'reported_problem',
     'requested_service',
     'service_price',
+    'service_discount',
     'expected_completion_at',
     'installation_address',
     'installation_category',
+    'site_requirements',
     'scheduled_at',
     'status',
     'payment_status',
@@ -43,6 +47,7 @@ class ServiceJob extends Model
     {
         return [
             'service_price' => 'decimal:2',
+            'service_discount' => 'decimal:2',
             'expected_completion_at' => 'datetime',
             'scheduled_at' => 'datetime',
             'completed_at' => 'datetime',
@@ -59,6 +64,11 @@ class ServiceJob extends Model
     public function sale(): BelongsTo
     {
         return $this->belongsTo(Sale::class);
+    }
+
+    public function service(): BelongsTo
+    {
+        return $this->belongsTo(Service::class);
     }
 
     public function creator(): BelongsTo
@@ -81,9 +91,14 @@ class ServiceJob extends Model
         return $this->hasMany(ServicePartUsed::class);
     }
 
-    public function serviceFeeEarning(): HasOne
+    public function serviceFeeEarnings(): HasMany
     {
-        return $this->hasOne(EmployeeServiceFeeEarning::class);
+        return $this->hasMany(EmployeeServiceFeeEarning::class);
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(ServiceJobAttachment::class);
     }
 
     public function completedBy(): BelongsTo

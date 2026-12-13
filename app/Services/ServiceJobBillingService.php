@@ -69,11 +69,11 @@ class ServiceJobBillingService
                 return $sale;
             }
 
-            if ($job->status !== 'completed') {
+            if (! in_array($job->status, ['service_finished', 'awaiting_payment', 'completed'], true)) {
                 throw ValidationException::withMessages([
                     'order' => $job->job_type === 'installation'
-                        ? 'Only completed installations can have a sales order.'
-                        : 'Only completed repairs can have a sales order.',
+                        ? 'Only finished installations can have a sales order.'
+                        : 'Only finished repairs can have a sales order.',
                 ]);
             }
 
@@ -129,6 +129,13 @@ class ServiceJobBillingService
             $lines = [];
             $grossTotalCents = 0;
             $servicePriceCents = (int) round((float) $job->service_price * 100);
+            $serviceDiscountCents = (int) round((float) $job->service_discount * 100);
+
+            if ($serviceDiscountCents > $servicePriceCents) {
+                throw ValidationException::withMessages([
+                    'service_discount' => 'The service discount cannot exceed the service charge.',
+                ]);
+            }
 
             if ($job->job_type === 'installation'
                 && ! $parts->contains(fn (ServicePartUsed $part): bool => $part->usage_type === 'installed_product')) {
@@ -138,7 +145,7 @@ class ServiceJobBillingService
             }
 
             if ($servicePriceCents > 0) {
-                $grossTotalCents += $servicePriceCents;
+                $grossTotalCents += $servicePriceCents - $serviceDiscountCents;
             }
 
             foreach ($parts as $part) {
@@ -205,7 +212,7 @@ class ServiceJobBillingService
                 'cashier_id' => $cashier->id,
                 'status' => 'pending_payment',
                 'subtotal' => $subtotalCents / 100,
-                'discount_amount' => 0,
+                'discount_amount' => $serviceDiscountCents / 100,
                 'tax_amount' => $taxCents / 100,
                 'total' => $grossTotalCents / 100,
                 'tendered_amount' => 0,
@@ -216,7 +223,7 @@ class ServiceJobBillingService
             $sale->sale_number = 'SVC-'.now()->format('Ymd').'-'.str_pad((string) $sale->id, 8, '0', STR_PAD_LEFT);
             $sale->save();
 
-            if ($servicePriceCents > 0) {
+            if ($servicePriceCents > 0 || $serviceDiscountCents > 0) {
                 SaleItem::query()->create([
                     'sale_id' => $sale->id,
                     'item_type' => 'service',
@@ -226,8 +233,8 @@ class ServiceJobBillingService
                     'quantity' => 1,
                     'unit_price' => $servicePriceCents / 100,
                     'unit_cost' => 0,
-                    'discount_amount' => 0,
-                    'line_total' => $servicePriceCents / 100,
+                    'discount_amount' => $serviceDiscountCents / 100,
+                    'line_total' => ($servicePriceCents - $serviceDiscountCents) / 100,
                 ]);
             }
 
@@ -266,7 +273,12 @@ class ServiceJobBillingService
                     $product,
                     $location,
                     -$line['quantity_milli_units'],
-                    'service_part',
+                    match ($job->job_type) {
+                        'installation' => $part->usage_type === 'installed_product'
+                            ? 'installation_product'
+                            : 'installation_material',
+                        default => 'service_part',
+                    },
                     $cashier,
                     'Parts issued for service job '.$job->job_number.'.',
                     Sale::class,

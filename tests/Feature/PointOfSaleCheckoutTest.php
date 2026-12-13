@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Customer;
 use App\Models\InventoryBalance;
 use App\Models\InventoryMovement;
 use App\Models\Payment;
@@ -9,6 +10,8 @@ use App\Models\Product;
 use App\Models\Role;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\ServiceJob;
+use App\Models\ServicePartUsed;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\WarehouseLocation;
@@ -105,6 +108,52 @@ class PointOfSaleCheckoutTest extends TestCase
             ->where('location_id', $warehouse->id)
             ->value('quantity'));
         $this->assertSame('11.000', $product->fresh()->stock_on_hand);
+    }
+
+    public function test_pos_cannot_sell_stock_reserved_for_a_service_job(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $product = $this->productWithStock(2, 'POS-RESERVED');
+        $store = WarehouseLocation::query()->where('location_type', WarehouseLocation::TYPE_STORE)->firstOrFail();
+        $customer = Customer::query()->create([
+            'customer_number' => 'CUS-POS-RESERVED',
+            'name' => 'Reservation Customer',
+        ]);
+        $job = ServiceJob::query()->create([
+            'job_number' => 'JOB-POS-RESERVED',
+            'customer_id' => $customer->id,
+            'device_type' => 'Laptop',
+            'reported_problem' => 'Needs a replacement part.',
+            'service_price' => 100,
+            'status' => 'in_progress',
+            'payment_status' => 'unpaid',
+        ]);
+        ServicePartUsed::query()->create([
+            'service_job_id' => $job->id,
+            'product_id' => $product->id,
+            'warehouse_location_id' => $store->id,
+            'recorded_by' => $cashier->id,
+            'quantity' => 1,
+            'unit_cost' => 100,
+            'usage_type' => 'repair_part',
+            'notes' => 'Reserved for repair.',
+        ]);
+
+        $this->actingAs($cashier)->from(route('sales.create'))
+            ->post(route('sales.store'), [
+                'checkout_token' => '13dd3e72-e665-4b24-bce6-123456789abc',
+                'payment_method' => 'cash',
+                'amount_tendered' => '300.00',
+                'items' => [
+                    ['product_id' => $product->id, 'quantity' => '2'],
+                ],
+            ])->assertRedirect(route('sales.create'))
+            ->assertSessionHasErrors([
+                'items.0.quantity' => 'Not enough stock for POS test product.',
+            ]);
+
+        $this->assertSame('2.000', $product->fresh()->stock_on_hand);
+        $this->assertDatabaseCount('sales', 0);
     }
 
     public function test_cashier_can_open_checkout_with_active_products(): void

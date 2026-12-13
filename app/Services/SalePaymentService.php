@@ -8,6 +8,7 @@ use App\Models\Sale;
 use App\Models\ServiceJob;
 use App\Models\ServiceJobUpdate;
 use App\Models\User;
+use App\Services\Hr\EmployeeServiceFeeAccrual;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -22,6 +23,7 @@ class SalePaymentService
         User $cashier,
         string $ipAddress,
         ?string $userAgent,
+        EmployeeServiceFeeAccrual $serviceFeeAccrual,
     ): Payment {
         return DB::transaction(function () use (
             $sale,
@@ -32,6 +34,7 @@ class SalePaymentService
             $cashier,
             $ipAddress,
             $userAgent,
+            $serviceFeeAccrual,
         ): Payment {
             $existingPayment = $this->existingPayment($sale->id, $idempotencyKey);
 
@@ -106,11 +109,19 @@ class SalePaymentService
             $lockedSale->save();
 
             $serviceJob = ServiceJob::query()->lockForUpdate()->findOrFail($lockedSale->service_job_id);
+            $isNewWorkflowCompletion = $isPaidInFull
+                && $serviceJob->status === 'awaiting_payment'
+                && $serviceJob->completed_at !== null;
             $serviceJob->payment_status = $lockedSale->payment_status;
-            if ($isPaidInFull && $serviceJob->job_type === 'installation') {
-                $serviceJob->status = 'closed';
+            if ($isPaidInFull) {
+                $serviceJob->status = $isNewWorkflowCompletion
+                    ? 'completed'
+                    : ($serviceJob->job_type === 'installation' ? 'closed' : $serviceJob->status);
             }
             $serviceJob->save();
+            if ($isNewWorkflowCompletion && $serviceJob->job_type === 'installation') {
+                $serviceFeeAccrual->recordCompletedInstallation($serviceJob, $cashier);
+            }
 
             ServiceJobUpdate::query()->create([
                 'service_job_id' => $serviceJob->id,

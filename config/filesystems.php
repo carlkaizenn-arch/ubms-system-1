@@ -32,6 +32,8 @@ return [
 
     'employee_document_disk' => env('EMPLOYEE_DOCUMENT_DISK', env('APP_ENV') === 'production' ? 'supabase' : 'local'),
 
+    'service_attachment_disk' => env('SERVICE_ATTACHMENT_DISK', env('APP_ENV') === 'production' ? 'supabase' : 'local'),
+
     'disks' => [
 
         'local' => [
