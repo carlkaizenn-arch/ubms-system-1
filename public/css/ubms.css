@@ -539,6 +539,7 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .service-action-panel .form-field { width: 100%; margin: 0; }
 .service-history-panel { margin-top: 14px; }
 .service-page { display: flex; flex-direction: column; gap: 14px; }
+.service-page [hidden] { display: none !important; }
 .service-page > .page-heading, .service-page > .notice { margin: 0; }
 .service-page > .page-heading { align-items: center; }
 .service-page .page-heading-actions { align-items: center; justify-content: flex-end; margin-left: auto; }
@@ -563,6 +564,10 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .service-job-create-form > .service-job-type-field { width: min(360px, 100%); }
 .service-job-create-form > .role-options { width: 100%; }
 .service-job-create-form > .button { align-self: flex-start; min-width: 190px; }
+.service-job-create-form .service-form-section { display: flex; min-width: 0; flex-direction: column; gap: 13px; padding-top: 16px; border-top: 1px solid #edf1f6; }
+.service-job-create-form .service-section-heading h2 { margin: 0; color: #203550; font-size: 16px; }
+.service-job-create-form .service-section-heading p { margin: 4px 0 0; color: #7c8aa0; font-size: 11px; }
+.service-job-create-form .service-availability-message { margin: -4px 0 0; color: #718096; font-size: 11px; line-height: 1.45; }
 .service-catalog-entry h2 { margin: 0 0 15px; color: #203550; font-size: 17px; }
 .service-catalog-form { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
 .service-catalog-form > .button { justify-self: start; }

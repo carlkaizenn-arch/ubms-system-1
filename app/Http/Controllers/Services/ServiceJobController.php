@@ -186,30 +186,99 @@ class ServiceJobController extends Controller
                 ->orderBy('category')
                 ->orderBy('name')
                 ->get(['id', 'service_code', 'name', 'category', 'job_type', 'default_price', 'estimated_minutes']),
+            'canAssign' => request()->user()->hasPermission('services.assign'),
         ]);
+    }
+
+    public function availableEmployees(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'job_type' => ['required', Rule::in(['repair', 'installation'])],
+            'service_id' => ['nullable', 'integer', 'exists:services,id'],
+            'service_category' => ['nullable', 'string', 'max:80'],
+            'scheduled_at' => ['required', 'date'],
+        ]);
+        $service = null;
+        if (! empty($validated['service_id'])) {
+            $service = Service::query()->findOrFail($validated['service_id']);
+            if (! $service->is_active || $service->job_type !== $validated['job_type']) {
+                throw ValidationException::withMessages([
+                    'service_id' => 'Choose an active service category for this job type.',
+                ]);
+            }
+        }
+
+        $serviceCategory = $service?->category ?? trim((string) ($validated['service_category'] ?? ''));
+        if ($serviceCategory === '') {
+            return response()->json(['employees' => []]);
+        }
+
+        $businessTimezone = (string) config('app.business_timezone');
+        $scheduledAt = Carbon::parse($validated['scheduled_at'], $businessTimezone);
+        if ($scheduledAt->isPast()) {
+            throw ValidationException::withMessages([
+                'scheduled_at' => 'Choose a future service date and time to check availability.',
+            ]);
+        }
+
+        $job = new ServiceJob([
+            'job_type' => $validated['job_type'],
+            'service_category' => $serviceCategory,
+            'installation_category' => $validated['job_type'] === 'installation' ? $serviceCategory : null,
+            'scheduled_at' => $scheduledAt->utc(),
+        ]);
+        $job->setRelation('service', $service);
+
+        $employees = $this->serviceEmployeeRoster(
+            $validated['job_type'] === 'installation' ? 'INSTALLER' : 'TECHNICIAN',
+            $job,
+        )->where('is_available', true)
+            ->map(fn (Employee $employee): array => [
+                'id' => $employee->id,
+                'name' => $employee->fullName(),
+                'availability' => $employee->availability_status,
+            ])
+            ->values();
+
+        return response()->json(['employees' => $employees]);
     }
 
     public function store(Request $request, ServiceJobAttachmentStorage $attachmentStorage): RedirectResponse
     {
         $request->mergeIfMissing(['job_type' => 'repair']);
+        $jobType = $request->input('job_type');
+        $hasAssignees = $jobType === 'installation'
+            ? count((array) $request->input('employee_ids', [])) > 0
+            : $request->filled('employee_id');
         $validated = $request->validate([
             'job_type' => ['required', Rule::in(['repair', 'installation'])],
             'service_id' => ['nullable', 'integer', 'exists:services,id'],
+            'service_category' => [
+                Rule::excludeIf($request->filled('service_id')),
+                Rule::requiredIf(
+                    ($jobType === 'installation' || ($jobType === 'repair' && $hasAssignees))
+                    && ! $request->filled('installation_category')
+                    && ! $request->filled('service_id'),
+                ),
+                'nullable',
+                'string',
+                'max:80',
+            ],
             'customer_id' => ['nullable', 'required_without:customer_name', 'integer', 'exists:customers,id'],
             'customer_name' => ['nullable', 'required_without:customer_id', 'string', 'max:255'],
             'customer_email' => ['nullable', 'email', 'max:254'],
             'customer_phone' => ['nullable', 'string', 'max:40'],
             'customer_address' => ['nullable', 'string', 'max:5000'],
             'customer_contact' => ['nullable', 'string', 'max:40'],
-            'device_type' => ['nullable', 'required_if:job_type,repair', 'string', 'max:80'],
-            'device_brand' => ['nullable', 'string', 'max:100'],
-            'device_model' => ['nullable', 'string', 'max:120'],
-            'serial_number' => ['nullable', 'string', 'max:120'],
+            'device_type' => ['required', 'string', 'max:80'],
+            'device_brand' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:100'],
+            'device_model' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:120'],
+            'serial_number' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:120'],
             'device_condition' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:5000'],
             'accessories_received' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:2000'],
             'diagnosis' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:5000'],
-            'reported_problem' => ['nullable', 'required_if:job_type,repair', 'string', 'max:5000'],
-            'requested_service' => ['nullable', 'string', 'max:5000'],
+            'reported_problem' => ['exclude_unless:job_type,repair', 'required', 'string', 'max:5000'],
+            'requested_service' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:5000'],
             'service_price' => [
                 Rule::requiredIf(! $request->filled('service_id')),
                 'nullable',
@@ -219,25 +288,60 @@ class ServiceJobController extends Controller
                 'max:999999999999.99',
             ],
             'service_discount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
+            'additional_charge_description' => [
+                Rule::requiredIf(fn (): bool => is_numeric($request->input('additional_charge_amount'))
+                    && (float) $request->input('additional_charge_amount') > 0),
+                'nullable',
+                'string',
+                'max:255',
+            ],
+            'additional_charge_amount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
             'expected_completion_at' => ['exclude_unless:job_type,repair', 'nullable', 'date', 'after_or_equal:today'],
+            'scheduled_at' => [
+                Rule::requiredIf($jobType === 'installation' || $hasAssignees),
+                'nullable',
+                'date',
+            ],
             'installation_address' => ['exclude_unless:job_type,installation', 'nullable', 'string', 'max:5000'],
             'installation_category' => [
                 'exclude_unless:job_type,installation',
-                Rule::requiredIf($request->input('job_type') === 'installation' && ! $request->filled('service_id')),
                 'nullable',
                 'string',
                 'max:80',
             ],
-            'scheduled_at' => [
-                'nullable',
-                Rule::requiredIf($request->input('job_type') === 'installation'),
-                'date',
-            ],
-            'installation_notes' => ['exclude_unless:job_type,installation', 'nullable', 'string', 'max:5000'],
             'site_requirements' => ['exclude_unless:job_type,installation', 'nullable', 'string', 'max:5000'],
+            'installation_notes' => ['exclude_unless:job_type,installation', 'nullable', 'string', 'max:5000'],
+            'employee_id' => [
+                'exclude_unless:job_type,repair',
+                'nullable',
+                'integer',
+                'exists:employees,id',
+            ],
+            'employee_ids' => [
+                'exclude_unless:job_type,installation',
+                'nullable',
+                'array',
+                'min:1',
+            ],
+            'employee_ids.*' => [
+                'exclude_unless:job_type,installation',
+                'integer',
+                'distinct',
+                'exists:employees,id',
+            ],
+            'notes' => ['nullable', 'string', 'max:2000'],
             'attachments' => ['nullable', 'array', 'max:5'],
             'attachments.*' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,docx', 'extensions:pdf,jpg,jpeg,png,docx', 'max:10240'],
         ]);
+
+        $employeeIds = $validated['job_type'] === 'installation'
+            ? array_map('intval', $validated['employee_ids'] ?? [])
+            : (isset($validated['employee_id']) ? [(int) $validated['employee_id']] : []);
+        if ($employeeIds !== [] && ! $request->user()->hasPermission('services.assign')) {
+            throw ValidationException::withMessages([
+                $validated['job_type'] === 'installation' ? 'employee_ids' : 'employee_id' => 'You do not have permission to assign service employees.',
+            ]);
+        }
 
         $businessTimezone = (string) config('app.business_timezone');
         $scheduledAt = null;
@@ -258,7 +362,7 @@ class ServiceJobController extends Controller
         $storedPaths = [];
 
         try {
-            $job = DB::transaction(function () use ($validated, $request, $scheduledAt, $uploadedAttachments, $attachmentStorage, &$storedPaths): ServiceJob {
+            $job = DB::transaction(function () use ($validated, $request, $scheduledAt, $uploadedAttachments, $attachmentStorage, $employeeIds, &$storedPaths): ServiceJob {
                 $service = null;
                 if (! empty($validated['service_id'])) {
                     $service = Service::query()->lockForUpdate()->findOrFail($validated['service_id']);
@@ -298,8 +402,10 @@ class ServiceJobController extends Controller
                     ]);
                 }
 
+                $serviceCategory = $service?->category
+                    ?? ($validated['service_category'] ?? $validated['installation_category'] ?? null);
                 $installationCategory = $validated['job_type'] === 'installation'
-                    ? ($service?->category ?? $validated['installation_category'])
+                    ? $serviceCategory
                     : null;
                 $servicePrice = $service?->default_price ?? $validated['service_price'];
                 if ((float) ($validated['service_discount'] ?? 0) > (float) $servicePrice) {
@@ -313,10 +419,9 @@ class ServiceJobController extends Controller
                     'job_type' => $validated['job_type'],
                     'customer_id' => $customer->id,
                     'service_id' => $service?->id,
+                    'service_category' => $serviceCategory,
                     'customer_contact' => ($validated['customer_contact'] ?? null) ?: $customer->phone,
-                    'device_type' => $validated['job_type'] === 'installation'
-                        ? ($service?->name ?? 'Installation')
-                        : $validated['device_type'],
+                    'device_type' => $validated['device_type'],
                     'device_brand' => $validated['device_brand'] ?? null,
                     'device_model' => $validated['device_model'] ?? null,
                     'serial_number' => $validated['serial_number'] ?? null,
@@ -331,27 +436,85 @@ class ServiceJobController extends Controller
                         : (($validated['requested_service'] ?? null) ?: $service?->name),
                     'service_price' => $servicePrice,
                     'service_discount' => $validated['service_discount'] ?? 0,
+                    'additional_charge_description' => (float) ($validated['additional_charge_amount'] ?? 0) > 0
+                        ? $validated['additional_charge_description']
+                        : null,
+                    'additional_charge_amount' => $validated['additional_charge_amount'] ?? 0,
                     'expected_completion_at' => $validated['expected_completion_at'] ?? null,
                     'installation_address' => $validated['job_type'] === 'installation'
                         ? $installationAddress
                         : null,
-                    'installation_category' => $validated['job_type'] === 'installation'
-                        ? $installationCategory
-                        : null,
+                    'installation_category' => $installationCategory,
                     'scheduled_at' => $scheduledAt,
-                    'service_notes' => $validated['installation_notes'] ?? null,
+                    'service_notes' => ($validated['notes'] ?? null) ?: ($validated['installation_notes'] ?? null),
                     'site_requirements' => $validated['site_requirements'] ?? null,
                     'status' => 'pending',
                     'payment_status' => 'unpaid',
                     'created_by' => $request->user()->id,
                 ]);
 
+                $job->setRelation('service', $service);
                 ServiceJobUpdate::query()->create([
                     'service_job_id' => $job->id,
                     'user_id' => $request->user()->id,
                     'status' => 'pending',
-                    'notes' => 'Service job created.',
+                    'notes' => ($validated['notes'] ?? null) ?: 'Service job created.',
                 ]);
+
+                if ($employeeIds !== []) {
+                    $employeePosition = $job->job_type === 'installation' ? 'INSTALLER' : 'TECHNICIAN';
+                    $lockedEmployees = Employee::query()
+                        ->whereKey($employeeIds)
+                        ->lockForUpdate()
+                        ->get()
+                        ->keyBy('id');
+                    $availableEmployeeIds = $this->serviceEmployeeRoster($employeePosition, $job)
+                        ->where('is_available', true)
+                        ->modelKeys();
+
+                    if ($lockedEmployees->count() !== count($employeeIds)
+                        || count(array_intersect($employeeIds, $availableEmployeeIds)) !== count($employeeIds)) {
+                        throw ValidationException::withMessages([
+                            $job->job_type === 'installation' ? 'employee_ids' : 'employee_id' => 'A selected employee is no longer available or qualified for this service schedule.',
+                        ]);
+                    }
+
+                    $employeeNames = [];
+                    foreach ($employeeIds as $employeeId) {
+                        $employee = $lockedEmployees->get($employeeId);
+                        if ($employee === null) {
+                            continue;
+                        }
+                        $employeeNames[] = $employee->fullName();
+                        ServiceAssignment::query()->create([
+                            'service_job_id' => $job->id,
+                            'employee_id' => $employee->id,
+                            'assigned_by' => $request->user()->id,
+                            'assigned_at' => now(),
+                            'notes' => $validated['notes'] ?? null,
+                        ]);
+                    }
+
+                    $job->status = $scheduledAt === null ? 'assigned' : 'scheduled';
+                    $job->save();
+                    ServiceJobUpdate::query()->create([
+                        'service_job_id' => $job->id,
+                        'user_id' => $request->user()->id,
+                        'status' => $job->status,
+                        'notes' => 'Assigned to '.implode(', ', $employeeNames).'.',
+                        'metadata' => ['employee_ids' => $employeeIds],
+                    ]);
+
+                    ActivityLog::query()->create([
+                        'user_id' => $request->user()->id,
+                        'action' => 'services.job_assigned',
+                        'subject_type' => ServiceJob::class,
+                        'subject_id' => $job->id,
+                        'details' => ['employee_ids' => $employeeIds],
+                        'ip_address' => $request->ip(),
+                        'user_agent' => $request->userAgent(),
+                    ]);
+                }
 
                 $attachmentStorage->storeMany($job, $uploadedAttachments, $request->user(), $storedPaths);
 
@@ -1546,6 +1709,7 @@ class ServiceJobController extends Controller
 
         $jobSpecializations = array_filter([
             Str::lower(trim((string) $serviceJob->installation_category)),
+            Str::lower(trim((string) $serviceJob->service_category)),
             Str::lower(trim((string) $serviceJob->service?->category)),
             Str::lower(trim((string) $serviceJob->service?->name)),
         ]);

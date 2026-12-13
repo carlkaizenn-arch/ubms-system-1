@@ -65,13 +65,16 @@
                 <div><dt>Contact</dt><dd>{{ $job->customer_contact ?? '—' }}</dd></div>
                 @if ($job->service)
                     <div><dt>Configured service</dt><dd>{{ $job->service->name }} · {{ $job->service->category }}</dd></div>
+                @elseif ($job->service_category)
+                    <div><dt>Service category</dt><dd>{{ str($job->service_category)->replace('_', ' ')->title() }}</dd></div>
                 @endif
                 @if ($job->job_type === 'installation')
                     <div><dt>Installation type</dt><dd>{{ str($job->installation_category)->replace('_', ' ')->title() }}</dd></div>
+                    <div><dt>Product or equipment</dt><dd>{{ $job->device_type }}</dd></div>
                     <div><dt>Installation address</dt><dd>{{ $job->installation_address }}</dd></div>
                     <div><dt>Site requirements</dt><dd>{{ $job->site_requirements ?: '—' }}</dd></div>
                     <div><dt>Scheduled</dt><dd>{{ $job->scheduled_at?->setTimezone(config('app.business_timezone'))->format('M j, Y g:i A') ?? '—' }}</dd></div>
-                    <div><dt>Installation notes</dt><dd>{{ $job->service_notes ?: '—' }}</dd></div>
+                    <div><dt>Notes</dt><dd>{{ $job->service_notes ?: '—' }}</dd></div>
                     <div><dt>Labor fee</dt><dd>₱{{ number_format((float) $job->service_price, 2) }}</dd></div>
                     @if ((float) $job->service_discount > 0)
                         <div><dt>Service discount</dt><dd>₱{{ number_format((float) $job->service_discount, 2) }}</dd></div>
@@ -93,6 +96,13 @@
                         <div><dt>Service discount</dt><dd>₱{{ number_format((float) $job->service_discount, 2) }}</dd></div>
                     @endif
                     <div><dt>Expected completion</dt><dd>{{ $job->expected_completion_at?->setTimezone(config('app.business_timezone'))->format('M j, Y') ?? '—' }}</dd></div>
+                    <div><dt>Repair appointment</dt><dd>{{ $job->scheduled_at?->setTimezone(config('app.business_timezone'))->format('M j, Y g:i A') ?? '—' }}</dd></div>
+                @endif
+                @if ((float) $job->additional_charge_amount > 0)
+                    <div><dt>Additional charge</dt><dd>{{ $job->additional_charge_description }} · ₱{{ number_format((float) $job->additional_charge_amount, 2) }}</dd></div>
+                @endif
+                @if ($job->service_notes && $job->job_type === 'repair')
+                    <div><dt>Notes</dt><dd>{{ $job->service_notes }}</dd></div>
                 @endif
                 <div><dt>Payment status</dt><dd>{{ str($job->payment_status)->replace('_', ' ')->title() }}</dd></div>
                 @if ($job->completed_at)

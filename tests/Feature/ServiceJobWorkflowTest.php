@@ -745,18 +745,20 @@ class ServiceJobWorkflowTest extends TestCase
             ->assertOk()
             ->assertSee('Job type')
             ->assertSee('Installation address')
-            ->assertSee('Scheduled date and time');
+            ->assertSee('Product or equipment')
+            ->assertSee('Installation schedule');
 
         $this->actingAs($cashier)->post(route('services.store'), [
             'job_type' => 'installation',
             'installation_category' => 'tv_box',
+            'device_type' => 'TV box receiver',
             'customer_id' => $customer->id,
             'service_price' => '500.00',
             'scheduled_at' => $scheduledAt->format('Y-m-d\TH:i'),
         ])->assertRedirect();
 
         $job = ServiceJob::query()->where('job_type', 'installation')->firstOrFail();
-        $this->assertSame('Installation', $job->device_type);
+        $this->assertSame('TV box receiver', $job->device_type);
         $this->assertSame('tv_box', $job->installation_category);
         $this->assertSame('18 Example Street, Manila', $job->installation_address);
         $this->assertSame(
@@ -780,6 +782,256 @@ class ServiceJobWorkflowTest extends TestCase
             ->assertSee('Scheduled')
             ->assertSee($firstTechnician->fullName())
             ->assertSee($secondTechnician->fullName());
+    }
+
+    public function test_available_employee_endpoint_filters_technicians_by_specialization_schedule_attendance_and_assignments(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $customer = $this->customer();
+        $service = Service::query()->create([
+            'service_code' => 'REPAIR-LAPTOP-AVAIL',
+            'name' => 'Laptop repair',
+            'category' => 'laptop',
+            'job_type' => 'repair',
+            'default_price' => '300.00',
+            'estimated_minutes' => 60,
+            'is_active' => true,
+        ]);
+        $scheduledAt = now(config('app.business_timezone'))->addDays(2)->setTime(10, 0);
+
+        $qualifiedTechnician = $this->technicianEmployee();
+        $qualifiedTechnician->update(['service_specializations' => ['laptop']]);
+        $wrongSpecialization = $this->technicianEmployee();
+        $wrongSpecialization->update(['service_specializations' => ['solar']]);
+        $absentTechnician = $this->technicianEmployee();
+        Attendance::query()->create([
+            'employee_id' => $absentTechnician->id,
+            'attendance_date' => $scheduledAt->toDateString(),
+            'status' => 'absent',
+            'break_minutes' => 0,
+            'late_minutes' => 0,
+            'overtime_minutes' => 0,
+        ]);
+        $busyTechnician = $this->technicianEmployee();
+        $activeJob = $this->serviceJob($customer, 'JOB-TECHNICIAN-BUSY');
+        $this->assignTechnician($cashier, $activeJob, $busyTechnician);
+
+        $this->actingAs($cashier)->get(route('services.available-employees', [
+            'job_type' => 'repair',
+            'service_id' => $service->id,
+            'scheduled_at' => $scheduledAt->format('Y-m-d\TH:i'),
+        ]))->assertOk()
+            ->assertJsonCount(1, 'employees')
+            ->assertJsonPath('employees.0.id', $qualifiedTechnician->id);
+    }
+
+    public function test_repair_intake_assigns_an_available_technician_and_ignores_installation_fields(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $customer = $this->customer();
+        $service = Service::query()->create([
+            'service_code' => 'REPAIR-LAPTOP-INTAKE',
+            'name' => 'Laptop repair',
+            'category' => 'laptop',
+            'job_type' => 'repair',
+            'default_price' => '450.00',
+            'estimated_minutes' => 90,
+            'is_active' => true,
+        ]);
+        $technician = $this->technicianEmployee();
+        $technician->update(['service_specializations' => ['laptop']]);
+        $scheduledAt = now(config('app.business_timezone'))->addDay()->setTime(10, 0);
+
+        $this->actingAs($cashier)->post(route('services.store'), [
+            'job_type' => 'repair',
+            'customer_id' => $customer->id,
+            'service_id' => $service->id,
+            'device_type' => 'Laptop',
+            'device_brand' => 'Acme',
+            'device_model' => 'Book 14',
+            'serial_number' => 'LAPTOP-INTAKE-001',
+            'reported_problem' => 'Does not power on.',
+            'device_condition' => 'Screen intact.',
+            'accessories_received' => 'Power adapter.',
+            'scheduled_at' => $scheduledAt->format('Y-m-d\TH:i'),
+            'expected_completion_at' => $scheduledAt->toDateString(),
+            'employee_id' => $technician->id,
+            'employee_ids' => [$this->installerEmployee()->id],
+            'installation_address' => 'Should not be saved.',
+            'site_requirements' => 'Should not be saved.',
+            'additional_charge_description' => 'Diagnostic fee',
+            'additional_charge_amount' => '25.00',
+            'notes' => 'Handle with care.',
+        ])->assertRedirect();
+
+        $job = ServiceJob::query()->where('service_id', $service->id)->firstOrFail();
+        $this->assertSame('scheduled', $job->status);
+        $this->assertSame('laptop', $job->service_category);
+        $this->assertSame('450.00', $job->service_price);
+        $this->assertSame('25.00', $job->additional_charge_amount);
+        $this->assertSame('Diagnostic fee', $job->additional_charge_description);
+        $this->assertSame('Handle with care.', $job->service_notes);
+        $this->assertNull($job->installation_address);
+        $this->assertNull($job->site_requirements);
+        $this->assertDatabaseHas('service_assignments', [
+            'service_job_id' => $job->id,
+            'employee_id' => $technician->id,
+            'ended_at' => null,
+        ]);
+        $this->assertSame(1, $job->assignments()->whereNull('ended_at')->count());
+
+        $this->actingAs($cashier)->post(route('services.updates.store', $job), [
+            'status' => 'in_progress',
+            'notes' => 'Repair started.',
+        ])->assertRedirect();
+        $this->actingAs($cashier)->post(route('services.updates.store', $job), [
+            'status' => 'service_finished',
+            'notes' => 'Repair finished.',
+        ])->assertRedirect();
+
+        $sale = Sale::query()->where('service_job_id', $job->id)->firstOrFail();
+        $this->assertSame('awaiting_payment', $job->fresh()->status);
+        $this->assertDatabaseHas('sale_items', [
+            'sale_id' => $sale->id,
+            'description' => 'Diagnostic fee',
+            'unit_price' => '25.00',
+            'line_total' => '25.00',
+        ]);
+        $this->assertSame('475.00', $sale->total);
+    }
+
+    public function test_repair_intake_rejects_a_selected_technician_with_the_wrong_specialization(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $service = Service::query()->create([
+            'service_code' => 'REPAIR-LAPTOP-INVALID-ASSIGN',
+            'name' => 'Laptop repair',
+            'category' => 'laptop',
+            'job_type' => 'repair',
+            'default_price' => '300.00',
+            'estimated_minutes' => 60,
+            'is_active' => true,
+        ]);
+        $unqualifiedTechnician = $this->technicianEmployee();
+        $unqualifiedTechnician->update(['service_specializations' => ['solar']]);
+        $scheduledAt = now(config('app.business_timezone'))->addDay()->setTime(10, 0);
+
+        $this->from(route('services.create'))->actingAs($cashier)->post(route('services.store'), [
+            'job_type' => 'repair',
+            'customer_id' => $this->customer()->id,
+            'service_id' => $service->id,
+            'device_type' => 'Laptop',
+            'reported_problem' => 'Does not start.',
+            'scheduled_at' => $scheduledAt->format('Y-m-d\TH:i'),
+            'employee_id' => $unqualifiedTechnician->id,
+        ])->assertRedirect(route('services.create'))
+            ->assertSessionHasErrors([
+                'employee_id' => 'A selected employee is no longer available or qualified for this service schedule.',
+            ]);
+
+        $this->assertSame(0, ServiceJob::query()->count());
+        $this->assertSame(0, ServiceAssignment::query()->count());
+    }
+
+    public function test_installation_intake_assigns_multiple_available_installers_and_excludes_repair_fields(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $customer = $this->customer();
+        $service = Service::query()->create([
+            'service_code' => 'INSTALL-TVBOX-INTAKE',
+            'name' => 'TV box installation',
+            'category' => 'tv_box',
+            'job_type' => 'installation',
+            'default_price' => '500.00',
+            'estimated_minutes' => 90,
+            'is_active' => true,
+        ]);
+        $firstInstaller = $this->installerEmployee();
+        $firstInstaller->update(['service_specializations' => ['tv_box']]);
+        $secondInstaller = $this->installerEmployee();
+        $secondInstaller->update(['service_specializations' => ['tv_box']]);
+        $scheduledAt = now(config('app.business_timezone'))->addDay()->setTime(10, 0);
+
+        $this->actingAs($cashier)->post(route('services.store'), [
+            'job_type' => 'installation',
+            'customer_id' => $customer->id,
+            'service_id' => $service->id,
+            'device_type' => 'TV box receiver',
+            'installation_address' => '18 Example Street, Manila',
+            'site_requirements' => 'Clear line of sight.',
+            'scheduled_at' => $scheduledAt->format('Y-m-d\TH:i'),
+            'employee_ids' => [$firstInstaller->id, $secondInstaller->id],
+            'employee_id' => 999999,
+            'serial_number' => 'REPAIR-ONLY',
+            'reported_problem' => 'Repair-only field.',
+            'expected_completion_at' => $scheduledAt->toDateString(),
+            'additional_charge_description' => 'Cable materials',
+            'additional_charge_amount' => '35.00',
+            'notes' => 'Call before arrival.',
+        ])->assertRedirect();
+
+        $job = ServiceJob::query()->where('service_id', $service->id)->firstOrFail();
+        $this->assertSame('scheduled', $job->status);
+        $this->assertSame('tv_box', $job->installation_category);
+        $this->assertSame('tv_box', $job->service_category);
+        $this->assertSame('TV box receiver', $job->device_type);
+        $this->assertNull($job->serial_number);
+        $this->assertNull($job->expected_completion_at);
+        $this->assertSame('35.00', $job->additional_charge_amount);
+        $this->assertSame('Call before arrival.', $job->service_notes);
+        $this->assertSame(2, $job->assignments()->whereNull('ended_at')->count());
+        $this->assertDatabaseHas('service_assignments', [
+            'service_job_id' => $job->id,
+            'employee_id' => $firstInstaller->id,
+            'ended_at' => null,
+        ]);
+        $this->assertDatabaseHas('service_assignments', [
+            'service_job_id' => $job->id,
+            'employee_id' => $secondInstaller->id,
+            'ended_at' => null,
+        ]);
+
+        $warehouse = $this->warehouse('WH-001');
+        $equipment = $this->productWithStock(2, 'pc', $warehouse);
+        $this->actingAs($cashier)->post(route('services.parts.store', $job), [
+            'product_id' => $equipment->id,
+            'warehouse_location_id' => $warehouse->id,
+            'usage_type' => 'installed_product',
+            'quantity' => '1',
+            'notes' => 'Install TV box receiver.',
+        ])->assertRedirect();
+        $this->actingAs($cashier)->post(route('services.updates.store', $job), [
+            'status' => 'in_progress',
+            'notes' => 'Installation started.',
+        ])->assertRedirect();
+        $this->actingAs($cashier)->post(route('services.updates.store', $job), [
+            'status' => 'service_finished',
+            'customer_signoff_confirmed' => '1',
+            'notes' => 'Installation finished.',
+        ])->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $sale = Sale::query()->where('service_job_id', $job->id)->firstOrFail();
+        $this->assertSame('awaiting_payment', $job->fresh()->status);
+        $this->assertDatabaseHas('sale_items', [
+            'sale_id' => $sale->id,
+            'description' => 'Cable materials',
+            'line_total' => '35.00',
+        ]);
+        $this->actingAs($cashier)->post(route('sales.payments.store', $sale), [
+            'idempotency_key' => (string) Str::uuid(),
+            'payment_method' => 'cash',
+            'amount_tendered' => '100.00',
+        ])->assertRedirect(route('sales.show', $sale));
+        $this->assertSame('awaiting_payment', $job->fresh()->status);
+
+        $sale->refresh();
+        $this->actingAs($cashier)->post(route('sales.payments.store', $sale), [
+            'idempotency_key' => (string) Str::uuid(),
+            'payment_method' => 'cash',
+            'amount_tendered' => number_format((float) $sale->total - 100, 2, '.', ''),
+        ])->assertRedirect(route('sales.show', $sale));
+        $this->assertSame('completed', $job->fresh()->status);
     }
 
     public function test_installation_part_recording_rejects_insufficient_stock(): void

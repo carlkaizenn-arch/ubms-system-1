@@ -339,6 +339,10 @@ Route::middleware(['auth', 'permission:services.create'])
         Route::post('/', [ServiceJobController::class, 'store'])->name('store');
     });
 
+Route::get('/services/available-employees', [ServiceJobController::class, 'availableEmployees'])
+    ->middleware(['auth', 'permission:services.assign'])
+    ->name('services.available-employees');
+
 Route::middleware(['auth', 'permission:services.view'])
     ->prefix('/services')
     ->name('services.')

@@ -130,6 +130,7 @@ class ServiceJobBillingService
             $grossTotalCents = 0;
             $servicePriceCents = (int) round((float) $job->service_price * 100);
             $serviceDiscountCents = (int) round((float) $job->service_discount * 100);
+            $additionalChargeCents = (int) round((float) $job->additional_charge_amount * 100);
 
             if ($serviceDiscountCents > $servicePriceCents) {
                 throw ValidationException::withMessages([
@@ -147,6 +148,8 @@ class ServiceJobBillingService
             if ($servicePriceCents > 0) {
                 $grossTotalCents += $servicePriceCents - $serviceDiscountCents;
             }
+
+            $grossTotalCents += $additionalChargeCents;
 
             foreach ($parts as $part) {
                 $product = $products->get($part->product_id);
@@ -235,6 +238,20 @@ class ServiceJobBillingService
                     'unit_cost' => 0,
                     'discount_amount' => $serviceDiscountCents / 100,
                     'line_total' => ($servicePriceCents - $serviceDiscountCents) / 100,
+                ]);
+            }
+
+            if ($additionalChargeCents > 0) {
+                SaleItem::query()->create([
+                    'sale_id' => $sale->id,
+                    'item_type' => 'service',
+                    'service_id' => $job->service_id,
+                    'description' => $job->additional_charge_description ?: 'Additional service charge - '.$job->job_number,
+                    'quantity' => 1,
+                    'unit_price' => $additionalChargeCents / 100,
+                    'unit_cost' => 0,
+                    'discount_amount' => 0,
+                    'line_total' => $additionalChargeCents / 100,
                 ]);
             }
 
