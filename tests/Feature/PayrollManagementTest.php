@@ -91,6 +91,48 @@ class PayrollManagementTest extends TestCase
             ->assertSee('SSS, PhilHealth, Pag-IBIG, and semi-monthly withholding tax are calculated automatically');
     }
 
+    public function test_selected_payroll_period_paginates_employee_details_and_preserves_filters(): void
+    {
+        $hrUser = $this->userWithRole('hr_staff');
+        $period = PayrollPeriod::query()->create([
+            'name' => 'March 1–15, 2026',
+            'starts_on' => '2026-03-01',
+            'ends_on' => '2026-03-15',
+            'status' => 'draft',
+        ]);
+
+        foreach (range(1, 26) as $index) {
+            $employee = Employee::factory()->create([
+                'first_name' => 'Payroll',
+                'last_name' => str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+            ]);
+            $period->payrolls()->create([
+                'employee_id' => $employee->id,
+                'basic_pay' => 100,
+                'gross_pay' => 100,
+                'net_pay' => 100,
+                'payment_status' => 'unpaid',
+            ]);
+        }
+
+        $this->actingAs($hrUser)
+            ->get(route('payroll.index', ['year' => 2026, 'period_id' => $period->id]))
+            ->assertOk()
+            ->assertSee('<td><strong>Payroll 01</strong>', false)
+            ->assertSee('Page 1 of 2')
+            ->assertDontSee('<td><strong>Payroll 26</strong>', false);
+
+        $this->get(route('payroll.index', [
+            'year' => 2026,
+            'period_id' => $period->id,
+            'payroll_page' => 2,
+        ]))
+            ->assertOk()
+            ->assertSee('<td><strong>Payroll 26</strong>', false)
+            ->assertSee('Page 2 of 2')
+            ->assertDontSee('<td><strong>Payroll 01</strong>', false);
+    }
+
     public function test_hr_can_calculate_payroll_apply_advance_installment_and_record_paid_net_pay(): void
     {
         $hrUser = $this->userWithRole('hr_staff');

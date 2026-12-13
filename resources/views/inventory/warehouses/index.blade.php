@@ -88,6 +88,21 @@
                     <div class="panel empty-state"><h2>No warehouses match this search</h2><p>Clear the search or add a warehouse.</p></div>
                 @endforelse
             </div>
+            @if ($warehouses->hasPages())
+                <nav class="pagination-wrap" aria-label="Warehouse pages">
+                    @if ($warehouses->onFirstPage())
+                        <span class="page-button is-muted">Previous</span>
+                    @else
+                        <a class="page-button" href="{{ $warehouses->previousPageUrl() }}">Previous</a>
+                    @endif
+                    <span class="page-count">Page {{ $warehouses->currentPage() }} of {{ $warehouses->lastPage() }}</span>
+                    @if ($warehouses->hasMorePages())
+                        <a class="page-button" href="{{ $warehouses->nextPageUrl() }}">Next</a>
+                    @else
+                        <span class="page-button is-muted">Next</span>
+                    @endif
+                </nav>
+            @endif
         </section>
 
         <section class="warehouse-data-grid">

@@ -25,7 +25,7 @@ class WarehouseController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
         ]);
         $search = trim($filters['search'] ?? '');
-        $warehouses = WarehouseLocation::query()
+        $warehouseQuery = WarehouseLocation::query()
             ->where('location_type', WarehouseLocation::TYPE_WAREHOUSE)
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
@@ -33,9 +33,11 @@ class WarehouseController extends Controller
                         ->orWhere('code', 'like', '%'.$search.'%')
                         ->orWhere('address', 'like', '%'.$search.'%');
                 });
-            })
+            });
+        $warehouses = (clone $warehouseQuery)
             ->orderBy('code')
-            ->get();
+            ->paginate(15)
+            ->withQueryString();
 
         $locationIds = WarehouseLocation::query()
             ->whereIn('location_type', [
@@ -105,7 +107,7 @@ class WarehouseController extends Controller
                 'product.unit:id,name,abbreviation',
                 'location:id,name,code',
             ])
-            ->whereIn('location_id', $warehouses->pluck('id'))
+            ->whereIn('location_id', (clone $warehouseQuery)->select('id'))
             ->where('quantity', '>', 0)
             ->whereHas('product', fn (Builder $query) => $query
                 ->whereColumn('inventory_balances.quantity', '<=', 'products.reorder_level'))

@@ -53,7 +53,11 @@ class PayrollController extends Controller
         $selectedPeriod ??= (clone $periodQuery)->latest('starts_on')->first();
 
         $payrolls = $selectedPeriod
-            ? $selectedPeriod->payrolls()->with(['employee', 'details'])->orderBy('employee_id')->get()
+            ? $selectedPeriod->payrolls()
+                ->with(['employee', 'details'])
+                ->orderBy('employee_id')
+                ->paginate(25, ['*'], 'payroll_page')
+                ->withQueryString()
             : collect();
 
         $analytics = Payroll::query()

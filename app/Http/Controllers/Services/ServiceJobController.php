@@ -23,6 +23,7 @@ use App\Services\Inventory\StockLedger;
 use App\Services\ServiceJobBillingService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -107,6 +108,37 @@ class ServiceJobController extends Controller
             'technicians' => $request->user()->hasPermission('services.assign')
                 ? $this->technicianRoster()
                 : collect(),
+        ]);
+    }
+
+    public function statusUpdates(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'since' => ['required', 'date'],
+        ]);
+        $cursor = now()->subSeconds(2);
+        $since = Carbon::parse($validated['since'])->utc();
+        $changedJobs = ServiceJob::query()
+            ->where('updated_at', '>', $since)
+            ->orderBy('updated_at')
+            ->orderBy('id')
+            ->get(['id', 'status', 'updated_at'])
+            ->map(fn (ServiceJob $job): array => [
+                'id' => $job->id,
+                'status' => $job->status,
+                'statusLabel' => str($job->status)->replace('_', ' ')->title()->toString(),
+                'updatedAt' => $job->updated_at?->toIso8601String(),
+            ]);
+
+        return response()->json([
+            'openJobCount' => ServiceJob::query()
+                ->whereNotIn('status', ['completed', 'closed', 'released', 'cancelled'])
+                ->count(),
+            'completedJobCount' => ServiceJob::query()
+                ->whereIn('status', ['completed', 'sales_order_created', 'closed', 'released'])
+                ->count(),
+            'changedJobs' => $changedJobs,
+            'cursor' => $cursor->toIso8601String(),
         ]);
     }
 

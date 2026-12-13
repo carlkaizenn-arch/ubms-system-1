@@ -5,10 +5,13 @@ namespace App\Services\Finance;
 use App\Models\Expense;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Support\AnalyticsSummaryCache;
 use App\Support\FinancePeriod;
 
 class FinanceSummaryService
 {
+    public function __construct(private readonly AnalyticsSummaryCache $cache) {}
+
     /**
      * @return array{
      *     revenue: float,
@@ -20,33 +23,42 @@ class FinanceSummaryService
      */
     public function summarize(FinancePeriod $period): array
     {
-        $sales = Sale::query()
-            ->where('status', 'completed')
-            ->whereBetween('completed_at', [$period->fromUtc(), $period->toUtc()]);
+        $cacheKey = implode('|', [
+            $period->preset,
+            $period->from->toDateString(),
+            $period->to->toDateString(),
+            (string) config('app.business_timezone'),
+        ]);
 
-        $revenueCents = $this->toCents((clone $sales)->sum('subtotal'));
-        $cogs = SaleItem::query()
-            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-            ->where('sales.status', 'completed')
-            ->whereBetween('sales.completed_at', [$period->fromUtc(), $period->toUtc()])
-            ->where('sale_items.item_type', 'product')
-            ->selectRaw('COALESCE(SUM(ROUND(sale_items.quantity * sale_items.unit_cost, 2)), 0) as total')
-            ->value('total');
-        $cogsCents = $this->toCents($cogs);
-        $expenseCents = $this->toCents(Expense::query()
-            ->where('status', 'approved')
-            ->where('incurred_on', '>=', $period->from->toDateString())
-            ->where('incurred_on', '<', $period->to->addDay()->toDateString())
-            ->sum('amount'));
-        $grossProfitCents = $revenueCents - $cogsCents;
+        return $this->cache->remember('finance-summary', $cacheKey, function () use ($period): array {
+            $sales = Sale::query()
+                ->where('status', 'completed')
+                ->whereBetween('completed_at', [$period->fromUtc(), $period->toUtc()]);
 
-        return [
-            'revenue' => $revenueCents / 100,
-            'cogs' => $cogsCents / 100,
-            'gross_profit' => $grossProfitCents / 100,
-            'operating_expenses' => $expenseCents / 100,
-            'net_profit' => ($grossProfitCents - $expenseCents) / 100,
-        ];
+            $revenueCents = $this->toCents((clone $sales)->sum('subtotal'));
+            $cogs = SaleItem::query()
+                ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+                ->where('sales.status', 'completed')
+                ->whereBetween('sales.completed_at', [$period->fromUtc(), $period->toUtc()])
+                ->where('sale_items.item_type', 'product')
+                ->selectRaw('COALESCE(SUM(ROUND(sale_items.quantity * sale_items.unit_cost, 2)), 0) as total')
+                ->value('total');
+            $cogsCents = $this->toCents($cogs);
+            $expenseCents = $this->toCents(Expense::query()
+                ->where('status', 'approved')
+                ->where('incurred_on', '>=', $period->from->toDateString())
+                ->where('incurred_on', '<', $period->to->addDay()->toDateString())
+                ->sum('amount'));
+            $grossProfitCents = $revenueCents - $cogsCents;
+
+            return [
+                'revenue' => $revenueCents / 100,
+                'cogs' => $cogsCents / 100,
+                'gross_profit' => $grossProfitCents / 100,
+                'operating_expenses' => $expenseCents / 100,
+                'net_profit' => ($grossProfitCents - $expenseCents) / 100,
+            ];
+        });
     }
 
     private function toCents(int|float|string|null $amount): int

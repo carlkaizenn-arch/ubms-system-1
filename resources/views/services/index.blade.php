@@ -15,8 +15,8 @@
     </section>
 
     <section class="inventory-stats">
-        <div><span>Open jobs</span><strong>{{ number_format($openJobCount) }}</strong></div>
-        <div><span>Completed jobs</span><strong>{{ number_format($completedJobCount) }}</strong></div>
+        <div><span>Open jobs</span><strong data-open-job-count>{{ number_format($openJobCount) }}</strong></div>
+        <div><span>Completed jobs</span><strong data-completed-job-count>{{ number_format($completedJobCount) }}</strong></div>
         <div><span>Jobs in view</span><strong>{{ number_format($jobs->total()) }}</strong></div>
     </section>
 
@@ -75,7 +75,7 @@
                 <thead><tr><th>Job</th><th>Customer</th><th>Type</th><th>Device / installation</th><th>Technicians</th><th>Scheduled / expected</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                     @forelse ($jobs as $job)
-                        <tr>
+                        <tr data-service-job-id="{{ $job->id }}">
                             <td><strong>{{ $job->job_number }}</strong><small>₱{{ number_format((float) $job->service_price, 2) }} {{ $job->job_type === 'installation' ? 'labor' : 'service' }}</small></td>
                             <td>{{ $job->customer->name }}</td>
                             <td><span class="status-badge {{ $job->job_type === 'installation' ? 'status-pending' : 'status-inactive' }}">{{ str($job->job_type)->title() }}</span></td>
@@ -97,7 +97,7 @@
                                 @endforelse
                             </td>
                             <td>{{ ($job->scheduled_at ?? $job->expected_completion_at)?->setTimezone(config('app.business_timezone'))->format('M j, Y') ?? '—' }}</td>
-                            <td><span class="status-badge {{ in_array($job->status, ['completed', 'sales_order_created', 'closed', 'released']) ? 'status-active' : 'status-inactive' }}">{{ str($job->status)->replace('_', ' ')->title() }}</span></td>
+                            <td><span data-service-job-status class="status-badge {{ in_array($job->status, ['completed', 'sales_order_created', 'closed', 'released']) ? 'status-active' : 'status-inactive' }}">{{ str($job->status)->replace('_', ' ')->title() }}</span></td>
                             <td><a class="table-action" href="{{ route('services.show', $job) }}">Open job</a></td>
                         </tr>
                     @empty
@@ -122,4 +122,58 @@
             </nav>
         @endif
     </section>
+
+    <script>
+        (() => {
+            const endpoint = @json(route('services.status-updates'));
+            let cursor = @json(now()->subSeconds(2)->toIso8601String());
+            let requestActive = false;
+
+            const refreshServiceStatuses = async () => {
+                if (document.visibilityState !== 'visible' || requestActive) {
+                    return;
+                }
+
+                requestActive = true;
+
+                try {
+                    const response = await fetch(`${endpoint}?since=${encodeURIComponent(cursor)}`, {
+                        headers: { Accept: 'application/json' },
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`Service status refresh failed with HTTP ${response.status}`);
+                    }
+
+                    const updates = await response.json();
+                    document.querySelector('[data-open-job-count]').textContent = Number(updates.openJobCount).toLocaleString();
+                    document.querySelector('[data-completed-job-count]').textContent = Number(updates.completedJobCount).toLocaleString();
+
+                    for (const job of updates.changedJobs) {
+                        const row = document.querySelector(`[data-service-job-id="${job.id}"]`);
+                        const badge = row?.querySelector('[data-service-job-status]');
+
+                        if (badge) {
+                            badge.textContent = job.statusLabel;
+                            badge.classList.toggle('status-active', ['completed', 'sales_order_created', 'closed', 'released'].includes(job.status));
+                            badge.classList.toggle('status-inactive', !['completed', 'sales_order_created', 'closed', 'released'].includes(job.status));
+                        }
+                    }
+
+                    cursor = updates.cursor;
+                } catch (error) {
+                    console.error('Unable to refresh service job statuses.', error);
+                } finally {
+                    requestActive = false;
+                }
+            };
+
+            window.setInterval(refreshServiceStatuses, 10000);
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    refreshServiceStatuses();
+                }
+            });
+        })();
+    </script>
 @endsection

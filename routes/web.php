@@ -337,6 +337,7 @@ Route::middleware(['auth', 'permission:services.view'])
     ->name('services.')
     ->group(function (): void {
         Route::get('/', [ServiceJobController::class, 'index'])->name('index');
+        Route::get('/status-updates', [ServiceJobController::class, 'statusUpdates'])->name('status-updates');
     });
 Route::get('/services/{serviceJob}', [ServiceJobController::class, 'show'])
     ->middleware('auth')

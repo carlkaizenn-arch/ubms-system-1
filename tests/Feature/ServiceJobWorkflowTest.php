@@ -212,6 +212,29 @@ class ServiceJobWorkflowTest extends TestCase
             ->assertSee('Available');
     }
 
+    public function test_service_status_endpoint_returns_totals_and_only_jobs_changed_since_the_cursor(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $customer = $this->customer();
+        $unchangedJob = $this->serviceJob($customer, 'JOB-STATUS-UNCHANGED');
+        $unchangedJob->updated_at = now()->subMinute();
+        $unchangedJob->saveQuietly();
+        $changedJob = $this->serviceJob($customer, 'JOB-STATUS-CHANGED');
+        $changedJob->updated_at = now()->subMinute();
+        $changedJob->saveQuietly();
+        $since = now()->subSeconds(10)->toIso8601String();
+        $changedJob->update(['status' => 'in_progress']);
+
+        $this->actingAs($cashier)
+            ->getJson(route('services.status-updates', ['since' => $since]))
+            ->assertOk()
+            ->assertJsonPath('openJobCount', 2)
+            ->assertJsonPath('completedJobCount', 0)
+            ->assertJsonCount(1, 'changedJobs')
+            ->assertJsonPath('changedJobs.0.id', $changedJob->id)
+            ->assertJsonPath('changedJobs.0.status', 'in_progress');
+    }
+
     public function test_cashier_can_register_a_customer_during_service_intake(): void
     {
         $cashier = $this->userWithRole('cashier');

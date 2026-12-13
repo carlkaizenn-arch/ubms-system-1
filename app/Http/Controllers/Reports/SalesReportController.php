@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Reports;
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
 use App\Models\Sale;
+use App\Support\AnalyticsSummaryCache;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,6 +17,8 @@ use RuntimeException;
 
 class SalesReportController extends Controller
 {
+    public function __construct(private readonly AnalyticsSummaryCache $cache) {}
+
     public function index(Request $request): Response
     {
         return response()
@@ -98,58 +101,69 @@ class SalesReportController extends Controller
             default => [$timezoneOffset],
         };
 
-        $sales = Sale::query()
-            ->where('status', 'completed')
-            ->whereBetween('completed_at', [$from, $to]);
+        $cacheKey = implode('|', [$fromDate, $toDate, $businessTimezone, $driver]);
 
-        $salesByLocalDate = (clone $sales)
-            ->selectRaw("{$localDateExpression} as sale_date, total", $localDateBindings);
-        $dailySales = DB::query()
-            ->fromSub($salesByLocalDate, 'sales_by_local_date')
-            ->select('sale_date')
-            ->selectRaw('COUNT(*) as sale_count, SUM(total) as sales_total')
-            ->groupBy('sale_date')
-            ->orderBy('sale_date')
-            ->get();
-        $salesSummary = (clone $sales)
-            ->selectRaw('COUNT(*) as sale_count, COALESCE(SUM(total), 0) as sales_total, COALESCE(AVG(total), 0) as average_sale')
-            ->first();
+        return $this->cache->remember('sales-report', $cacheKey, function () use (
+            $from,
+            $to,
+            $fromDate,
+            $toDate,
+            $localDateExpression,
+            $localDateBindings,
+        ): array {
+            $sales = Sale::query()
+                ->where('status', 'completed')
+                ->whereBetween('completed_at', [$from, $to]);
 
-        $paymentBreakdown = Payment::query()
-            ->join('sales', 'sales.id', '=', 'payments.sale_id')
-            ->whereIn('sales.status', ['completed', 'pending_payment'])
-            ->whereBetween('payments.paid_at', [$from, $to])
-            ->where('payments.status', 'completed')
-            ->select('payments.method', DB::raw('COUNT(*) as payment_count'), DB::raw('SUM(payments.amount) as payment_total'))
-            ->groupBy('payments.method')
-            ->orderByDesc('payment_total')
-            ->get();
+            $salesByLocalDate = (clone $sales)
+                ->selectRaw("{$localDateExpression} as sale_date, total", $localDateBindings);
+            $dailySales = DB::query()
+                ->fromSub($salesByLocalDate, 'sales_by_local_date')
+                ->select('sale_date')
+                ->selectRaw('COUNT(*) as sale_count, SUM(total) as sales_total')
+                ->groupBy('sale_date')
+                ->orderBy('sale_date')
+                ->get();
+            $salesSummary = (clone $sales)
+                ->selectRaw('COUNT(*) as sale_count, COALESCE(SUM(total), 0) as sales_total, COALESCE(AVG(total), 0) as average_sale')
+                ->first();
 
-        $topProducts = DB::table('sale_items')
-            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-            ->where('sales.status', 'completed')
-            ->whereBetween('sales.completed_at', [$from, $to])
-            ->where('sale_items.item_type', 'product')
-            ->select(
-                'sale_items.product_id',
-                'sale_items.description',
-                DB::raw('SUM(sale_items.quantity) as quantity_sold'),
-                DB::raw('SUM(sale_items.line_total) as sales_total'),
-            )
-            ->groupBy('sale_items.product_id', 'sale_items.description')
-            ->orderByDesc('quantity_sold')
-            ->limit(10)
-            ->get();
+            $paymentBreakdown = Payment::query()
+                ->join('sales', 'sales.id', '=', 'payments.sale_id')
+                ->whereIn('sales.status', ['completed', 'pending_payment'])
+                ->whereBetween('payments.paid_at', [$from, $to])
+                ->where('payments.status', 'completed')
+                ->select('payments.method', DB::raw('COUNT(*) as payment_count'), DB::raw('SUM(payments.amount) as payment_total'))
+                ->groupBy('payments.method')
+                ->orderByDesc('payment_total')
+                ->get();
 
-        return [
-            'from' => $fromDate,
-            'to' => $toDate,
-            'saleCount' => (int) $salesSummary->sale_count,
-            'salesTotal' => (float) $salesSummary->sales_total,
-            'averageSale' => (float) $salesSummary->average_sale,
-            'dailySales' => $dailySales,
-            'paymentBreakdown' => $paymentBreakdown,
-            'topProducts' => $topProducts,
-        ];
+            $topProducts = DB::table('sale_items')
+                ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+                ->where('sales.status', 'completed')
+                ->whereBetween('sales.completed_at', [$from, $to])
+                ->where('sale_items.item_type', 'product')
+                ->select(
+                    'sale_items.product_id',
+                    'sale_items.description',
+                    DB::raw('SUM(sale_items.quantity) as quantity_sold'),
+                    DB::raw('SUM(sale_items.line_total) as sales_total'),
+                )
+                ->groupBy('sale_items.product_id', 'sale_items.description')
+                ->orderByDesc('quantity_sold')
+                ->limit(10)
+                ->get();
+
+            return [
+                'from' => $fromDate,
+                'to' => $toDate,
+                'saleCount' => (int) $salesSummary->sale_count,
+                'salesTotal' => (float) $salesSummary->sales_total,
+                'averageSale' => (float) $salesSummary->average_sale,
+                'dailySales' => $dailySales,
+                'paymentBreakdown' => $paymentBreakdown,
+                'topProducts' => $topProducts,
+            ];
+        });
     }
 }

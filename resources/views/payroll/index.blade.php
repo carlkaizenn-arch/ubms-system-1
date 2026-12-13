@@ -169,6 +169,21 @@
                     </tbody>
                 </table>
             </div>
+            @if ($payrolls->hasPages())
+                <nav class="pagination-wrap" aria-label="Payroll employee pages">
+                    @if ($payrolls->onFirstPage())
+                        <span class="page-button is-muted">Previous</span>
+                    @else
+                        <a class="page-button" href="{{ $payrolls->previousPageUrl() }}">Previous</a>
+                    @endif
+                    <span class="page-count">Page {{ $payrolls->currentPage() }} of {{ $payrolls->lastPage() }}</span>
+                    @if ($payrolls->hasMorePages())
+                        <a class="page-button" href="{{ $payrolls->nextPageUrl() }}">Next</a>
+                    @else
+                        <span class="page-button is-muted">Next</span>
+                    @endif
+                </nav>
+            @endif
         </section>
     @endif
 
