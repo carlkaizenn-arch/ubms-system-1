@@ -68,13 +68,32 @@
             <table class="data-table payroll-table">
                 <thead><tr><th>Deduction</th><th>Amount</th></tr></thead>
                 <tbody>
-                    @forelse ($payroll->details->whereIn('component_type', ['attendance_deduction', 'statutory_deduction', 'income_tax', 'manual_deduction', 'deduction', 'advance_repayment']) as $detail)
+                    @forelse ($payroll->details->whereIn('component_type', ['attendance_deduction', 'statutory_deduction', 'income_tax', 'manual_deduction', 'deduction']) as $detail)
                         <tr><td>{{ $detail->description }}</td><td>₱{{ number_format((float) $detail->amount, 2) }}</td></tr>
                     @empty
                         <tr><td class="table-empty" colspan="2">No employee deductions were recorded.</td></tr>
                     @endforelse
                     <tr><th>Total deductions</th><th>₱{{ number_format((float) $payroll->deductions, 2) }}</th></tr>
                     <tr><th>Net pay</th><th>₱{{ number_format((float) $payroll->net_pay, 2) }}</th></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="panel payroll-panel">
+        <div class="payroll-section-heading">
+            <div><span class="panel-kicker">CASH ADVANCE REPAYMENTS</span><h2>Employee receivable deductions</h2></div>
+        </div>
+        <div class="table-scroll">
+            <table class="data-table payroll-table">
+                <thead><tr><th>Cash advance</th><th>Amount</th></tr></thead>
+                <tbody>
+                    @forelse ($payroll->details->where('component_type', 'advance_repayment') as $detail)
+                        <tr><td>{{ $detail->description }}</td><td>₱{{ number_format((float) $detail->amount, 2) }}</td></tr>
+                    @empty
+                        <tr><td class="table-empty" colspan="2">No cash advance repayment was deducted from this payroll.</td></tr>
+                    @endforelse
+                    <tr><th>Total cash advance deductions</th><th>₱{{ number_format((float) $payroll->details->where('component_type', 'advance_repayment')->sum('amount'), 2) }}</th></tr>
                 </tbody>
             </table>
         </div>

@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Models\ActivityLog;
 use App\Models\Attendance;
+use App\Models\CashAdvance;
+use App\Models\CashAdvanceTransaction;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Expense;
@@ -45,6 +47,8 @@ class AppServiceProvider extends ServiceProvider
         foreach ([
             ActivityLog::class,
             Attendance::class,
+            CashAdvance::class,
+            CashAdvanceTransaction::class,
             Customer::class,
             Employee::class,
             Expense::class,

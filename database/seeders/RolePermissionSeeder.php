@@ -43,6 +43,10 @@ class RolePermissionSeeder extends Seeder
             'analytics.view' => ['analytics', 'View analytics'],
             'finance.view' => ['finance', 'View finance records and reports'],
             'finance.manage' => ['finance', 'Manage finance expenses'],
+            'cash_advances.view' => ['finance', 'View employee cash advances'],
+            'cash_advances.request' => ['finance', 'Request employee cash advances'],
+            'cash_advances.manage' => ['finance', 'Approve, release, and record cash advances'],
+            'payroll.reverse' => ['payroll', 'Reverse finalized payroll'],
             'settings.manage' => ['settings', 'Manage system settings'],
             'users.manage' => ['users', 'Manage user accounts and roles'],
             'activity_logs.view' => ['activity_logs', 'View audit logs'],
@@ -90,6 +94,8 @@ class RolePermissionSeeder extends Seeder
                 'payroll.manage',
                 'reports.view',
                 'finance.view',
+                'cash_advances.view',
+                'cash_advances.request',
             ]),
         ];
 

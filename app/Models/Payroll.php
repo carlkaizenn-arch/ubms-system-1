@@ -21,6 +21,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'employer_contributions',
     'payment_status',
     'paid_at',
+    'reversed_at',
+    'reversed_by',
+    'reversal_reason',
 ])]
 class Payroll extends Model
 {
@@ -39,6 +42,7 @@ class Payroll extends Model
             'net_pay' => 'decimal:2',
             'employer_contributions' => 'decimal:2',
             'paid_at' => 'datetime',
+            'reversed_at' => 'datetime',
         ];
     }
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Http\Controllers\Controller;
+use App\Models\CashAdvanceTransaction;
 use App\Models\Expense;
 use App\Models\Payment;
 use App\Models\PurchaseOrder;
@@ -132,11 +133,32 @@ class OverviewController extends Controller
                 'status' => $payment->status,
             ]);
 
+        $cashAdvanceTransactions = CashAdvanceTransaction::query()
+            ->with('cashAdvance.employee')
+            ->whereIn('transaction_type', ['release', 'payroll_repayment', 'direct_repayment', 'payroll_reversal'])
+            ->whereBetween('recorded_at', [$period->fromUtc(), $period->toUtc()])
+            ->latest('recorded_at')
+            ->limit(10)
+            ->get()
+            ->map(fn (CashAdvanceTransaction $transaction): array => [
+                'type' => match ($transaction->transaction_type) {
+                    'release' => 'Cash advance release',
+                    'payroll_reversal' => 'Cash advance payroll reversal',
+                    default => 'Cash advance repayment',
+                },
+                'reference' => $transaction->transaction_number,
+                'description' => $transaction->cashAdvance->employee->fullName(),
+                'date' => CarbonImmutable::parse($transaction->recorded_at)->setTimezone($timezone),
+                'amount' => (float) $transaction->amount,
+                'status' => 'recorded',
+            ]);
+
         return $transactions
             ->concat($sales)
             ->concat($purchases)
             ->concat($expenses)
             ->concat($payments)
+            ->concat($cashAdvanceTransactions)
             ->sortByDesc(fn (array $transaction): int => $transaction['date']->getTimestamp())
             ->take(12)
             ->values();

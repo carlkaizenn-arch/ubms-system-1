@@ -7,6 +7,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ForgotPasswordLinkController;
 use App\Http\Controllers\Auth\ResetPasswordController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Finance\CashAdvanceController;
 use App\Http\Controllers\Finance\ExpenseController;
 use App\Http\Controllers\Finance\OverviewController as FinanceOverviewController;
 use App\Http\Controllers\Finance\PaymentController as FinancePaymentController;
@@ -107,6 +108,42 @@ Route::middleware(['auth', 'permission:finance.view'])
         Route::get('/refunds', [FinanceRefundController::class, 'index'])->name('refunds');
         Route::get('/payments', [FinancePaymentController::class, 'index'])->name('payments');
         Route::get('/reports', [FinanceReportController::class, 'index'])->name('reports');
+
+        Route::middleware('permission:cash_advances.view')
+            ->prefix('/cash-advances')
+            ->name('cash-advances.')
+            ->group(function (): void {
+                Route::get('/', [CashAdvanceController::class, 'index'])->name('index');
+                Route::get('/{cashAdvance}/document', [CashAdvanceController::class, 'document'])
+                    ->whereNumber('cashAdvance')
+                    ->name('document');
+                Route::get('/{cashAdvance}', [CashAdvanceController::class, 'show'])
+                    ->whereNumber('cashAdvance')
+                    ->name('show');
+
+                Route::middleware('permission:cash_advances.request')->group(function (): void {
+                    Route::get('/create', [CashAdvanceController::class, 'create'])->name('create');
+                    Route::post('/', [CashAdvanceController::class, 'store'])->name('store');
+                    Route::post('/{cashAdvance}/cancel', [CashAdvanceController::class, 'cancel'])
+                        ->whereNumber('cashAdvance')
+                        ->name('cancel');
+                });
+
+                Route::middleware('permission:cash_advances.manage')->group(function (): void {
+                    Route::post('/{cashAdvance}/approve', [CashAdvanceController::class, 'approve'])
+                        ->whereNumber('cashAdvance')
+                        ->name('approve');
+                    Route::post('/{cashAdvance}/reject', [CashAdvanceController::class, 'reject'])
+                        ->whereNumber('cashAdvance')
+                        ->name('reject');
+                    Route::post('/{cashAdvance}/release', [CashAdvanceController::class, 'release'])
+                        ->whereNumber('cashAdvance')
+                        ->name('release');
+                    Route::post('/{cashAdvance}/repayments', [CashAdvanceController::class, 'repay'])
+                        ->whereNumber('cashAdvance')
+                        ->name('repayments.store');
+                });
+            });
 
         Route::middleware('permission:finance.manage')->group(function (): void {
             Route::get('/expenses/create', [ExpenseController::class, 'create'])->name('expenses.create');
@@ -279,11 +316,14 @@ Route::middleware(['auth', 'permission:payroll.manage'])
     ->name('payroll.')
     ->group(function (): void {
         Route::post('/periods', [PayrollController::class, 'storePeriod'])->name('periods.store');
-        Route::post('/advances', [PayrollController::class, 'storeAdvance'])->name('advances.store');
         Route::get('/{payroll}/edit', [PayrollController::class, 'edit'])->name('edit');
         Route::put('/{payroll}', [PayrollController::class, 'update'])->name('update');
         Route::post('/{payroll}/paid', [PayrollController::class, 'markPaid'])->name('paid');
     });
+
+Route::post('/hr/payroll/{payroll}/reverse', [PayrollController::class, 'reverse'])
+    ->middleware(['auth', 'permission:payroll.reverse'])
+    ->name('payroll.reverse');
 
 Route::middleware(['auth', 'permission:sales.create'])
     ->prefix('/sales')

@@ -12,6 +12,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'amount',
     'recorded_by',
     'paid_at',
+    'reversed_at',
+    'reversed_by',
+    'reversal_reason',
 ])]
 class CashAdvanceRepayment extends Model
 {
@@ -20,6 +23,7 @@ class CashAdvanceRepayment extends Model
         return [
             'amount' => 'decimal:2',
             'paid_at' => 'datetime',
+            'reversed_at' => 'datetime',
         ];
     }
 
@@ -36,5 +40,10 @@ class CashAdvanceRepayment extends Model
     public function recorder(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by');
+    }
+
+    public function reverser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reversed_by');
     }
 }

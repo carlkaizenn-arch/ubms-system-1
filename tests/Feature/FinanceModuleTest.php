@@ -99,6 +99,7 @@ class FinanceModuleTest extends TestCase
             'finance.sales-revenue',
             'finance.purchases-payables',
             'finance.expenses',
+            'finance.cash-advances.index',
             'finance.refunds',
             'finance.payments',
             'finance.reports',
@@ -131,6 +132,7 @@ class FinanceModuleTest extends TestCase
             'finance.sales-revenue' => 'Sales Revenue',
             'finance.purchases-payables' => 'Purchases & Supplier Payables',
             'finance.expenses' => 'Expenses',
+            'finance.cash-advances.index' => 'Cash Advances',
             'finance.refunds' => 'Refunds',
             'finance.payments' => 'Payments',
             'finance.reports' => 'Reports',
@@ -153,9 +155,9 @@ class FinanceModuleTest extends TestCase
         $sortedPositions = $positions;
         sort($sortedPositions);
 
-        $this->assertSame(7, count(array_filter($positions, 'is_int')));
+        $this->assertSame(8, count(array_filter($positions, 'is_int')));
         $this->assertSame($sortedPositions, $positions);
-        $this->assertSame(7, substr_count($financeNav, 'class="finance-subnav-icon"'));
+        $this->assertSame(8, substr_count($financeNav, 'class="finance-subnav-icon"'));
         $response->assertSee('<details class="finance-nav-group"', false);
     }
 
@@ -171,6 +173,7 @@ class FinanceModuleTest extends TestCase
             'finance.sales-revenue',
             'finance.purchases-payables',
             'finance.expenses',
+            'finance.cash-advances.index',
             'finance.refunds',
             'finance.payments',
             'finance.reports',

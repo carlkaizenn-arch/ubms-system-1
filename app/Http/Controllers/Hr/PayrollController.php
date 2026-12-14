@@ -6,12 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\CashAdvance;
 use App\Models\CashAdvanceRepayment;
+use App\Models\CashAdvanceTransaction;
 use App\Models\Employee;
 use App\Models\EmployeeServiceFeeEarning;
 use App\Models\Payroll;
 use App\Models\PayrollDetail;
 use App\Models\PayrollPeriod;
 use App\Services\Hr\AttendancePayrollCalculator;
+use App\Services\Hr\CashAdvancePayrollService;
 use App\Services\Hr\PayrollCalculationService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,6 +21,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -80,17 +83,16 @@ class PayrollController extends Controller
             'selectedPeriod' => $selectedPeriod,
             'payrolls' => $payrolls,
             'analytics' => $analytics,
-            'outstandingAdvances' => CashAdvance::query()->where('status', 'approved')->sum('balance'),
+            'outstandingAdvances' => CashAdvance::query()
+                ->whereIn('status', ['released', 'partially_paid'])
+                ->sum('balance'),
             'advances' => CashAdvance::query()->with('employee')
                 ->latest('created_at')
                 ->limit(12)
                 ->get(),
-            'employees' => Employee::query()
-                ->where('status', 'active')
-                ->orderBy('last_name')
-                ->orderBy('first_name')
-                ->get(),
             'canManage' => $request->user()->hasPermission('payroll.manage'),
+            'canRequestAdvances' => $request->user()->hasPermission('cash_advances.request'),
+            'canReverse' => $request->user()->hasPermission('payroll.reverse'),
         ]);
     }
 
@@ -98,6 +100,7 @@ class PayrollController extends Controller
         Request $request,
         PayrollCalculationService $calculations,
         AttendancePayrollCalculator $attendancePayroll,
+        CashAdvancePayrollService $advancePayroll,
     ): RedirectResponse {
         $validated = $request->validate([
             'starts_on' => ['required', 'date'],
@@ -142,6 +145,7 @@ class PayrollController extends Controller
             $endsOn,
             $calculations,
             $attendancePayroll,
+            $advancePayroll,
             $request,
             $firstCutoff,
         ): PayrollPeriod {
@@ -201,6 +205,18 @@ class PayrollController extends Controller
                 );
                 $statutoryDeductionsCents = array_sum($statutory['employee_deductions']);
                 $employerContributionsCents = array_sum($statutory['employer_contributions']);
+                $availableForAdvanceCents = max(
+                    0,
+                    $grossPayCents - $attendanceDeductionsCents - $statutoryDeductionsCents,
+                );
+                $advanceRepayments = $advancePayroll->scheduledRepayments(
+                    $employee,
+                    $period,
+                    $availableForAdvanceCents,
+                    $calculations,
+                    lockAdvances: true,
+                );
+                $advanceRepaymentCents = array_sum(array_column($advanceRepayments, 'amount_cents'));
                 $totals = $calculations->totals(
                     $basicPayCents,
                     $overtimePayCents,
@@ -208,7 +224,7 @@ class PayrollController extends Controller
                     0,
                     $serviceFeeCents,
                     $attendanceDeductionsCents,
-                    0,
+                    $advanceRepaymentCents,
                     $statutoryDeductionsCents,
                 );
                 if ($totals['net_pay'] < 0) {
@@ -255,6 +271,7 @@ class PayrollController extends Controller
                 }
                 $this->storeAttendanceCalculation($payroll, $attendanceCalculation, $calculations);
                 $this->storeStatutoryDetails($payroll, $statutory, $calculations);
+                $this->storeAdvanceRepaymentDetails($payroll, $advanceRepayments, $calculations);
             }
 
             $this->logActivity($request, 'hr.payroll_period_created', $period, [
@@ -269,45 +286,6 @@ class PayrollController extends Controller
         return redirect()
             ->route('payroll.index', ['year' => $startsOn->year, 'period_id' => $period->id])
             ->with('status', 'Payroll period created with semi-monthly pay and available attendance records.');
-    }
-
-    public function storeAdvance(Request $request): RedirectResponse
-    {
-        $validated = $request->validate([
-            'employee_id' => ['required', 'integer', 'exists:employees,id'],
-            'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2', 'max:999999999999.99'],
-            'reason' => ['required', 'string', 'max:1000'],
-        ]);
-
-        $advance = DB::transaction(function () use ($request, $validated): CashAdvance {
-            $employee = Employee::query()->lockForUpdate()->findOrFail($validated['employee_id']);
-            if ($employee->status !== 'active') {
-                throw ValidationException::withMessages([
-                    'employee_id' => 'Cash advances can only be issued to active employees.',
-                ]);
-            }
-
-            $advance = CashAdvance::query()->create([
-                'employee_id' => $employee->id,
-                'amount' => $validated['amount'],
-                'balance' => $validated['amount'],
-                'reason' => $validated['reason'],
-                'status' => 'approved',
-                'approved_by' => $request->user()->id,
-                'approved_at' => now(),
-            ]);
-
-            $this->logActivity($request, 'hr.cash_advance_issued', $advance, [
-                'employee_id' => $employee->id,
-                'amount' => $advance->amount,
-            ]);
-
-            return $advance;
-        });
-
-        return redirect()
-            ->route('payroll.index', ['year' => now()->year])
-            ->with('status', 'Cash advance recorded and approved.');
     }
 
     public function payslip(Request $request, Payroll $payroll): View
@@ -342,17 +320,22 @@ class PayrollController extends Controller
             $payroll->period,
             $payroll->id,
         );
-        $advances = CashAdvance::query()
+        $legacyAdvances = CashAdvance::query()
             ->where('employee_id', $payroll->employee_id)
-            ->where('status', 'approved')
+            ->whereIn('status', ['released', 'partially_paid'])
+            ->whereNull('deduction_per_payday')
             ->where('balance', '>', 0)
             ->orderBy('created_at')
             ->get();
         $savedRepayments = $payroll->details
             ->where('component_type', 'advance_repayment')
+            ->filter(fn (PayrollDetail $detail): bool => ! ($detail->calculation_data['automatic'] ?? false))
             ->mapWithKeys(fn (PayrollDetail $detail): array => [
                 $detail->calculation_data['cash_advance_id'] => $detail->amount,
             ]);
+        $automaticRepayments = $payroll->details
+            ->where('component_type', 'advance_repayment')
+            ->filter(fn (PayrollDetail $detail): bool => (bool) ($detail->calculation_data['automatic'] ?? false));
         $monthlySalaryCents = $this->monthlySalarySnapshotCents($payroll, $payroll->employee, $calculations);
         $attendancePreview = $attendancePayroll->calculateForEmployees(
             new Collection([$payroll->employee]),
@@ -370,8 +353,9 @@ class PayrollController extends Controller
 
         return view('payroll.edit', [
             'payroll' => $payroll,
-            'advances' => $advances,
+            'legacyAdvances' => $legacyAdvances,
             'savedRepayments' => $savedRepayments,
+            'automaticRepayments' => $automaticRepayments,
             'serviceFeeEarnings' => $serviceFeeEarnings,
             'eligibleServiceFees' => $calculations->fromCents($serviceFeeEarnings->sum(
                 fn (EmployeeServiceFeeEarning $earning): int => $calculations->toCents($earning->amount),
@@ -388,6 +372,7 @@ class PayrollController extends Controller
         Payroll $payroll,
         PayrollCalculationService $calculations,
         AttendancePayrollCalculator $attendancePayroll,
+        CashAdvancePayrollService $advancePayroll,
     ): RedirectResponse {
         $validated = $request->validate([
             'holiday_pay' => ['required', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
@@ -397,7 +382,7 @@ class PayrollController extends Controller
             'advance_repayments.*' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
         ]);
 
-        DB::transaction(function () use ($request, $payroll, $validated, $calculations, $attendancePayroll): void {
+        DB::transaction(function () use ($request, $payroll, $validated, $calculations, $attendancePayroll, $advancePayroll): void {
             $lockedPayroll = Payroll::query()->lockForUpdate()->findOrFail($payroll->id);
             $period = PayrollPeriod::query()->lockForUpdate()->findOrFail($lockedPayroll->payroll_period_id);
             if ($lockedPayroll->payment_status !== 'unpaid' || $period->status !== 'draft') {
@@ -406,15 +391,18 @@ class PayrollController extends Controller
                 ]);
             }
 
+            $employee = Employee::query()->lockForUpdate()->findOrFail($lockedPayroll->employee_id);
             $repaymentInputs = $validated['advance_repayments'] ?? [];
             $advanceIds = array_map('intval', array_keys($repaymentInputs));
             $advances = $advanceIds === []
                 ? collect()
                 : CashAdvance::query()
                     ->whereKey($advanceIds)
-                    ->where('employee_id', $lockedPayroll->employee_id)
-                    ->where('status', 'approved')
+                    ->where('employee_id', $employee->id)
+                    ->whereIn('status', ['released', 'partially_paid'])
+                    ->whereNull('deduction_per_payday')
                     ->where('balance', '>', 0)
+                    ->orderBy('id')
                     ->lockForUpdate()
                     ->get()
                     ->keyBy('id');
@@ -425,8 +413,8 @@ class PayrollController extends Controller
                 ]);
             }
 
-            $advanceRepaymentCents = 0;
-            $normalizedRepayments = [];
+            $manualAdvanceRepaymentCents = 0;
+            $manualRepayments = [];
             foreach ($repaymentInputs as $advanceId => $amount) {
                 $repaymentCents = $calculations->toCents($amount ?? 0);
                 if ($repaymentCents === 0) {
@@ -440,11 +428,14 @@ class PayrollController extends Controller
                     ]);
                 }
 
-                $advanceRepaymentCents += $repaymentCents;
-                $normalizedRepayments[(int) $advanceId] = $repaymentCents;
+                $manualAdvanceRepaymentCents += $repaymentCents;
+                $manualRepayments[(int) $advanceId] = [
+                    'advance' => $advance,
+                    'amount_cents' => $repaymentCents,
+                    'automatic' => false,
+                ];
             }
 
-            $employee = Employee::query()->lockForUpdate()->findOrFail($lockedPayroll->employee_id);
             $monthlySalaryCents = $this->monthlySalarySnapshotCents($lockedPayroll, $employee, $calculations);
             $attendanceCalculation = $attendancePayroll->calculateForEmployees(
                 new Collection([$employee]),
@@ -476,6 +467,40 @@ class PayrollController extends Controller
             );
             $statutoryDeductionsCents = array_sum($statutory['employee_deductions']);
             $employerContributionsCents = array_sum($statutory['employer_contributions']);
+            $availableForAdvanceCents = $grossPayCents
+                - $attendanceDeductionsCents
+                - $manualDeductionsCents
+                - $statutoryDeductionsCents;
+            if ($availableForAdvanceCents < 0) {
+                throw ValidationException::withMessages([
+                    'manual_deductions' => 'Total deductions cannot exceed gross pay.',
+                ]);
+            }
+
+            $automaticRepayments = $advancePayroll->scheduledRepayments(
+                $employee,
+                $period,
+                $availableForAdvanceCents,
+                $calculations,
+                $lockedPayroll->id,
+                true,
+            );
+            $automaticAdvanceRepaymentCents = array_sum(array_column($automaticRepayments, 'amount_cents'));
+            if ($manualAdvanceRepaymentCents > $availableForAdvanceCents - $automaticAdvanceRepaymentCents) {
+                throw ValidationException::withMessages([
+                    'advance_repayments' => 'Cash advance deductions cannot exceed the net pay remaining after authorized payroll deductions.',
+                ]);
+            }
+
+            $normalizedRepayments = [];
+            foreach ($automaticRepayments as $advanceId => $repayment) {
+                $normalizedRepayments[$advanceId] = [
+                    ...$repayment,
+                    'automatic' => true,
+                ];
+            }
+            $normalizedRepayments += $manualRepayments;
+            $advanceRepaymentCents = $automaticAdvanceRepaymentCents + $manualAdvanceRepaymentCents;
             $totals = $calculations->totals(
                 $basicPayCents,
                 $overtimePayCents,
@@ -530,15 +555,18 @@ class PayrollController extends Controller
             }
             $this->storeDetail($lockedPayroll, 'manual_deduction', 'Manual deductions', $manualDeductionsCents, $calculations);
 
-            foreach ($normalizedRepayments as $advanceId => $amountCents) {
-                $advance = $advances->get($advanceId);
+            foreach ($normalizedRepayments as $repayment) {
+                $advance = $repayment['advance'];
                 $this->storeDetail(
                     $lockedPayroll,
                     'advance_repayment',
                     'Cash advance installment - '.$advance->reason,
-                    $amountCents,
+                    $repayment['amount_cents'],
                     $calculations,
-                    ['cash_advance_id' => $advance->id],
+                    [
+                        'cash_advance_id' => $advance->id,
+                        'automatic' => $repayment['automatic'],
+                    ],
                 );
             }
             $this->storeStatutoryDetails($lockedPayroll, $statutory, $calculations);
@@ -628,14 +656,40 @@ class PayrollController extends Controller
                 ->where('component_type', 'advance_repayment')
                 ->lockForUpdate()
                 ->get();
+            $advanceIds = $repaymentDetails
+                ->map(fn (PayrollDetail $detail): int => (int) ($detail->calculation_data['cash_advance_id'] ?? 0))
+                ->filter(fn (int $advanceId): bool => $advanceId > 0)
+                ->unique()
+                ->sort()
+                ->values();
+            $advances = $advanceIds->isEmpty()
+                ? new Collection
+                : CashAdvance::query()
+                    ->whereKey($advanceIds->all())
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
             foreach ($repaymentDetails as $detail) {
                 $advanceId = (int) ($detail->calculation_data['cash_advance_id'] ?? 0);
-                $advance = CashAdvance::query()->lockForUpdate()->find($advanceId);
+                $advance = $advances->get($advanceId);
                 $repaymentCents = $calculations->toCents($detail->amount);
 
-                if ($advance === null || $advance->employee_id !== $lockedPayroll->employee_id || $advance->status !== 'approved') {
+                if ($advance === null
+                    || $advance->employee_id !== $lockedPayroll->employee_id
+                    || ! in_array($advance->status, ['released', 'partially_paid'], true)) {
                     throw ValidationException::withMessages([
                         'payroll' => 'A cash advance linked to this payroll is no longer available.',
+                    ]);
+                }
+                if (($detail->calculation_data['automatic'] ?? false)
+                    && ($advance->repayment_method !== 'payroll'
+                        || $advance->deduction_start_date === null
+                        || $advance->deduction_per_payday === null
+                        || $advance->deduction_start_date->gt($period->ends_on)
+                        || $repaymentCents > $calculations->toCents($advance->deduction_per_payday))) {
+                    throw ValidationException::withMessages([
+                        'payroll' => 'A scheduled cash advance deduction no longer matches the employee-approved repayment terms. Recalculate this payroll.',
                     ]);
                 }
                 if ($repaymentCents > $calculations->toCents($advance->balance)) {
@@ -644,17 +698,54 @@ class PayrollController extends Controller
                     ]);
                 }
 
-                CashAdvanceRepayment::query()->create([
+                $repayment = CashAdvanceRepayment::query()
+                    ->where('cash_advance_id', $advance->id)
+                    ->where('payroll_id', $lockedPayroll->id)
+                    ->lockForUpdate()
+                    ->first();
+                if ($repayment !== null && $repayment->reversed_at === null) {
+                    throw ValidationException::withMessages([
+                        'payroll' => 'This payroll already has a finalized repayment for the selected cash advance.',
+                    ]);
+                }
+                $repayment ??= new CashAdvanceRepayment([
                     'cash_advance_id' => $advance->id,
                     'payroll_id' => $lockedPayroll->id,
+                ]);
+                $repayment->fill([
                     'amount' => $calculations->fromCents($repaymentCents),
                     'recorded_by' => $request->user()->id,
                     'paid_at' => now(),
-                ]);
+                    'reversed_at' => null,
+                    'reversed_by' => null,
+                    'reversal_reason' => null,
+                ])->save();
+
                 $newBalanceCents = $calculations->toCents($advance->balance) - $repaymentCents;
+                $newBalance = $calculations->fromCents($newBalanceCents);
                 $advance->update([
-                    'balance' => $calculations->fromCents($newBalanceCents),
-                    'status' => $newBalanceCents === 0 ? 'settled' : 'approved',
+                    'balance' => $newBalance,
+                    'status' => $newBalanceCents === 0
+                        ? 'fully_paid'
+                        : ($newBalanceCents === $calculations->toCents($advance->amount) ? 'released' : 'partially_paid'),
+                ]);
+                CashAdvanceTransaction::query()->create([
+                    'cash_advance_id' => $advance->id,
+                    'transaction_number' => 'CAT-'.now((string) config('app.business_timezone'))->format('Ymd').'-'.Str::upper((string) Str::ulid()),
+                    'transaction_type' => 'payroll_repayment',
+                    'amount' => $calculations->fromCents($repaymentCents),
+                    'balance_after' => $newBalance,
+                    'payroll_id' => $lockedPayroll->id,
+                    'cash_advance_repayment_id' => $repayment->id,
+                    'notes' => 'Payroll deduction finalized for '.$period->name.'.',
+                    'recorded_by' => $request->user()->id,
+                    'request_key' => 'payroll-repayment:'.$lockedPayroll->id.':'.$advance->id.':'.Str::uuid(),
+                    'recorded_at' => now(),
+                ]);
+                $this->logActivity($request, 'hr.cash_advance_payroll_repayment', $advance, [
+                    'payroll_id' => $lockedPayroll->id,
+                    'amount' => $calculations->fromCents($repaymentCents),
+                    'balance' => $newBalance,
                 ]);
             }
 
@@ -676,6 +767,81 @@ class PayrollController extends Controller
         return redirect()
             ->route('payroll.index', ['year' => $payroll->period->starts_on->year, 'period_id' => $payroll->payroll_period_id])
             ->with('status', 'Payroll marked paid; cash advance installments were applied.');
+    }
+
+    public function reverse(Request $request, Payroll $payroll, PayrollCalculationService $calculations): RedirectResponse
+    {
+        $validated = $request->validate([
+            'reversal_reason' => ['required', 'string', 'min:3', 'max:1000'],
+        ]);
+
+        DB::transaction(function () use ($request, $payroll, $calculations, $validated): void {
+            $lockedPayroll = Payroll::query()->lockForUpdate()->findOrFail($payroll->id);
+            $period = PayrollPeriod::query()->lockForUpdate()->findOrFail($lockedPayroll->payroll_period_id);
+            if ($lockedPayroll->payment_status !== 'paid') {
+                throw ValidationException::withMessages([
+                    'payroll' => 'Only finalized payroll can be reversed.',
+                ]);
+            }
+
+            $repayments = CashAdvanceRepayment::query()
+                ->where('payroll_id', $lockedPayroll->id)
+                ->whereNull('reversed_at')
+                ->orderBy('cash_advance_id')
+                ->lockForUpdate()
+                ->get();
+            foreach ($repayments as $repayment) {
+                $advance = CashAdvance::query()->lockForUpdate()->findOrFail($repayment->cash_advance_id);
+                $newBalanceCents = $calculations->toCents($advance->balance)
+                    + $calculations->toCents($repayment->amount);
+                $approvedAmountCents = $calculations->toCents($advance->approved_amount ?? $advance->amount);
+                if ($newBalanceCents > $approvedAmountCents) {
+                    throw ValidationException::withMessages([
+                        'payroll' => 'The cash advance balance changed in a way that prevents this payroll reversal.',
+                    ]);
+                }
+
+                $newBalance = $calculations->fromCents($newBalanceCents);
+                $advance->update([
+                    'balance' => $newBalance,
+                    'status' => $newBalanceCents === $approvedAmountCents ? 'released' : 'partially_paid',
+                ]);
+                $repayment->update([
+                    'reversed_at' => now(),
+                    'reversed_by' => $request->user()->id,
+                    'reversal_reason' => $validated['reversal_reason'],
+                ]);
+                CashAdvanceTransaction::query()->create([
+                    'cash_advance_id' => $advance->id,
+                    'transaction_number' => 'CAT-'.now((string) config('app.business_timezone'))->format('Ymd').'-'.Str::upper((string) Str::ulid()),
+                    'transaction_type' => 'payroll_reversal',
+                    'amount' => $repayment->amount,
+                    'balance_after' => $newBalance,
+                    'payroll_id' => $lockedPayroll->id,
+                    'notes' => $validated['reversal_reason'],
+                    'recorded_by' => $request->user()->id,
+                    'request_key' => 'payroll-reversal:'.$lockedPayroll->id.':'.$repayment->id.':'.Str::uuid(),
+                    'recorded_at' => now(),
+                ]);
+            }
+
+            $lockedPayroll->update([
+                'payment_status' => 'unpaid',
+                'paid_at' => null,
+                'reversed_at' => now(),
+                'reversed_by' => $request->user()->id,
+                'reversal_reason' => $validated['reversal_reason'],
+            ]);
+            $period->update(['status' => 'draft']);
+            $this->logActivity($request, 'hr.payroll_reversed', $lockedPayroll, [
+                'reason' => $validated['reversal_reason'],
+                'cash_advance_repayments_reversed' => $repayments->count(),
+            ]);
+        });
+
+        return redirect()
+            ->route('payroll.index', ['year' => $payroll->period->starts_on->year, 'period_id' => $payroll->payroll_period_id])
+            ->with('status', 'Payroll reversed. Cash advance balances were restored and this payroll is available for correction.');
     }
 
     /**
@@ -796,6 +962,30 @@ class PayrollController extends Controller
             'amount' => $calculations->fromCents($amountCents),
             'calculation_data' => $calculationData === [] ? null : $calculationData,
         ]);
+    }
+
+    /**
+     * @param  array<int, array{advance: CashAdvance, amount_cents: int}>  $repayments
+     */
+    private function storeAdvanceRepaymentDetails(
+        Payroll $payroll,
+        array $repayments,
+        PayrollCalculationService $calculations,
+    ): void {
+        foreach ($repayments as $repayment) {
+            $advance = $repayment['advance'];
+            $this->storeDetail(
+                $payroll,
+                'advance_repayment',
+                'Cash advance installment - '.$advance->reason,
+                $repayment['amount_cents'],
+                $calculations,
+                [
+                    'cash_advance_id' => $advance->id,
+                    'automatic' => true,
+                ],
+            );
+        }
     }
 
     /**

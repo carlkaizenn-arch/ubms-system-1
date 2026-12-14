@@ -2,6 +2,8 @@
 
 namespace App\Services\Finance;
 
+use App\Models\CashAdvance;
+use App\Models\CashAdvanceTransaction;
 use App\Models\Expense;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -18,7 +20,10 @@ class FinanceSummaryService
      *     cogs: float,
      *     gross_profit: float,
      *     operating_expenses: float,
-     *     net_profit: float
+     *     net_profit: float,
+     *     cash_advance_releases: float,
+     *     cash_advance_repayments: float,
+     *     cash_advance_outstanding: float
      * }
      */
     public function summarize(FinancePeriod $period): array
@@ -49,6 +54,21 @@ class FinanceSummaryService
                 ->where('incurred_on', '>=', $period->from->toDateString())
                 ->where('incurred_on', '<', $period->to->addDay()->toDateString())
                 ->sum('amount'));
+            $cashAdvanceReleasesCents = $this->toCents(CashAdvanceTransaction::query()
+                ->where('transaction_type', 'release')
+                ->whereBetween('recorded_at', [$period->fromUtc(), $period->toUtc()])
+                ->sum('amount'));
+            $cashAdvanceRepaymentsCents = $this->toCents(CashAdvanceTransaction::query()
+                ->whereIn('transaction_type', ['payroll_repayment', 'direct_repayment'])
+                ->whereBetween('recorded_at', [$period->fromUtc(), $period->toUtc()])
+                ->sum('amount'))
+                - $this->toCents(CashAdvanceTransaction::query()
+                    ->where('transaction_type', 'payroll_reversal')
+                    ->whereBetween('recorded_at', [$period->fromUtc(), $period->toUtc()])
+                    ->sum('amount'));
+            $cashAdvanceOutstandingCents = $this->toCents(CashAdvance::query()
+                ->whereIn('status', ['released', 'partially_paid'])
+                ->sum('balance'));
             $grossProfitCents = $revenueCents - $cogsCents;
 
             return [
@@ -57,6 +77,9 @@ class FinanceSummaryService
                 'gross_profit' => $grossProfitCents / 100,
                 'operating_expenses' => $expenseCents / 100,
                 'net_profit' => ($grossProfitCents - $expenseCents) / 100,
+                'cash_advance_releases' => $cashAdvanceReleasesCents / 100,
+                'cash_advance_repayments' => $cashAdvanceRepaymentsCents / 100,
+                'cash_advance_outstanding' => $cashAdvanceOutstandingCents / 100,
             ];
         });
     }

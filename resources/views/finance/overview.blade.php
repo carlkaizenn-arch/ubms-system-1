@@ -8,7 +8,7 @@
         <div>
             <p class="eyebrow">FINANCE</p>
             <h1>Overview</h1>
-            <p>Recorded sales, product costs, and approved operating expenses.</p>
+            <p>Recorded sales, product costs, operating expenses, and employee receivables.</p>
         </div>
     </section>
 
@@ -63,6 +63,21 @@
             <strong class="finance-pending-value">Coming soon</strong>
             <small>Supplier payment records are not yet tracked.</small>
         </article>
+        <article>
+            <span>Cash advance releases</span>
+            <strong data-finance-value="cash_advance_releases">₱{{ number_format($summary['cash_advance_releases'], 2) }}</strong>
+            <small>Cash outflow recorded as employee receivables</small>
+        </article>
+        <article>
+            <span>Cash advance repayments</span>
+            <strong data-finance-value="cash_advance_repayments">₱{{ number_format($summary['cash_advance_repayments'], 2) }}</strong>
+            <small>Net of payroll reversals</small>
+        </article>
+        <article>
+            <span>Outstanding employee receivables</span>
+            <strong data-finance-value="cash_advance_outstanding">₱{{ number_format($summary['cash_advance_outstanding'], 2) }}</strong>
+            <small>Current released advance balances</small>
+        </article>
     </section>
 
     <section class="panel inventory-panel">
@@ -70,7 +85,7 @@
             <div>
                 <span class="panel-kicker">RECENT ACTIVITY</span>
                 <h2>Recent transactions</h2>
-                <p>Sales, purchase orders, approved expenses, and recorded customer payments for this period.</p>
+                <p>Sales, purchase orders, expenses, customer payments, and cash advance ledger transactions.</p>
             </div>
         </div>
         <div class="table-scroll">

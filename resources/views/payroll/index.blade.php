@@ -7,7 +7,7 @@
         <div>
             <p class="eyebrow">HUMAN RESOURCES · PAYROLL</p>
             <h1>Payroll</h1>
-            <p>Semi-monthly payroll, cash advances, and actual payroll analytics.</p>
+            <p>Semi-monthly payroll, automatic authorized cash advance deductions, and actual payroll analytics.</p>
         </div>
     </section>
 
@@ -59,28 +59,15 @@
                 </form>
             </article>
 
-            <article class="panel payroll-tool-panel">
-                <div class="panel-heading">
-                    <div><span class="panel-kicker">EMPLOYEE SUPPORT</span><h2>Issue cash advance</h2></div>
-                </div>
-                <p class="muted-copy">HR-issued advances are approved immediately. Choose installment deductions while preparing an unpaid payroll.</p>
-                <form method="POST" action="{{ route('payroll.advances.store') }}" class="payroll-form">
-                    @csrf
-                    <label>Employee
-                        <select name="employee_id" required>
-                            <option value="">Choose employee</option>
-                            @foreach ($employees as $employee)
-                                <option value="{{ $employee->id }}" @selected((string) old('employee_id') === (string) $employee->id)>{{ $employee->employee_number }} · {{ $employee->fullName() }}</option>
-                            @endforeach
-                        </select>
-                    </label>
-                    <div class="payroll-form-grid">
-                        <label>Amount (₱)<input type="number" name="amount" min="0.01" step="0.01" value="{{ old('amount') }}" required></label>
-                        <label>Reason<input type="text" name="reason" maxlength="1000" value="{{ old('reason') }}" required></label>
-                    </div>
-                    <button class="button button-secondary" type="submit">Record advance</button>
-                </form>
-            </article>
+        </section>
+    @endif
+    @if ($canRequestAdvances)
+        <section class="panel payroll-tool-panel">
+            <div class="panel-heading">
+                <div><span class="panel-kicker">EMPLOYEE SUPPORT</span><h2>Cash advance requests</h2></div>
+            </div>
+            <p class="muted-copy">Submit requests in Finance for Admin review. Approved requests must be released before payroll can deduct repayments.</p>
+            <a class="button button-secondary" href="{{ route('finance.cash-advances.index') }}">Open Cash Advances</a>
         </section>
     @endif
 
@@ -139,7 +126,7 @@
             <div class="table-scroll">
                 <table class="data-table payroll-table">
                     <thead>
-                        <tr><th>Employee</th><th>Basic pay</th><th>Overtime</th><th>Holiday</th><th>Allowances</th><th>Service fees</th><th>Gross</th><th>Attendance deductions</th><th>Deductions</th><th>Employer contributions</th><th>Net pay</th><th>Status</th><th>Action</th></tr>
+                        <tr><th>Employee</th><th>Basic pay</th><th>Overtime</th><th>Holiday</th><th>Allowances</th><th>Service fees</th><th>Gross</th><th>Attendance deductions</th><th>Cash advance deductions</th><th>Deductions</th><th>Employer contributions</th><th>Net pay</th><th>Status</th><th>Action</th></tr>
                     </thead>
                     <tbody>
                         @forelse ($payrolls as $payroll)
@@ -152,6 +139,7 @@
                                 <td>₱{{ number_format((float) $payroll->service_fees, 2) }}</td>
                                 <td>₱{{ number_format((float) $payroll->gross_pay, 2) }}</td>
                                 <td>₱{{ number_format((float) $payroll->details->where('component_type', 'attendance_deduction')->sum('amount'), 2) }}</td>
+                                <td>₱{{ number_format((float) $payroll->details->where('component_type', 'advance_repayment')->sum('amount'), 2) }}</td>
                                 <td>₱{{ number_format((float) $payroll->deductions, 2) }}</td>
                                 <td>₱{{ number_format((float) $payroll->employer_contributions, 2) }}</td>
                                 <td><strong>₱{{ number_format((float) $payroll->net_pay, 2) }}</strong></td>
@@ -161,10 +149,22 @@
                                     @if ($canManage && $payroll->payment_status === 'unpaid' && $selectedPeriod->status === 'draft')
                                         <a class="table-action" href="{{ route('payroll.edit', $payroll) }}">Review / pay</a>
                                     @endif
+                                    @if ($canReverse && $payroll->payment_status === 'paid')
+                                        <details class="payroll-reversal-control">
+                                            <summary class="table-action">Reverse payroll</summary>
+                                            <form method="POST" action="{{ route('payroll.reverse', $payroll) }}" onsubmit="return confirm('Reverse this finalized payroll and restore its cash advance deductions?')">
+                                                @csrf
+                                                <label>Reason
+                                                    <input type="text" name="reversal_reason" minlength="3" maxlength="1000" required>
+                                                </label>
+                                                <button class="button button-secondary" type="submit">Confirm reversal</button>
+                                            </form>
+                                        </details>
+                                    @endif
                                 </td>
                             </tr>
                         @empty
-                            <tr><td class="table-empty" colspan="13">No payroll entries in this period.</td></tr>
+                            <tr><td class="table-empty" colspan="14">No payroll entries in this period.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -194,19 +194,20 @@
         </div>
         <div class="table-scroll">
             <table class="data-table payroll-table">
-                <thead><tr><th>Employee</th><th>Issued</th><th>Original amount</th><th>Balance</th><th>Status</th><th>Reason</th></tr></thead>
+                <thead><tr><th>Reference</th><th>Employee</th><th>Request date</th><th>Approved amount</th><th>Balance</th><th>Status</th><th>Reason</th></tr></thead>
                 <tbody>
                     @forelse ($advances as $advance)
                         <tr>
+                            <td><a class="table-action" href="{{ route('finance.cash-advances.show', $advance) }}">{{ $advance->reference_number ?? 'Legacy advance' }}</a></td>
                             <td><strong>{{ $advance->employee->fullName() }}</strong><small>{{ $advance->employee->employee_number }}</small></td>
-                            <td>{{ $advance->created_at->format('M j, Y') }}</td>
+                            <td>{{ $advance->request_date?->format('M j, Y') ?? '—' }}</td>
                             <td>₱{{ number_format((float) $advance->amount, 2) }}</td>
                             <td><strong>₱{{ number_format((float) $advance->balance, 2) }}</strong></td>
-                            <td><span class="status-badge {{ $advance->status === 'settled' ? 'status-active' : 'status-inactive' }}">{{ ucfirst($advance->status) }}</span></td>
+                            <td><span class="status-badge {{ in_array($advance->status, ['released', 'fully_paid'], true) ? 'status-active' : 'status-inactive' }}">{{ str($advance->status)->replace('_', ' ')->title() }}</span></td>
                             <td>{{ $advance->reason }}</td>
                         </tr>
                     @empty
-                        <tr><td class="table-empty" colspan="6">No cash advances have been recorded.</td></tr>
+                        <tr><td class="table-empty" colspan="7">No cash advances have been recorded.</td></tr>
                     @endforelse
                 </tbody>
             </table>

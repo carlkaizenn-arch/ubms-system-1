@@ -8,7 +8,7 @@
         <div>
             <p class="eyebrow">FINANCE · REPORTING</p>
             <h1>Reports</h1>
-            <p>Profit and loss from completed sales and approved expenses.</p>
+            <p>Profit and loss from completed sales and approved expenses, with employee receivables reported separately.</p>
         </div>
     </section>
 
@@ -40,9 +40,19 @@
     </section>
 
     <section class="panel finance-cashflow-panel">
-        <span class="panel-kicker">CASH FLOW</span>
-        <h2>Coming soon</h2>
-        <p>Cash flow requires an opening balance and recorded refund and supplier-payment transactions, which are not yet available.</p>
+        <span class="panel-kicker">EMPLOYEE CASH ADVANCES · NOT PROFIT &amp; LOSS</span>
+        <h2>Receivable activity · {{ $period->from->format('M j, Y') }} – {{ $period->to->format('M j, Y') }}</h2>
+        <p>Releases are cash outflows recorded as employee receivables. Repayments reduce receivables; neither is counted as operating expense or sales revenue.</p>
+        <div class="table-scroll">
+            <table class="data-table finance-table finance-table--report">
+                <thead><tr><th>Receivable account</th><th class="finance-amount">Amount</th></tr></thead>
+                <tbody>
+                    <tr><td>Cash advance releases</td><td class="finance-amount">₱{{ number_format($summary['cash_advance_releases'], 2) }}</td></tr>
+                    <tr><td>Net repayments · after payroll reversals</td><td class="finance-amount">₱{{ number_format($summary['cash_advance_repayments'], 2) }}</td></tr>
+                    <tr><td><strong>Current outstanding employee receivables</strong></td><td class="finance-amount"><strong>₱{{ number_format($summary['cash_advance_outstanding'], 2) }}</strong></td></tr>
+                </tbody>
+            </table>
+        </div>
     </section>
     </div>
 @endsection

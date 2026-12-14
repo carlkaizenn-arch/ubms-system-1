@@ -46,6 +46,21 @@
 
     <section class="panel payroll-panel">
         <div class="payroll-section-heading">
+            <div><span class="panel-kicker">AUTHORIZED CASH ADVANCE DEDUCTIONS</span><h2>Automatic payroll repayments</h2></div>
+            <strong>₱{{ number_format((float) $automaticRepayments->sum('amount'), 2) }}</strong>
+        </div>
+        <p class="muted-copy">Scheduled amounts follow the employee-approved terms, are limited by the remaining balance and available net pay, and are applied only when payroll is finalized.</p>
+        <div class="payroll-service-fee-list">
+            @forelse ($automaticRepayments as $detail)
+                <div><span>{{ $detail->description }}</span><strong>₱{{ number_format((float) $detail->amount, 2) }}</strong></div>
+            @empty
+                <p class="muted-copy">No scheduled cash advance repayments are due for this cutoff.</p>
+            @endforelse
+        </div>
+    </section>
+
+    <section class="panel payroll-panel">
+        <div class="payroll-section-heading">
             <div><span class="panel-kicker">ATTENDANCE CALCULATION PREVIEW</span><h2>Attendance and approved overtime</h2></div>
             <span class="muted">{{ $attendancePreview['complete'] ? 'Complete' : 'Needs attention' }}</span>
         </div>
@@ -138,17 +153,18 @@
                 <label>Other deductions (₱)<input type="number" name="manual_deductions" min="0" step="0.01" value="{{ old('manual_deductions', number_format((float) $payroll->details->whereIn('component_type', ['manual_deduction', 'deduction'])->sum('amount'), 2, '.', '')) }}" required></label>
             </div>
 
-            <div class="payroll-advance-list">
-                <div><span class="panel-kicker">CASH ADVANCE INSTALLMENTS</span><h3>Deduct from this payroll</h3></div>
-                @forelse ($advances as $advance)
+            @if ($legacyAdvances->isNotEmpty())
+                <div class="payroll-advance-list">
+                    <div><span class="panel-kicker">LEGACY ADVANCE TERMS</span><h3>Repayments for older advances</h3></div>
+                    <p class="muted-copy">These older advances have no saved repayment schedule. Enter the previously authorized installment; new advances are deducted automatically from their approved terms.</p>
+                    @foreach ($legacyAdvances as $advance)
                     <label class="payroll-advance-row">
                         <span><strong>{{ $advance->reason }}</strong><small>Balance ₱{{ number_format((float) $advance->balance, 2) }}</small></span>
                         <span class="payroll-advance-input"><span>Installment ₱</span><input type="number" name="advance_repayments[{{ $advance->id }}]" min="0" max="{{ number_format((float) $advance->balance, 2, '.', '') }}" step="0.01" value="{{ old('advance_repayments.'.$advance->id, number_format((float) ($savedRepayments[$advance->id] ?? 0), 2, '.', '')) }}"></span>
                     </label>
-                @empty
-                    <p class="muted-copy">This employee has no outstanding approved cash advances.</p>
-                @endforelse
-            </div>
+                    @endforeach
+                </div>
+            @endif
 
             <button class="button button-primary" type="submit">Save payroll calculation</button>
         </form>
@@ -158,7 +174,7 @@
         <div>
             <span class="panel-kicker">PAYMENT</span>
             <h2>Mark as paid</h2>
-            <p class="muted-copy">This records payment and applies the saved cash advance installments to outstanding balances. This action cannot be undone.</p>
+            <p class="muted-copy">This records payment and applies the saved payroll deductions to outstanding balances. An Admin can reverse finalized payroll with an audited reason.</p>
         </div>
         <form method="POST" action="{{ route('payroll.paid', $payroll) }}" onsubmit="return confirm('Mark this payroll as paid and apply its cash advance installments?')">
             @csrf

@@ -133,20 +133,33 @@ class PayrollManagementTest extends TestCase
             ->assertDontSee('<td><strong>Payroll 01</strong>', false);
     }
 
-    public function test_hr_can_calculate_payroll_apply_advance_installment_and_record_paid_net_pay(): void
+    public function test_hr_payroll_applies_authorized_advance_installment_when_finalized(): void
     {
         $hrUser = $this->userWithRole('hr_staff');
+        $administrator = $this->userWithRole('administrator');
         $employee = Employee::factory()->create(['basic_salary' => '30000.00']);
 
-        $this->actingAs($hrUser)->post(route('payroll.advances.store'), [
+        $this->actingAs($hrUser)->post(route('finance.cash-advances.store'), [
             'employee_id' => $employee->id,
-            'amount' => '3000.00',
+            'request_date' => '2026-03-01',
+            'requested_amount' => '3000.00',
             'reason' => 'Emergency assistance',
+            'repayment_method' => 'payroll',
+            'deduction_per_payday' => '500.00',
+            'deduction_start_date' => '2026-03-01',
         ])->assertRedirect();
 
         $advance = CashAdvance::query()->where('employee_id', $employee->id)->firstOrFail();
-        $this->assertSame('approved', $advance->status);
-        $this->assertSame('3000.00', $advance->balance);
+        $this->assertSame('pending', $advance->status);
+        $this->assertSame('0.00', $advance->balance);
+        $this->actingAs($administrator)
+            ->from(route('finance.cash-advances.show', $advance))
+            ->post(route('finance.cash-advances.approve', $advance), ['approved_amount' => '3000.00'])
+            ->assertRedirect(route('finance.cash-advances.show', $advance));
+        $this->post(route('finance.cash-advances.release', $advance))
+            ->assertRedirect(route('finance.cash-advances.show', $advance));
+        $this->assertSame('released', $advance->fresh()->status);
+        $this->assertSame('3000.00', $advance->fresh()->balance);
 
         $this->actingAs($hrUser)->post(route('payroll.periods.store'), [
             'starts_on' => '2026-03-01',
@@ -161,7 +174,6 @@ class PayrollManagementTest extends TestCase
             'holiday_pay' => '500.00',
             'allowances' => '250.00',
             'manual_deductions' => '100.00',
-            'advance_repayments' => [$advance->id => '500.00'],
         ])->assertRedirect();
 
         $payroll->refresh();
@@ -175,10 +187,16 @@ class PayrollManagementTest extends TestCase
         $this->assertSame('paid', $payroll->fresh()->payment_status);
         $this->assertSame('paid', $period->fresh()->status);
         $this->assertSame('2500.00', $advance->fresh()->balance);
-        $this->assertSame('approved', $advance->fresh()->status);
+        $this->assertSame('partially_paid', $advance->fresh()->status);
         $this->assertDatabaseHas('cash_advance_repayments', [
             'cash_advance_id' => $advance->id,
             'payroll_id' => $payroll->id,
+            'amount' => '500.00',
+        ]);
+        $this->assertDatabaseHas('cash_advance_transactions', [
+            'cash_advance_id' => $advance->id,
+            'payroll_id' => $payroll->id,
+            'transaction_type' => 'payroll_repayment',
             'amount' => '500.00',
         ]);
 
@@ -225,8 +243,9 @@ class PayrollManagementTest extends TestCase
             'employee_id' => $employee->id,
             'amount' => '500.00',
             'balance' => '500.00',
+            'approved_amount' => '500.00',
             'reason' => 'Emergency',
-            'status' => 'approved',
+            'status' => 'released',
             'approved_by' => $hrUser->id,
             'approved_at' => now(),
         ]);
@@ -492,10 +511,12 @@ class PayrollManagementTest extends TestCase
 
         $this->actingAs($cashier)->get(route('payroll.index'))->assertForbidden();
 
-        $this->actingAs($cashier)->post(route('payroll.advances.store'), [
+        $this->actingAs($cashier)->post(route('finance.cash-advances.store'), [
             'employee_id' => $employee->id,
-            'amount' => '1000.00',
+            'request_date' => '2026-03-01',
+            'requested_amount' => '1000.00',
             'reason' => 'Emergency',
+            'repayment_method' => 'direct',
         ])->assertForbidden();
 
         $this->assertDatabaseCount('cash_advances', 0);
