@@ -66,7 +66,15 @@
                     <label>Reorder level<input name="reorder_level" type="number" step="0.001" min="0" value="{{ old('reorder_level', $product?->reorder_level ?? '0') }}" required></label>
                     <label>Warranty period (months)<input name="warranty_period_months" type="number" min="1" max="1200" step="1" value="{{ old('warranty_period_months', $product?->warranty_period_months) }}"><span class="product-field-hint">Optional; copied to each installed unit.</span></label>
                     @unless ($product)
-                        <label>Opening stock<input name="initial_stock" type="number" step="0.001" min="0" value="{{ old('initial_stock', '0') }}" required></label>
+                        <label>Opening stock<input name="initial_stock" id="initial-stock" type="number" step="0.001" min="0" value="{{ old('initial_stock', '0') }}" required></label>
+                        <label id="initial-stock-location-field">Opening stock location
+                            <select name="initial_stock_location_id" id="initial-stock-location">
+                                <option value="">Choose warehouse or store</option>
+                                @foreach ($stockLocations as $location)
+                                    <option value="{{ $location->id }}" @selected((string) old('initial_stock_location_id') === (string) $location->id)>{{ $location->name }} ({{ $location->location_type }})</option>
+                                @endforeach
+                            </select>
+                        </label>
                     @endunless
                     <label>Product photo
                         <input name="image" type="file" accept=".jpg,.jpeg,.png,.webp" @if ($product) aria-describedby="product-photo-help" @endif>
@@ -122,4 +130,30 @@
             </section>
         @endif
     </div>
+    <script>
+        const productForm = document.querySelector('.product-form');
+        const submitButton = productForm?.querySelector('button[type="submit"]');
+        const initialStock = document.querySelector('#initial-stock');
+        const initialStockLocation = document.querySelector('#initial-stock-location');
+
+        const updateInitialStockLocation = () => {
+            if (!initialStock || !initialStockLocation) {
+                return;
+            }
+
+            const hasOpeningStock = Number(initialStock.value) > 0;
+            initialStockLocation.required = hasOpeningStock;
+            initialStockLocation.disabled = !hasOpeningStock;
+            document.querySelector('#initial-stock-location-field')?.toggleAttribute('hidden', !hasOpeningStock);
+        };
+
+        initialStock?.addEventListener('input', updateInitialStockLocation);
+        productForm?.addEventListener('submit', () => {
+            if (submitButton) {
+                submitButton.disabled = true;
+                submitButton.textContent = 'Saving product...';
+            }
+        });
+        updateInitialStockLocation();
+    </script>
 @endsection

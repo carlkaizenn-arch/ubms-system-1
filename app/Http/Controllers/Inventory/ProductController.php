@@ -14,6 +14,7 @@ use App\Services\Inventory\QuantityPrecision;
 use App\Services\Inventory\StockAdjustmentService;
 use App\Services\Inventory\StockLedger;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -93,6 +94,7 @@ class ProductController extends Controller
     ): RedirectResponse {
         $validated = $this->validateProduct($request);
         $initialStock = (float) ($validated['initial_stock'] ?? 0);
+        $initialStockLocationId = (int) ($validated['initial_stock_location_id'] ?? 0);
         $quantityPrecision->assertValid(
             Unit::query()->whereKey($validated['unit_id'])->value('abbreviation'),
             $validated['initial_stock'],
@@ -122,6 +124,28 @@ class ProductController extends Controller
             ]);
         }
 
+        if ($initialStock > 0 && $initialStockLocationId <= 0) {
+            throw ValidationException::withMessages([
+                'initial_stock_location_id' => 'Choose the warehouse or store for the opening stock.',
+            ]);
+        }
+
+        if ($initialStockLocationId > 0) {
+            $initialStockLocation = WarehouseLocation::query()
+                ->whereKey($initialStockLocationId)
+                ->whereIn('location_type', [
+                    WarehouseLocation::TYPE_WAREHOUSE,
+                    WarehouseLocation::TYPE_STORE,
+                ])
+                ->first();
+
+            if (! $initialStockLocation) {
+                throw ValidationException::withMessages([
+                    'initial_stock_location_id' => 'Choose a valid warehouse or store for the opening stock.',
+                ]);
+            }
+        }
+
         if ($imagePath !== null) {
             $validated['image_path'] = $imagePath;
         }
@@ -134,8 +158,10 @@ class ProductController extends Controller
                 $brandName,
                 $request,
                 $stockLedger,
+                $initialStockLocationId,
             ): Product {
                 unset($validated['initial_stock']);
+                unset($validated['initial_stock_location_id']);
                 $validated['brand_id'] = $this->resolveBrand($brandName)?->id;
                 $product = Product::query()->create($validated + [
                     'stock_on_hand' => 0,
@@ -144,19 +170,23 @@ class ProductController extends Controller
                 ]);
 
                 if ($initialStock > 0) {
-                    $store = WarehouseLocation::query()
-                        ->where('location_type', WarehouseLocation::TYPE_STORE)
+                    $location = WarehouseLocation::query()
+                        ->whereKey($initialStockLocationId)
+                        ->whereIn('location_type', [
+                            WarehouseLocation::TYPE_WAREHOUSE,
+                            WarehouseLocation::TYPE_STORE,
+                        ])
                         ->lockForUpdate()
                         ->firstOrFail();
 
                     $stockLedger->change(
                         $product,
-                        $store,
+                        $location,
                         (int) round($initialStock * 1000),
                         'opening_balance',
                         $request->user(),
                         'Opening stock recorded when product was created.',
-                        toLocation: $store,
+                        toLocation: $location,
                     );
                 }
 
@@ -175,6 +205,18 @@ class ProductController extends Controller
         } catch (Throwable $exception) {
             if ($imagePath !== null) {
                 $this->deleteProductImage($imagePath);
+            }
+
+            if (! $exception instanceof ValidationException && $exception instanceof QueryException) {
+                $this->throwProductDatabaseError($exception);
+            }
+
+            if (! $exception instanceof ValidationException
+                && $exception instanceof RuntimeException
+                && str_contains(strtolower($exception->getMessage()), 'product photo')) {
+                throw ValidationException::withMessages([
+                    'image' => 'The product photo could not be stored. Check the storage configuration and try again.',
+                ]);
             }
 
             throw $exception;
@@ -361,6 +403,11 @@ class ProductController extends Controller
             'requires_serial_number' => ['sometimes', 'boolean'],
             'warranty_period_months' => ['nullable', 'integer', 'between:1,1200'],
             'initial_stock' => [$product ? 'nullable' : 'required', 'numeric', 'min:0', 'decimal:0,3'],
+            'initial_stock_location_id' => [
+                $product ? 'prohibited' : 'nullable',
+                'integer',
+                'exists:warehouse_locations,id',
+            ],
         ]);
     }
 
@@ -389,15 +436,25 @@ class ProductController extends Controller
             return null;
         }
 
-        $disk = Storage::disk($this->productImageDisk());
-        $path = $image->hashName('products');
-        $stored = $disk->put($path, $imageOptimizer->optimize($image));
+        try {
+            $disk = Storage::disk($this->productImageDisk());
+            $path = $image->hashName('products');
+            $stored = $disk->put($path, $imageOptimizer->optimize($image));
 
-        if (! $stored) {
-            throw new RuntimeException('The product photo could not be stored.');
+            if (! $stored) {
+                throw new RuntimeException('The product photo could not be stored.');
+            }
+
+            return $path;
+        } catch (ValidationException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'image' => 'The product photo could not be processed or stored. Check the image format and storage connection, then try again.',
+            ]);
         }
-
-        return $path;
     }
 
     private function deleteProductImage(string $path): void
@@ -425,6 +482,37 @@ class ProductController extends Controller
         }
 
         return false;
+    }
+
+    private function throwProductDatabaseError(QueryException $exception): never
+    {
+        $errorText = strtolower(
+            $exception->getMessage().' '.json_encode($exception->errorInfo ?? []),
+        );
+
+        if (str_contains($errorText, '23505')
+            || str_contains($errorText, 'duplicate key')
+            || str_contains($errorText, 'unique constraint')) {
+            if (str_contains($errorText, 'barcode')) {
+                throw ValidationException::withMessages([
+                    'barcode' => 'This barcode is already used by another product.',
+                ]);
+            }
+
+            if (str_contains($errorText, 'sku')) {
+                throw ValidationException::withMessages([
+                    'sku' => 'This SKU is already used by another product.',
+                ]);
+            }
+
+            throw ValidationException::withMessages([
+                'product' => 'A duplicate product value was found. Please verify the SKU and barcode.',
+            ]);
+        }
+
+        throw ValidationException::withMessages([
+            'product' => 'The product could not be saved. Please verify the selected category, brand, unit, and warehouse, then try again.',
+        ]);
     }
 
     /**

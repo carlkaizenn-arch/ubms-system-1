@@ -28,6 +28,9 @@ class InventoryManagementTest extends TestCase
     public function test_product_creation_records_opening_stock_as_a_movement(): void
     {
         $user = $this->userWithRole('administrator');
+        $location = WarehouseLocation::query()
+            ->where('location_type', WarehouseLocation::TYPE_WAREHOUSE)
+            ->firstOrFail();
 
         $this->actingAs($user)->post(route('inventory.products.store'), [
             'name' => 'USB-C Charger',
@@ -37,17 +40,97 @@ class InventoryManagementTest extends TestCase
             'selling_price' => '450.00',
             'reorder_level' => '4',
             'initial_stock' => '8',
+            'initial_stock_location_id' => $location->id,
             'tracks_inventory' => '1',
         ])->assertRedirect();
 
         $product = Product::query()->where('sku', 'CHG-001')->firstOrFail();
 
         $this->assertSame('8.000', $product->stock_on_hand);
+        $this->assertDatabaseHas('inventory_balances', [
+            'location_id' => $location->id,
+            'product_id' => $product->id,
+            'quantity' => 8,
+        ]);
         $this->assertDatabaseHas('inventory_movements', [
             'product_id' => $product->id,
             'movement_type' => 'opening_balance',
             'quantity' => 8,
         ]);
+    }
+
+    public function test_product_creation_requires_a_location_for_opening_stock(): void
+    {
+        $user = $this->userWithRole('administrator');
+
+        $this->from(route('inventory.products.create'))
+            ->actingAs($user)
+            ->post(route('inventory.products.store'), [
+                'name' => 'New Charger',
+                'sku' => 'CHG-NO-LOCATION',
+                'unit_id' => Unit::query()->where('abbreviation', 'pc')->value('id'),
+                'purchase_price' => '250.00',
+                'selling_price' => '450.00',
+                'reorder_level' => '4',
+                'initial_stock' => '8',
+                'tracks_inventory' => '1',
+            ])
+            ->assertRedirect(route('inventory.products.create'))
+            ->assertSessionHasErrors('initial_stock_location_id');
+
+        $this->assertDatabaseMissing('products', ['sku' => 'CHG-NO-LOCATION']);
+    }
+
+    public function test_product_creation_rejects_duplicate_sku_and_barcode_with_field_errors(): void
+    {
+        $user = $this->userWithRole('administrator');
+        $existing = Product::query()->create([
+            'unit_id' => Unit::query()->where('abbreviation', 'pc')->value('id'),
+            'sku' => 'DUPLICATE-SKU',
+            'barcode' => 'DUPLICATE-BARCODE',
+            'name' => 'Existing product',
+            'purchase_price' => 100,
+            'selling_price' => 150,
+            'stock_on_hand' => 0,
+            'reorder_level' => 0,
+            'tracks_inventory' => true,
+            'is_active' => true,
+        ]);
+
+        $this->from(route('inventory.products.create'))
+            ->actingAs($user)
+            ->post(route('inventory.products.store'), [
+                'name' => 'Duplicate SKU',
+                'sku' => $existing->sku,
+                'unit_id' => $existing->unit_id,
+                'purchase_price' => '100.00',
+                'selling_price' => '150.00',
+                'reorder_level' => '0',
+                'initial_stock' => '0',
+                'tracks_inventory' => '1',
+            ])
+            ->assertRedirect(route('inventory.products.create'))
+            ->assertSessionHasErrors([
+                'sku' => 'The sku has already been taken.',
+            ]);
+
+        $this->from(route('inventory.products.create'))
+            ->actingAs($user)
+            ->post(route('inventory.products.store'), [
+                'name' => 'Duplicate barcode',
+                'sku' => 'UNIQUE-SKU',
+                'barcode' => $existing->barcode,
+                'unit_id' => $existing->unit_id,
+                'purchase_price' => '100.00',
+                'selling_price' => '150.00',
+                'reorder_level' => '0',
+                'initial_stock' => '0',
+                'tracks_inventory' => '1',
+            ])
+            ->assertRedirect(route('inventory.products.create'))
+            ->assertSessionHasErrors([
+                'barcode' => 'The barcode has already been taken.',
+            ]);
     }
 
     public function test_product_form_accepts_typed_brand_specs_and_description(): void
@@ -208,6 +291,31 @@ class InventoryManagementTest extends TestCase
             ->assertOk()
             ->assertSee('Stock In / Out')
             ->assertSee('Out of Stock');
+    }
+
+    public function test_invalid_product_photo_returns_a_field_level_error(): void
+    {
+        Storage::fake('public');
+        $user = $this->userWithRole('administrator');
+        $invalidImage = UploadedFile::fake()->create('broken.png', 100, 'image/png');
+
+        $this->from(route('inventory.products.create'))
+            ->actingAs($user)
+            ->post(route('inventory.products.store'), [
+                'name' => 'Broken photo product',
+                'sku' => 'BROKEN-PHOTO',
+                'unit_id' => Unit::query()->where('abbreviation', 'pc')->value('id'),
+                'purchase_price' => '250.00',
+                'selling_price' => '450.00',
+                'reorder_level' => '4',
+                'initial_stock' => '0',
+                'tracks_inventory' => '1',
+                'image' => $invalidImage,
+            ])
+            ->assertRedirect(route('inventory.products.create'))
+            ->assertSessionHasErrors('image');
+
+        $this->assertDatabaseMissing('products', ['sku' => 'BROKEN-PHOTO']);
     }
 
     public function test_product_photo_upload_is_saved_and_shown_in_inventory(): void

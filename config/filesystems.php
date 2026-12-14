@@ -28,7 +28,10 @@ return [
     |
     */
 
-    'product_image_disk' => env('PRODUCT_IMAGE_DISK', 'public'),
+    'product_image_disk' => env(
+        'PRODUCT_IMAGE_DISK',
+        env('APP_ENV') === 'production' ? 'supabase' : 'public',
+    ),
 
     'employee_document_disk' => env('EMPLOYEE_DOCUMENT_DISK', env('APP_ENV') === 'production' ? 'supabase' : 'local'),
 
