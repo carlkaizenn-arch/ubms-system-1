@@ -11,7 +11,8 @@ RUN npm run build
 FROM php:8.3-apache-bookworm
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libcurl4-openssl-dev libxml2-dev libonig-dev libpq-dev libsqlite3-dev libzip-dev unzip \
+    && apt-get install -y --no-install-recommends ca-certificates libcurl4-openssl-dev libxml2-dev libonig-dev libpq-dev libsqlite3-dev libzip-dev unzip \
+    && update-ca-certificates \
     && docker-php-ext-install curl dom fileinfo mbstring pdo_pgsql pdo_sqlite xml zip \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
