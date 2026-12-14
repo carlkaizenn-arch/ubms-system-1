@@ -552,6 +552,73 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .service-page .service-history-panel { margin: 0; }
 .service-page .service-detail-card dl > div { grid-template-columns: minmax(120px, .36fr) minmax(0, 1fr); align-items: start; }
 .service-page .service-action-panel .button { align-self: flex-start; }
+.service-job-page { gap: 14px; }
+.service-job-page > .page-heading, .service-job-page > .notice { margin: 0; }
+.service-progress-panel, .service-tab-list, .service-tab-panel { min-width: 0; }
+.service-progress-panel { padding: 16px 19px; border: 1px solid #e6ecf4; border-radius: 12px; background: #fff; }
+.service-progress-panel.is-cancelled { display: flex; flex-direction: column; gap: 4px; border-color: #f0d7d7; background: #fffafa; }
+.service-progress-panel.is-cancelled strong { color: #a33b3b; }
+.service-progress-panel.is-cancelled span { color: #7d6670; font-size: 12px; }
+.service-progress-heading { display: flex; justify-content: space-between; gap: 12px; color: #2b3d58; font-size: 12px; }
+.service-progress-heading span { color: #718096; text-transform: capitalize; }
+.service-progress-track { height: 6px; margin: 13px 0 10px; overflow: hidden; border-radius: 99px; background: #edf1f7; }
+.service-progress-track span { display: block; height: 100%; border-radius: inherit; background: #1769e8; transition: width .2s ease; }
+.service-progress-steps { display: flex; justify-content: space-between; gap: 8px; margin: 0; padding: 0; color: #9aa6b7; font-size: 10px; list-style: none; }
+.service-progress-steps li { text-align: center; }
+.service-progress-steps li.is-reached { color: #235db2; font-weight: 600; }
+.service-tab-list { display: flex; gap: 5px; overflow-x: auto; padding: 5px; border: 1px solid #e6ecf4; border-radius: 11px; background: #f7f9fc; }
+.service-tab-button { flex: 0 0 auto; padding: 9px 13px; border: 0; border-radius: 8px; background: transparent; color: #64748b; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.service-tab-button[aria-selected="true"] { background: #fff; color: #145ac7; box-shadow: 0 1px 4px rgba(27, 47, 77, .12); }
+.service-tab-button:focus-visible { outline: 2px solid #78a7ee; outline-offset: 2px; }
+.service-tab-panel[hidden] { display: none !important; }
+.service-tab-panel { display: flex; flex-direction: column; gap: 14px; }
+.service-overview-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); align-items: start; gap: 14px; }
+.service-overview-grid .panel, .service-tab-panel > .panel { margin: 0; }
+.service-overview-side { display: flex; flex-direction: column; gap: 14px; }
+.service-overview-notes { margin-top: 16px; padding-top: 13px; border-top: 1px solid #edf1f6; }
+.service-overview-notes strong { color: #53627a; font-size: 11px; }
+.service-overview-notes p { margin: 5px 0 0; color: #53627a; font-size: 12px; line-height: 1.55; white-space: pre-wrap; }
+.service-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+.service-panel-heading h2 { margin: 0 0 5px; }
+.service-panel-heading p { margin: 0; color: #718096; font-size: 12px; }
+.service-schedule-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 12px; }
+.service-schedule-form .form-field, .service-billing-fields .form-field { margin: 0; }
+.service-schedule-form .button { justify-self: start; }
+.service-personnel-grid { display: grid; grid-template-columns: minmax(250px, .75fr) minmax(0, 1.25fr); align-items: start; gap: 14px; }
+.service-personnel-grid > .panel { margin: 0; }
+.service-assignment-form { display: flex; flex-direction: column; gap: 12px; }
+.service-assignment-form h2 { margin: 0 0 5px; }
+.service-assignment-form .muted-copy { margin: 0; }
+.service-assignment-form .form-field { margin: 0; }
+.service-personnel-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; max-height: 430px; overflow-y: auto; padding: 1px; }
+.service-personnel-card[hidden] { display: none !important; }
+.service-personnel-card { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 11px; border: 1px solid #e2e8f1; border-radius: 10px; background: #fff; cursor: pointer; }
+.service-personnel-card:has(input:checked) { border-color: #76a3e6; background: #f5f9ff; box-shadow: 0 0 0 2px rgba(23, 105, 232, .08); }
+.service-personnel-card:has(input:disabled) { cursor: not-allowed; }
+.service-personnel-card input { flex: 0 0 auto; margin: 3px 0 0; accent-color: #1769e8; }
+.service-personnel-card-content { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.service-personnel-card-content strong { overflow: hidden; color: #2b3d58; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.service-personnel-card-content small { color: #718096; font-size: 10px; line-height: 1.4; }
+.service-availability-status { align-self: flex-start; padding: 3px 7px; border-radius: 99px; font-size: 10px; font-weight: 600; }
+.service-availability-status.is-available { background: #e8f7ef; color: #16834a; }
+.service-availability-status.is-unavailable { background: #f2f4f7; color: #68758a; }
+.service-assignment-history { margin-top: 13px; padding-top: 11px; border-top: 1px solid #edf1f6; color: #4b5c75; font-size: 12px; }
+.service-assignment-history summary { cursor: pointer; font-weight: 600; }
+.service-part-form { margin: 0; }
+.service-stock-preview { display: flex; flex-wrap: wrap; gap: 8px 18px; width: 100%; margin: 0; padding: 10px 12px; border-radius: 8px; background: #f7f9fc; }
+.service-stock-preview strong { color: #30425d; }
+.service-billing-form { display: flex; flex-direction: column; align-items: flex-start; gap: 13px; margin: 0; }
+.service-billing-form h2 { margin: 0; }
+.service-billing-form > .muted-copy { margin: 0; }
+.service-billing-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.service-billing-total { margin: 0; color: #53627a; font-size: 12px; }
+.service-billing-total strong { color: #145ac7; font-size: 15px; }
+.service-payment-status { flex: 0 0 auto; padding: 5px 9px; border-radius: 99px; background: #edf4ff; color: #235db2; font-size: 11px; font-weight: 600; }
+.service-payment-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.service-payment-summary > div { display: flex; flex-direction: column; gap: 5px; padding: 12px; border: 1px solid #edf1f6; border-radius: 9px; }
+.service-payment-summary span { color: #718096; font-size: 10px; }
+.service-payment-summary strong { color: #2b3d58; font-size: 14px; font-variant-numeric: tabular-nums; }
+.service-job-page .service-history-panel { margin: 0; }
 .service-job-filters { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(145px, 1fr) minmax(155px, 1fr) minmax(150px, 1fr) auto; align-items: end; }
 .service-job-filters > .search-control { width: 100%; min-width: 0; max-width: none; }
 .service-job-filters > select, .service-job-filters > .form-field { width: 100%; min-width: 0; margin: 0; }
@@ -678,6 +745,12 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .supplier-form-grid { grid-template-columns: 1fr; }
     .supplier-address { grid-column: auto; }
     .service-detail-grid, .service-work-grid { grid-template-columns: 1fr; }
+    .service-overview-grid, .service-personnel-grid { grid-template-columns: 1fr; }
+    .service-schedule-form, .service-billing-fields { grid-template-columns: 1fr; }
+    .service-personnel-cards { grid-template-columns: 1fr; max-height: none; }
+    .service-progress-steps { overflow-x: auto; justify-content: flex-start; }
+    .service-progress-steps li { flex: 0 0 auto; min-width: 85px; }
+    .service-payment-summary { grid-template-columns: 1fr; }
     .service-form-grid { grid-template-columns: 1fr; }
     .service-full-field { grid-column: auto; }
     .service-page { gap: 12px; }

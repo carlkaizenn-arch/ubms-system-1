@@ -22,6 +22,7 @@ use App\Models\WarehouseLocation;
 use App\Services\Hr\EmployeeServiceFeeAccrual;
 use App\Services\Inventory\QuantityPrecision;
 use App\Services\Inventory\StockLedger;
+use App\Services\Sales\CustomerRegistrationService;
 use App\Services\ServiceJobAttachmentStorage;
 use App\Services\ServiceJobBillingService;
 use Illuminate\Database\Eloquent\Builder;
@@ -215,9 +216,9 @@ class ServiceJobController extends Controller
 
         $businessTimezone = (string) config('app.business_timezone');
         $scheduledAt = Carbon::parse($validated['scheduled_at'], $businessTimezone);
-        if ($scheduledAt->isPast()) {
+        if ($scheduledAt->copy()->startOfMinute()->lt(now($businessTimezone)->startOfMinute())) {
             throw ValidationException::withMessages([
-                'scheduled_at' => 'Choose a future service date and time to check availability.',
+                'scheduled_at' => 'Choose the current or a future service minute to check availability.',
             ]);
         }
 
@@ -232,26 +233,37 @@ class ServiceJobController extends Controller
         $employees = $this->serviceEmployeeRoster(
             $validated['job_type'] === 'installation' ? 'INSTALLER' : 'TECHNICIAN',
             $job,
-        )->where('is_available', true)
-            ->map(fn (Employee $employee): array => [
-                'id' => $employee->id,
-                'name' => $employee->fullName(),
-                'availability' => $employee->availability_status,
-            ])
+        )->map(fn (Employee $employee): array => [
+            'id' => $employee->id,
+            'name' => $employee->fullName(),
+            'status' => $employee->availability_status,
+            'reason' => $employee->availability_reason,
+            'is_available' => $employee->is_available,
+            'active_jobs' => $employee->active_service_job_count,
+        ])
             ->values();
 
         return response()->json(['employees' => $employees]);
     }
 
-    public function store(Request $request, ServiceJobAttachmentStorage $attachmentStorage): RedirectResponse
-    {
+    public function store(
+        Request $request,
+        ServiceJobAttachmentStorage $attachmentStorage,
+        CustomerRegistrationService $customerRegistration,
+    ): RedirectResponse {
         $request->mergeIfMissing(['job_type' => 'repair']);
+        $request->mergeIfMissing([
+            'schedule_option' => $request->filled('scheduled_at') ? 'schedule_later' : 'pending_schedule',
+            'customer_mode' => $request->filled('customer_id') ? 'existing' : 'new',
+        ]);
         $jobType = $request->input('job_type');
-        $hasAssignees = $jobType === 'installation'
+        $hasAssignees = $request->input('schedule_option') !== 'pending_schedule'
+            && ($jobType === 'installation'
             ? count((array) $request->input('employee_ids', [])) > 0
-            : $request->filled('employee_id');
+            : $request->filled('employee_id'));
         $validated = $request->validate([
             'job_type' => ['required', Rule::in(['repair', 'installation'])],
+            'schedule_option' => ['required', Rule::in(['service_now', 'schedule_later', 'pending_schedule'])],
             'service_id' => ['nullable', 'integer', 'exists:services,id'],
             'service_category' => [
                 Rule::excludeIf($request->filled('service_id')),
@@ -264,11 +276,22 @@ class ServiceJobController extends Controller
                 'string',
                 'max:80',
             ],
-            'customer_id' => ['nullable', 'required_without:customer_name', 'integer', 'exists:customers,id'],
-            'customer_name' => ['nullable', 'required_without:customer_id', 'string', 'max:255'],
-            'customer_email' => ['nullable', 'email', 'max:254'],
-            'customer_phone' => ['nullable', 'string', 'max:40'],
-            'customer_address' => ['nullable', 'string', 'max:5000'],
+            'customer_mode' => ['required', Rule::in(['existing', 'new'])],
+            'customer_id' => [
+                'exclude_unless:customer_mode,existing',
+                'required_if:customer_mode,existing',
+                'integer',
+                'exists:customers,id',
+            ],
+            'customer_name' => [
+                'exclude_unless:customer_mode,new',
+                'required_if:customer_mode,new',
+                'string',
+                'max:255',
+            ],
+            'customer_email' => ['exclude_unless:customer_mode,new', 'nullable', 'email', 'max:254'],
+            'customer_phone' => ['exclude_unless:customer_mode,new', 'nullable', 'string', 'max:40'],
+            'customer_address' => ['exclude_unless:customer_mode,new', 'nullable', 'string', 'max:5000'],
             'customer_contact' => ['nullable', 'string', 'max:40'],
             'device_type' => ['required', 'string', 'max:80'],
             'device_brand' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:100'],
@@ -279,29 +302,8 @@ class ServiceJobController extends Controller
             'diagnosis' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:5000'],
             'reported_problem' => ['exclude_unless:job_type,repair', 'required', 'string', 'max:5000'],
             'requested_service' => ['exclude_unless:job_type,repair', 'nullable', 'string', 'max:5000'],
-            'service_price' => [
-                Rule::requiredIf(! $request->filled('service_id')),
-                'nullable',
-                'numeric',
-                'min:0',
-                'decimal:0,2',
-                'max:999999999999.99',
-            ],
-            'service_discount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
-            'additional_charge_description' => [
-                Rule::requiredIf(fn (): bool => is_numeric($request->input('additional_charge_amount'))
-                    && (float) $request->input('additional_charge_amount') > 0),
-                'nullable',
-                'string',
-                'max:255',
-            ],
-            'additional_charge_amount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
-            'expected_completion_at' => ['exclude_unless:job_type,repair', 'nullable', 'date', 'after_or_equal:today'],
-            'scheduled_at' => [
-                Rule::requiredIf($jobType === 'installation' || $hasAssignees),
-                'nullable',
-                'date',
-            ],
+            'expected_completion_at' => ['exclude_unless:job_type,repair', 'nullable', 'date'],
+            'scheduled_at' => ['exclude_unless:schedule_option,schedule_later', 'required', 'date'],
             'installation_address' => ['exclude_unless:job_type,installation', 'nullable', 'string', 'max:5000'],
             'installation_category' => [
                 'exclude_unless:job_type,installation',
@@ -313,12 +315,14 @@ class ServiceJobController extends Controller
             'installation_notes' => ['exclude_unless:job_type,installation', 'nullable', 'string', 'max:5000'],
             'employee_id' => [
                 'exclude_unless:job_type,repair',
+                'exclude_if:schedule_option,pending_schedule',
                 'nullable',
                 'integer',
                 'exists:employees,id',
             ],
             'employee_ids' => [
                 'exclude_unless:job_type,installation',
+                'exclude_if:schedule_option,pending_schedule',
                 'nullable',
                 'array',
                 'min:1',
@@ -328,6 +332,20 @@ class ServiceJobController extends Controller
                 'integer',
                 'distinct',
                 'exists:employees,id',
+            ],
+            'additional_charge_amount' => [
+                'nullable',
+                'numeric',
+                'min:0',
+                'decimal:0,2',
+                'max:999999999999.99',
+            ],
+            'additional_charge_description' => [
+                Rule::requiredIf(fn (): bool => is_numeric($request->input('additional_charge_amount'))
+                    && (float) $request->input('additional_charge_amount') > 0),
+                'nullable',
+                'string',
+                'max:255',
             ],
             'notes' => ['nullable', 'string', 'max:2000'],
             'attachments' => ['nullable', 'array', 'max:5'],
@@ -344,17 +362,18 @@ class ServiceJobController extends Controller
         }
 
         $businessTimezone = (string) config('app.business_timezone');
-        $scheduledAt = null;
-        if (! empty($validated['scheduled_at'])) {
-            $scheduledAt = Carbon::parse($validated['scheduled_at'], $businessTimezone);
-
-            if ($scheduledAt->isPast()) {
+        $scheduledAt = match ($validated['schedule_option']) {
+            'service_now' => now($businessTimezone)->utc(),
+            'schedule_later' => Carbon::parse($validated['scheduled_at'], $businessTimezone)->utc(),
+            default => null,
+        };
+        if ($validated['schedule_option'] === 'schedule_later') {
+            $scheduledLocal = $scheduledAt?->copy()->setTimezone($businessTimezone);
+            if ($scheduledLocal?->copy()->startOfMinute()->lt(now($businessTimezone)->startOfMinute())) {
                 throw ValidationException::withMessages([
-                    'scheduled_at' => 'The service must be scheduled for a future date and time.',
+                    'scheduled_at' => 'Choose the current or a future service minute.',
                 ]);
             }
-
-            $scheduledAt = $scheduledAt->utc();
         }
 
         $uploadedAttachments = $validated['attachments'] ?? [];
@@ -362,7 +381,7 @@ class ServiceJobController extends Controller
         $storedPaths = [];
 
         try {
-            $job = DB::transaction(function () use ($validated, $request, $scheduledAt, $uploadedAttachments, $attachmentStorage, $employeeIds, &$storedPaths): ServiceJob {
+            $job = DB::transaction(function () use ($validated, $request, $scheduledAt, $uploadedAttachments, $attachmentStorage, $employeeIds, $customerRegistration, &$storedPaths): ServiceJob {
                 $service = null;
                 if (! empty($validated['service_id'])) {
                     $service = Service::query()->lockForUpdate()->findOrFail($validated['service_id']);
@@ -373,26 +392,15 @@ class ServiceJobController extends Controller
                     }
                 }
 
-                if (! empty($validated['customer_id'])) {
+                if ($validated['customer_mode'] === 'existing') {
                     $customer = Customer::query()->lockForUpdate()->findOrFail($validated['customer_id']);
                 } else {
-                    $customer = Customer::query()->create([
-                        'customer_number' => 'CUS-'.Str::upper((string) Str::ulid()),
+                    $customer = $customerRegistration->registerOrReuse([
                         'name' => $validated['customer_name'],
                         'email' => $validated['customer_email'] ?? null,
                         'phone' => $validated['customer_phone'] ?? null,
                         'address' => $validated['customer_address'] ?? null,
-                    ]);
-
-                    ActivityLog::query()->create([
-                        'user_id' => $request->user()->id,
-                        'action' => 'customers.created',
-                        'subject_type' => Customer::class,
-                        'subject_id' => $customer->id,
-                        'details' => ['customer_number' => $customer->customer_number],
-                        'ip_address' => $request->ip(),
-                        'user_agent' => $request->userAgent(),
-                    ]);
+                    ], $request);
                 }
 
                 $installationAddress = trim($validated['installation_address'] ?? '') ?: $customer->address;
@@ -407,13 +415,6 @@ class ServiceJobController extends Controller
                 $installationCategory = $validated['job_type'] === 'installation'
                     ? $serviceCategory
                     : null;
-                $servicePrice = $service?->default_price ?? $validated['service_price'];
-                if ((float) ($validated['service_discount'] ?? 0) > (float) $servicePrice) {
-                    throw ValidationException::withMessages([
-                        'service_discount' => 'The service discount cannot exceed the service charge.',
-                    ]);
-                }
-
                 $job = ServiceJob::query()->create([
                     'job_number' => 'JOB-'.now()->format('Ymd').'-'.Str::upper((string) Str::ulid()),
                     'job_type' => $validated['job_type'],
@@ -434,8 +435,8 @@ class ServiceJobController extends Controller
                     'requested_service' => $validated['job_type'] === 'installation'
                         ? null
                         : (($validated['requested_service'] ?? null) ?: $service?->name),
-                    'service_price' => $servicePrice,
-                    'service_discount' => $validated['service_discount'] ?? 0,
+                    'service_price' => 0,
+                    'service_discount' => 0,
                     'additional_charge_description' => (float) ($validated['additional_charge_amount'] ?? 0) > 0
                         ? $validated['additional_charge_description']
                         : null,
@@ -667,6 +668,12 @@ class ServiceJobController extends Controller
                     $job->job_type === 'installation' ? 'INSTALLER' : 'TECHNICIAN',
                 ))
                 ->whereKey($employeeIds)
+                ->with(['serviceAssignments' => fn (HasMany $query) => $query
+                    ->whereNull('ended_at')
+                    ->where('service_job_id', '!=', $job->id)
+                    ->whereHas('serviceJob', fn (Builder $jobs) => $jobs
+                        ->whereNotIn('status', ['service_finished', 'awaiting_payment', 'completed', 'sales_order_created', 'closed', 'released', 'cancelled']))
+                    ->with('serviceJob.service')])
                 ->lockForUpdate()
                 ->get();
 
@@ -760,26 +767,14 @@ class ServiceJobController extends Controller
                 }
             }
 
-            $employeeUserIds = $employees->pluck('user_id')->filter()->values();
-            $hasActiveJob = ServiceAssignment::query()
-                ->whereNull('ended_at')
-                ->where('service_job_id', '!=', $job->id)
-                ->whereHas('serviceJob', fn (Builder $query) => $query
-                    ->whereNotIn('status', ['completed', 'sales_order_created', 'closed', 'released', 'cancelled']))
-                ->where(function (Builder $query) use ($employeeIds, $employeeUserIds): void {
-                    $query->whereIn('employee_id', $employeeIds);
+            foreach ($employees as $employee) {
+                $conflict = $this->conflictingServiceAssignment($employee, $scheduleDate, $jobEndTime);
+                if ($conflict === null) {
+                    continue;
+                }
 
-                    if ($employeeUserIds->isNotEmpty()) {
-                        $query->orWhereIn('technician_id', $employeeUserIds);
-                    }
-                })
-                ->lockForUpdate()
-                ->exists();
-
-            if ($hasActiveJob) {
-                $message = $job->job_type === 'installation'
-                    ? 'A selected installer already has an active service job.'
-                    : 'This technician already has an active service job.';
+                $message = $employee->fullName().' has a conflicting service assignment'
+                    .($conflict->scheduled_at === null ? ' with no schedule.' : ' at the selected time.');
                 throw ValidationException::withMessages([
                     $assignmentErrorKey => $message,
                 ]);
@@ -846,11 +841,26 @@ class ServiceJobController extends Controller
 
     public function schedule(Request $request, ServiceJob $serviceJob): RedirectResponse
     {
+        $request->mergeIfMissing([
+            'schedule_option' => $request->filled('scheduled_at') ? 'schedule_later' : 'pending_schedule',
+        ]);
         $validated = $request->validate([
-            'scheduled_at' => ['required', 'date', 'after:now'],
+            'schedule_option' => ['required', Rule::in(['service_now', 'schedule_later', 'pending_schedule'])],
+            'scheduled_at' => ['exclude_unless:schedule_option,schedule_later', 'required', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
-        $scheduledAt = Carbon::parse($validated['scheduled_at'], (string) config('app.business_timezone'))->utc();
+        $businessTimezone = (string) config('app.business_timezone');
+        $scheduledAt = match ($validated['schedule_option']) {
+            'service_now' => now($businessTimezone)->utc(),
+            'schedule_later' => Carbon::parse($validated['scheduled_at'], $businessTimezone)->utc(),
+            default => null,
+        };
+        if ($validated['schedule_option'] === 'schedule_later'
+            && $scheduledAt?->copy()->setTimezone($businessTimezone)->startOfMinute()->lt(now($businessTimezone)->startOfMinute())) {
+            throw ValidationException::withMessages([
+                'scheduled_at' => 'Choose the current or a future service minute.',
+            ]);
+        }
 
         DB::transaction(function () use ($validated, $serviceJob, $request, $scheduledAt): void {
             $job = ServiceJob::query()->lockForUpdate()->findOrFail($serviceJob->id);
@@ -861,9 +871,18 @@ class ServiceJobController extends Controller
                 ]);
             }
 
+            $assignments = $job->assignments()->whereNull('ended_at')->with('employee')->get();
+            if ($scheduledAt === null) {
+                $job->scheduled_at = null;
+                $job->status = $assignments->isEmpty() ? 'pending' : 'assigned';
+                $job->save();
+                $this->recordScheduleUpdate($job, $request, $validated['notes'] ?? 'Schedule returned to pending.');
+
+                return;
+            }
+
             $job->loadMissing('service');
             $jobDuration = max(1, (int) ($job->service?->estimated_minutes ?? 60));
-            $assignments = $job->assignments()->whereNull('ended_at')->with('employee')->get();
             foreach ($assignments as $assignment) {
                 $employee = $assignment->employee;
                 if ($employee === null) {
@@ -978,16 +997,37 @@ class ServiceJobController extends Controller
             $job->status = $assignments->isEmpty() ? 'pending' : 'scheduled';
             $job->save();
 
-            ServiceJobUpdate::query()->create([
-                'service_job_id' => $job->id,
-                'user_id' => $request->user()->id,
-                'status' => $job->status,
-                'notes' => $validated['notes'] ?? 'Service scheduled for '.$scheduledAt->setTimezone((string) config('app.business_timezone'))->format('M j, Y g:i A').'.',
-                'metadata' => ['scheduled_at' => $scheduledAt->toIso8601String()],
-            ]);
+            $this->recordScheduleUpdate(
+                $job,
+                $request,
+                $validated['notes'] ?? 'Service scheduled for '.$scheduledAt->setTimezone($businessTimezone)->format('M j, Y g:i A').'.',
+            );
         });
 
         return back()->with('status', 'Service schedule updated.');
+    }
+
+    private function recordScheduleUpdate(ServiceJob $job, Request $request, string $notes): void
+    {
+        ServiceJobUpdate::query()->create([
+            'service_job_id' => $job->id,
+            'user_id' => $request->user()->id,
+            'status' => $job->status,
+            'notes' => $notes,
+            'metadata' => ['scheduled_at' => $job->scheduled_at?->toIso8601String()],
+        ]);
+        ActivityLog::query()->create([
+            'user_id' => $request->user()->id,
+            'action' => 'services.job_scheduled',
+            'subject_type' => ServiceJob::class,
+            'subject_id' => $job->id,
+            'details' => [
+                'scheduled_at' => $job->scheduled_at?->toIso8601String(),
+                'status' => $job->status,
+            ],
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
     }
 
     public function update(
@@ -1154,6 +1194,86 @@ class ServiceJobController extends Controller
                 ? 'Service job updated.'
                 : 'Work marked finished. Sales order '.$createdSaleNumber.' is awaiting payment.',
         );
+    }
+
+    public function updateBilling(Request $request, ServiceJob $serviceJob): RedirectResponse
+    {
+        $validated = $request->validate([
+            'service_price' => ['required', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
+            'service_discount' => ['required', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
+            'additional_charge_amount' => ['required', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
+            'additional_charge_description' => [
+                Rule::requiredIf(fn (): bool => is_numeric($request->input('additional_charge_amount'))
+                    && (float) $request->input('additional_charge_amount') > 0),
+                'nullable',
+                'string',
+                'max:255',
+            ],
+        ]);
+
+        if ((int) round((float) $validated['service_discount'] * 100)
+            > (int) round((float) $validated['service_price'] * 100)) {
+            throw ValidationException::withMessages([
+                'service_discount' => 'The service discount cannot exceed the actual service fee.',
+            ]);
+        }
+
+        DB::transaction(function () use ($validated, $serviceJob, $request): void {
+            $job = ServiceJob::query()->lockForUpdate()->findOrFail($serviceJob->id);
+            if ($job->sale_id !== null
+                || in_array($job->status, [
+                    'service_finished',
+                    'awaiting_payment',
+                    'completed',
+                    'sales_order_created',
+                    'closed',
+                    'released',
+                    'cancelled',
+                ], true)) {
+                throw ValidationException::withMessages([
+                    'billing' => 'Billing can only be changed before the service is finished and its sales order is created.',
+                ]);
+            }
+
+            $job->update([
+                'service_price' => $validated['service_price'],
+                'service_discount' => $validated['service_discount'],
+                'additional_charge_description' => (float) $validated['additional_charge_amount'] > 0
+                    ? $validated['additional_charge_description']
+                    : null,
+                'additional_charge_amount' => $validated['additional_charge_amount'],
+            ]);
+
+            ServiceJobUpdate::query()->create([
+                'service_job_id' => $job->id,
+                'user_id' => $request->user()->id,
+                'status' => $job->status,
+                'notes' => 'Actual service billing updated before completion.',
+                'metadata' => [
+                    'service_price' => $job->service_price,
+                    'service_discount' => $job->service_discount,
+                    'additional_charge_amount' => $job->additional_charge_amount,
+                    'additional_charge_description' => $job->additional_charge_description,
+                ],
+            ]);
+            ActivityLog::query()->create([
+                'user_id' => $request->user()->id,
+                'action' => 'services.billing_updated',
+                'subject_type' => ServiceJob::class,
+                'subject_id' => $job->id,
+                'details' => [
+                    'service_price' => $job->service_price,
+                    'service_discount' => $job->service_discount,
+                    'additional_charge_amount' => $job->additional_charge_amount,
+                ],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+        });
+
+        return redirect()
+            ->route('services.show', $serviceJob)
+            ->with('status', 'Actual service charges saved.');
     }
 
     public function recordPart(
@@ -1608,6 +1728,15 @@ class ServiceJobController extends Controller
         $jobEndTime = $scheduleDate->copy()->addMinutes(
             max(1, (int) ($currentJob?->service?->estimated_minutes ?? 60)),
         );
+        $terminalStatuses = [
+            'service_finished',
+            'awaiting_payment',
+            'completed',
+            'sales_order_created',
+            'closed',
+            'released',
+            'cancelled',
+        ];
 
         return Employee::query()
             ->where('status', 'active')
@@ -1616,7 +1745,7 @@ class ServiceJobController extends Controller
                 'serviceAssignments as active_service_job_count' => fn (Builder $query) => $query
                     ->whereNull('ended_at')
                     ->whereHas('serviceJob', fn (Builder $jobs) => $jobs
-                        ->whereNotIn('status', ['completed', 'sales_order_created', 'closed', 'released', 'cancelled'])
+                        ->whereNotIn('status', $terminalStatuses)
                         ->when($currentJob !== null, fn (Builder $jobs) => $jobs->where('id', '!=', $currentJob->id))),
                 'serviceAssignments as completed_repairs_count' => fn (Builder $query) => $query
                     ->whereHas('serviceJob', fn (Builder $jobs) => $jobs
@@ -1642,9 +1771,9 @@ class ServiceJobController extends Controller
                 'serviceAssignments' => fn (HasMany $query) => $query
                     ->whereNull('ended_at')
                     ->whereHas('serviceJob', fn (Builder $jobs) => $jobs
-                        ->whereNotIn('status', ['completed', 'sales_order_created', 'closed', 'released', 'cancelled'])
+                        ->whereNotIn('status', $terminalStatuses)
                         ->when($currentJob !== null, fn (Builder $jobs) => $jobs->where('id', '!=', $currentJob->id)))
-                    ->with('serviceJob:id,job_number,status'),
+                    ->with('serviceJob.service'),
             ])
             ->orderBy('last_name')
             ->orderBy('first_name')
@@ -1652,7 +1781,6 @@ class ServiceJobController extends Controller
             ->each(function (Employee $employee) use ($scheduleDate, $jobEndTime, $currentJob): void {
                 $attendanceStatus = $employee->attendance->first()?->status;
                 $activeJobCount = (int) $employee->active_service_job_count;
-                $isMarkedUnavailable = in_array($attendanceStatus, ['absent', 'on_leave'], true);
                 $workSchedule = $employee->workSchedules->firstWhere('weekday', $scheduleDate->dayOfWeekIso);
                 $hasScheduleConfiguration = $employee->workSchedules->isNotEmpty();
                 $isWithinWorkSchedule = $hasScheduleConfiguration
@@ -1662,11 +1790,39 @@ class ServiceJobController extends Controller
                 $hasApprovedLeave = $employee->leaveRequests->isNotEmpty();
                 $matchesSpecialization = $currentJob === null
                     || $this->employeeMatchesSpecialization($employee, $currentJob);
-                $isAvailable = $activeJobCount === 0
-                    && ! $isMarkedUnavailable
-                    && ! $hasApprovedLeave
+                $conflict = $this->conflictingServiceAssignment($employee, $scheduleDate, $jobEndTime);
+                $isOnLeave = $hasApprovedLeave || $attendanceStatus === 'on_leave';
+                $isAbsent = $attendanceStatus === 'absent';
+                $isAvailable = ! $isOnLeave
+                    && ! $isAbsent
+                    && $conflict === null
                     && $isWithinWorkSchedule
                     && $matchesSpecialization;
+                $availabilityStatus = 'Available';
+                $availabilityReason = 'Matches the required specialization, schedule, and attendance.';
+
+                if ($isOnLeave) {
+                    $availabilityStatus = 'On Leave';
+                    $availabilityReason = 'Approved leave or attendance leave is recorded for this date.';
+                } elseif ($isAbsent) {
+                    $availabilityStatus = 'Off Duty';
+                    $availabilityReason = 'Attendance is marked absent for this date.';
+                } elseif ($conflict !== null) {
+                    $availabilityStatus = 'Busy';
+                    $availabilityReason = $conflict->scheduled_at === null
+                        ? 'Assigned to '.$conflict->job_number.' without a schedule.'
+                        : 'Has an overlapping assignment for '.$conflict->job_number.'.';
+                } elseif (! $matchesSpecialization) {
+                    $availabilityStatus = 'Off Duty';
+                    $availabilityReason = 'No matching service specialization is configured.';
+                } elseif (! $isWithinWorkSchedule) {
+                    $availabilityStatus = 'Off Duty';
+                    $availabilityReason = ! $hasScheduleConfiguration
+                        ? 'No work schedule is configured.'
+                        : ($workSchedule === null
+                            ? 'Not scheduled to work on this day.'
+                            : 'Service time falls outside the employee work schedule.');
+                }
 
                 $employee->setAttribute(
                     'attendance_status_label',
@@ -1674,24 +1830,39 @@ class ServiceJobController extends Controller
                         ? 'Not recorded'
                         : str($attendanceStatus)->replace('_', ' ')->title()->toString(),
                 );
-                $employee->setAttribute(
-                    'availability_status',
-                    $hasApprovedLeave
-                        ? 'Approved leave'
-                        : ($isMarkedUnavailable
-                            ? str($attendanceStatus)->replace('_', ' ')->title()->toString()
-                            : ($activeJobCount > 0
-                                ? 'Busy'
-                                : (! $matchesSpecialization
-                                    ? 'Specialization mismatch'
-                                    : (! $isWithinWorkSchedule
-                                        ? (! $hasScheduleConfiguration
-                                            ? 'Schedule not set'
-                                            : ($workSchedule === null ? 'Day off' : 'Outside work schedule'))
-                                        : 'Available')))),
-                );
+                $employee->setAttribute('availability_status', $availabilityStatus);
+                $employee->setAttribute('availability_reason', $availabilityReason);
                 $employee->setAttribute('is_available', $isAvailable);
             });
+    }
+
+    private function conflictingServiceAssignment(
+        Employee $employee,
+        Carbon $scheduledStart,
+        Carbon $scheduledEnd,
+    ): ?ServiceJob {
+        foreach ($employee->serviceAssignments as $assignment) {
+            $assignedJob = $assignment->serviceJob;
+            if ($assignedJob === null) {
+                continue;
+            }
+
+            if (in_array($assignedJob->status, ['diagnosed', 'in_progress', 'waiting_for_parts'], true)
+                || $assignedJob->scheduled_at === null) {
+                return $assignedJob;
+            }
+
+            $businessTimezone = (string) config('app.business_timezone');
+            $assignedStart = $assignedJob->scheduled_at->copy()->setTimezone($businessTimezone);
+            $assignedDuration = max(1, (int) ($assignedJob->service?->estimated_minutes ?? 60));
+            $assignedEnd = $assignedStart->copy()->addMinutes($assignedDuration);
+
+            if ($scheduledStart->lt($assignedEnd) && $scheduledEnd->gt($assignedStart)) {
+                return $assignedJob;
+            }
+        }
+
+        return null;
     }
 
     private function employeeMatchesSpecialization(Employee $employee, ServiceJob $serviceJob): bool

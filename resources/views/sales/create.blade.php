@@ -88,14 +88,43 @@
             <section class="panel pos-panel pos-payment">
                 <h2>Payment</h2>
                 <label class="form-field">
-                    <span>Customer <small>Optional</small></span>
-                    <select name="customer_id">
-                        <option value="">Walk-in customer</option>
-                        @foreach ($customers as $customer)
-                            <option value="{{ $customer->id }}" @selected((string) old('customer_id') === (string) $customer->id)>{{ $customer->name }}{{ $customer->phone ? ' · '.$customer->phone : '' }}</option>
-                        @endforeach
+                    <span>Customer</span>
+                    <select name="customer_mode" id="pos-customer-mode" required>
+                        <option value="walk_in" @selected(old('customer_mode', old('customer_id') ? 'existing' : 'walk_in') === 'walk_in')>Walk-in customer</option>
+                        <option value="existing" @selected(old('customer_mode', old('customer_id') ? 'existing' : 'walk_in') === 'existing')>Existing customer</option>
+                        <option value="new" @selected(old('customer_mode') === 'new')>Register new customer</option>
                     </select>
                 </label>
+                <div class="form-field" id="pos-existing-customer-fields" hidden>
+                    <label for="pos-customer-search">Find existing customer</label>
+                    <input type="search" id="pos-customer-search" placeholder="Search name or phone">
+                    <label for="pos-customer-id">Customer</label>
+                    <select name="customer_id" id="pos-customer-id">
+                        <option value="">Choose customer</option>
+                        @foreach ($customers as $customer)
+                            <option
+                                value="{{ $customer->id }}"
+                                data-search="{{ strtolower($customer->name.' '.$customer->phone.' '.$customer->email) }}"
+                                @selected((string) old('customer_id') === (string) $customer->id)
+                            >{{ $customer->name }}{{ $customer->phone ? ' · '.$customer->phone : '' }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="pos-customer-registration" id="pos-new-customer-fields" hidden>
+                    <label class="form-field">Customer name
+                        <input name="customer_name" value="{{ old('customer_name') }}" maxlength="255">
+                    </label>
+                    <label class="form-field">Email
+                        <input name="customer_email" type="email" value="{{ old('customer_email') }}" maxlength="254">
+                    </label>
+                    <label class="form-field">Phone
+                        <input name="customer_phone" value="{{ old('customer_phone') }}" maxlength="40">
+                    </label>
+                    <label class="form-field">Address
+                        <input name="customer_address" value="{{ old('customer_address') }}" maxlength="5000">
+                    </label>
+                    <p class="muted-copy">Matching email or phone details reuse the existing customer record.</p>
+                </div>
                 <label class="form-field">
                     <span>Payment method</span>
                     <select name="payment_method" id="payment-method" required>
@@ -127,6 +156,11 @@
             const amountTendered = document.querySelector('#amount-tendered');
             const paymentMethod = document.querySelector('#payment-method');
             const referenceField = document.querySelector('#reference-field');
+            const customerMode = document.querySelector('#pos-customer-mode');
+            const existingCustomerFields = document.querySelector('#pos-existing-customer-fields');
+            const existingCustomerSelect = document.querySelector('#pos-customer-id');
+            const existingCustomerSearch = document.querySelector('#pos-customer-search');
+            const newCustomerFields = document.querySelector('#pos-new-customer-fields');
             const vatRatePercent = {{ $vatRatePercent }};
             let nextSaleItemIndex = {{ max(array_map('intval', array_keys($oldItems))) + 1 }};
 
@@ -154,6 +188,28 @@
                         : 0
                 );
             }
+
+            function updateCustomerFields() {
+                const useExisting = customerMode.value === 'existing';
+                const registerNew = customerMode.value === 'new';
+                existingCustomerFields.hidden = !useExisting;
+                existingCustomerSelect.disabled = !useExisting;
+                existingCustomerSelect.required = useExisting;
+                newCustomerFields.hidden = !registerNew;
+                newCustomerFields.querySelectorAll('input').forEach((input) => {
+                    input.disabled = !registerNew;
+                    input.required = registerNew && input.name === 'customer_name';
+                });
+            }
+
+            existingCustomerSearch.addEventListener('input', () => {
+                const query = existingCustomerSearch.value.trim().toLowerCase();
+                Array.from(existingCustomerSelect.options).forEach((option) => {
+                    option.hidden = option.value !== '' && !option.dataset.search.includes(query);
+                });
+            });
+            customerMode.addEventListener('change', updateCustomerFields);
+            updateCustomerFields();
 
             document.querySelector('#add-sale-item').addEventListener('click', () => {
                 const row = itemTemplate.content.firstElementChild.cloneNode(true);

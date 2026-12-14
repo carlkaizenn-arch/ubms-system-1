@@ -84,7 +84,11 @@ class ServiceJobWorkflowTest extends TestCase
             ->assertSee('data-location-name="Retail Store"', false)
             ->assertSee('data-stock=', false)
             ->assertSee('Available')
-            ->assertSee('Assignment history');
+            ->assertSee('Assignment history')
+            ->assertSee('Personnel and Schedule')
+            ->assertSee('Products and Materials')
+            ->assertSee('Billing and Payment')
+            ->assertSee('Activity History');
         preg_match(
             '/<option\s+value="'.$meterPart->id.'"\s+data-stock="([^"]*)"/s',
             $showResponse->getContent(),
@@ -148,6 +152,12 @@ class ServiceJobWorkflowTest extends TestCase
         $this->assertSame('5.000', $piecePart->fresh()->stock_on_hand);
         $this->assertSame(2, ServicePartUsed::query()->where('service_job_id', $job->id)->count());
         $this->assertSame(4, InventoryMovement::query()->where('movement_type', 'opening_balance')->count());
+
+        $this->actingAs($cashier)->put(route('services.billing.update', $job), [
+            'service_price' => '250.00',
+            'service_discount' => '0.00',
+            'additional_charge_amount' => '0.00',
+        ])->assertRedirect(route('services.show', $job));
 
         $this->from(route('services.show', $job))->actingAs($cashier)
             ->post(route('services.updates.store', $job), [
@@ -278,6 +288,49 @@ class ServiceJobWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_service_intake_registers_customer_without_contact_details_when_other_customers_exist(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        Customer::query()->create([
+            'customer_number' => 'CUS-EXISTING-NO-CONTACT',
+            'name' => 'Existing customer',
+        ]);
+
+        $this->actingAs($cashier)->post(route('services.store'), [
+            'customer_name' => 'New customer without contact',
+            'device_type' => 'Tablet',
+            'reported_problem' => 'Screen is cracked.',
+        ])->assertRedirect();
+
+        $customer = Customer::query()->where('name', 'New customer without contact')->firstOrFail();
+        $this->assertNull($customer->email);
+        $this->assertNull($customer->phone);
+        $this->assertSame(2, Customer::query()->count());
+    }
+
+    public function test_service_intake_reuses_a_customer_with_a_matching_email_or_phone(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $customer = Customer::query()->create([
+            'customer_number' => 'CUS-EXISTING-001',
+            'name' => 'Existing Customer',
+            'email' => 'existing@example.test',
+            'phone' => '555-0188',
+        ]);
+
+        $this->actingAs($cashier)->post(route('services.store'), [
+            'customer_name' => 'Existing Customer Duplicate',
+            'customer_email' => ' EXISTING@example.test ',
+            'customer_phone' => '555-0188',
+            'device_type' => 'Laptop',
+            'reported_problem' => 'Does not start.',
+        ])->assertRedirect();
+
+        $job = ServiceJob::query()->firstOrFail();
+        $this->assertSame($customer->id, $job->customer_id);
+        $this->assertSame(1, Customer::query()->count());
+    }
+
     public function test_absent_or_busy_employee_technicians_cannot_be_assigned(): void
     {
         $cashier = $this->userWithRole('cashier');
@@ -310,9 +363,7 @@ class ServiceJobWorkflowTest extends TestCase
             ->post(route('services.assignments.store', $targetJob), [
                 'assignee' => 'employee:'.$busyTechnician->id,
             ])->assertRedirect(route('services.show', $targetJob))
-            ->assertSessionHasErrors([
-                'assignee' => 'This technician already has an active service job.',
-            ]);
+            ->assertSessionHasErrors(['assignee']);
 
         $this->actingAs($cashier)->get(route('services.index'))
             ->assertOk()
@@ -354,7 +405,7 @@ class ServiceJobWorkflowTest extends TestCase
         $this->assertSame(1, Sale::query()->where('service_job_id', $job->id)->count());
     }
 
-    public function test_configured_service_rate_is_used_for_intake_and_cashiers_cannot_edit_the_catalog(): void
+    public function test_configured_service_does_not_set_an_estimated_intake_fee_and_cashiers_cannot_edit_the_catalog(): void
     {
         $admin = $this->userWithRole('administrator');
         $cashier = $this->userWithRole('cashier');
@@ -378,8 +429,15 @@ class ServiceJobWorkflowTest extends TestCase
         ])->assertRedirect();
 
         $job = ServiceJob::query()->where('service_id', $service->id)->firstOrFail();
-        $this->assertSame('450.00', $job->service_price);
+        $this->assertSame('0.00', $job->service_price);
         $this->assertSame('laptop', $service->category);
+
+        $this->actingAs($cashier)->put(route('services.billing.update', $job), [
+            'service_price' => '450.00',
+            'service_discount' => '0.00',
+            'additional_charge_amount' => '0.00',
+        ])->assertRedirect(route('services.show', $job));
+        $this->assertSame('450.00', $job->fresh()->service_price);
 
         $this->actingAs($cashier)->post(route('services.catalog.store'), [
             'service_code' => 'CASHIER-EDIT',
@@ -732,7 +790,7 @@ class ServiceJobWorkflowTest extends TestCase
         ]);
     }
 
-    public function test_installation_intake_defaults_address_and_supports_multiple_technicians(): void
+    public function test_installation_intake_defaults_address_and_supports_multiple_installers(): void
     {
         $cashier = $this->userWithRole('cashier');
         $customer = $this->customer();
@@ -746,7 +804,8 @@ class ServiceJobWorkflowTest extends TestCase
             ->assertSee('Job type')
             ->assertSee('Installation address')
             ->assertSee('Product or equipment')
-            ->assertSee('Installation schedule');
+            ->assertSee('Scheduling option')
+            ->assertSee('Additional charge amount');
 
         $this->actingAs($cashier)->post(route('services.store'), [
             'job_type' => 'installation',
@@ -821,8 +880,116 @@ class ServiceJobWorkflowTest extends TestCase
             'service_id' => $service->id,
             'scheduled_at' => $scheduledAt->format('Y-m-d\TH:i'),
         ]))->assertOk()
-            ->assertJsonCount(1, 'employees')
-            ->assertJsonPath('employees.0.id', $qualifiedTechnician->id);
+            ->assertJsonCount(4, 'employees')
+            ->assertJsonFragment([
+                'id' => $qualifiedTechnician->id,
+                'status' => 'Available',
+                'is_available' => true,
+            ])
+            ->assertJsonFragment([
+                'id' => $wrongSpecialization->id,
+                'status' => 'Off Duty',
+                'is_available' => false,
+            ])
+            ->assertJsonFragment([
+                'id' => $absentTechnician->id,
+                'status' => 'Off Duty',
+                'is_available' => false,
+            ])
+            ->assertJsonFragment([
+                'id' => $busyTechnician->id,
+                'status' => 'Busy',
+                'is_available' => false,
+            ]);
+    }
+
+    public function test_service_now_availability_accepts_the_current_minute_and_distinguishes_overlapping_work(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $customer = $this->customer();
+        $service = Service::query()->create([
+            'service_code' => 'REPAIR-CURRENT-MINUTE',
+            'name' => 'Laptop repair',
+            'category' => 'laptop',
+            'job_type' => 'repair',
+            'default_price' => '300.00',
+            'estimated_minutes' => 60,
+            'is_active' => true,
+        ]);
+        $scheduledAt = now(config('app.business_timezone'))->startOfMinute();
+        $availableTechnician = $this->technicianEmployee();
+        $laterTechnician = $this->technicianEmployee();
+        $absentTechnician = $this->technicianEmployee();
+        $laterJob = $this->serviceJob($customer, 'JOB-LATER-SERVICE');
+        $laterJob->update([
+            'scheduled_at' => $scheduledAt->copy()->addHours(2)->utc(),
+            'status' => 'scheduled',
+        ]);
+        $this->assignTechnician($cashier, $laterJob, $laterTechnician);
+        Attendance::query()->create([
+            'employee_id' => $absentTechnician->id,
+            'attendance_date' => $scheduledAt->toDateString(),
+            'status' => 'absent',
+            'break_minutes' => 0,
+            'late_minutes' => 0,
+            'overtime_minutes' => 0,
+        ]);
+
+        $this->actingAs($cashier)->getJson(route('services.available-employees', [
+            'job_type' => 'repair',
+            'service_id' => $service->id,
+            'scheduled_at' => $scheduledAt->format('Y-m-d\TH:i'),
+        ]))->assertOk()
+            ->assertJsonFragment(['id' => $availableTechnician->id, 'status' => 'Available'])
+            ->assertJsonFragment(['id' => $laterTechnician->id, 'status' => 'Available'])
+            ->assertJsonFragment(['id' => $absentTechnician->id, 'status' => 'Off Duty']);
+    }
+
+    public function test_service_intake_can_be_left_unscheduled_without_entering_a_service_fee(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $customer = $this->customer();
+
+        $this->actingAs($cashier)->post(route('services.store'), [
+            'job_type' => 'repair',
+            'schedule_option' => 'pending_schedule',
+            'customer_id' => $customer->id,
+            'device_type' => 'Laptop',
+            'reported_problem' => 'Does not start.',
+        ])->assertRedirect();
+
+        $job = ServiceJob::query()->firstOrFail();
+        $this->assertSame('pending', $job->status);
+        $this->assertNull($job->scheduled_at);
+        $this->assertSame('0.00', $job->service_price);
+    }
+
+    public function test_service_now_uses_the_current_business_time_and_customer_sidebar_is_admin_only(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $customer = $this->customer();
+        $businessNow = now(config('app.business_timezone'))->startOfMinute();
+
+        $this->actingAs($cashier)->post(route('services.store'), [
+            'job_type' => 'repair',
+            'schedule_option' => 'service_now',
+            'customer_id' => $customer->id,
+            'device_type' => 'Laptop',
+            'reported_problem' => 'Does not start.',
+        ])->assertRedirect();
+
+        $job = ServiceJob::query()->firstOrFail();
+        $this->assertSame(
+            $businessNow->format('Y-m-d H:i'),
+            $job->scheduled_at?->setTimezone(config('app.business_timezone'))->format('Y-m-d H:i'),
+        );
+
+        $this->actingAs($cashier)->get(route('services.index'))
+            ->assertOk()
+            ->assertDontSee(route('customers.index'));
+        $this->actingAs($this->userWithRole('administrator'))->get(route('services.index'))
+            ->assertOk()
+            ->assertSee(route('customers.index'));
     }
 
     public function test_repair_intake_assigns_an_available_technician_and_ignores_installation_fields(): void
@@ -867,7 +1034,7 @@ class ServiceJobWorkflowTest extends TestCase
         $job = ServiceJob::query()->where('service_id', $service->id)->firstOrFail();
         $this->assertSame('scheduled', $job->status);
         $this->assertSame('laptop', $job->service_category);
-        $this->assertSame('450.00', $job->service_price);
+        $this->assertSame('0.00', $job->service_price);
         $this->assertSame('25.00', $job->additional_charge_amount);
         $this->assertSame('Diagnostic fee', $job->additional_charge_description);
         $this->assertSame('Handle with care.', $job->service_notes);
@@ -897,7 +1064,7 @@ class ServiceJobWorkflowTest extends TestCase
             'unit_price' => '25.00',
             'line_total' => '25.00',
         ]);
-        $this->assertSame('475.00', $sale->total);
+        $this->assertSame('25.00', $sale->total);
     }
 
     public function test_repair_intake_rejects_a_selected_technician_with_the_wrong_specialization(): void

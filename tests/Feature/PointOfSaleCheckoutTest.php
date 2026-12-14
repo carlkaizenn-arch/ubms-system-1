@@ -171,6 +171,47 @@ class PointOfSaleCheckoutTest extends TestCase
             '/name="checkout_token" value="[a-f0-9-]{36}"/',
             $response->getContent(),
         );
+        $response->assertSee('Register new customer')
+            ->assertSee('Existing customer');
+    }
+
+    public function test_cashier_can_register_or_reuse_a_customer_during_pos_checkout(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $product = $this->productWithStock(5);
+        $customerDetails = [
+            'customer_mode' => 'new',
+            'customer_name' => 'POS Customer',
+            'customer_email' => 'pos-customer@example.test',
+            'customer_phone' => '555-0199',
+        ];
+        $firstCheckout = [
+            'checkout_token' => '82fce11e-6cc3-4f06-9dc1-9c4a668ef5af',
+            'payment_method' => 'cash',
+            'amount_tendered' => '150.00',
+            'items' => [['product_id' => $product->id, 'quantity' => '1']],
+        ];
+
+        $this->actingAs($cashier)->post(route('sales.store'), $customerDetails + $firstCheckout)
+            ->assertRedirect();
+        $customer = Customer::query()->firstOrFail();
+        $sale = Sale::query()->firstOrFail();
+        $this->assertSame($customer->id, $sale->customer_id);
+
+        $secondCheckout = [
+            'checkout_token' => '78e0d386-0b15-44ec-9531-eefbc503aa12',
+            'payment_method' => 'cash',
+            'amount_tendered' => '150.00',
+            'items' => [['product_id' => $product->id, 'quantity' => '1']],
+        ];
+        $this->actingAs($cashier)->post(route('sales.store'), [
+            ...$customerDetails,
+            'customer_name' => 'POS Customer Duplicate',
+            ...$secondCheckout,
+        ])->assertRedirect();
+
+        $this->assertSame(1, Customer::query()->count());
+        $this->assertSame($customer->id, Sale::query()->orderByDesc('id')->firstOrFail()->customer_id);
     }
 
     public function test_repeated_checkout_submission_returns_the_original_sale_without_deducting_stock_twice(): void

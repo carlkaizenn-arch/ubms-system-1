@@ -3,13 +3,12 @@
 namespace App\Http\Controllers\Sales;
 
 use App\Http\Controllers\Controller;
-use App\Models\ActivityLog;
 use App\Models\Customer;
+use App\Services\Sales\CustomerRegistrationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class CustomerController extends Controller
@@ -38,7 +37,7 @@ class CustomerController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, CustomerRegistrationService $customerRegistration): RedirectResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -48,24 +47,14 @@ class CustomerController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        DB::transaction(function () use ($validated, $request): void {
-            $customer = Customer::query()->create($validated + [
-                'customer_number' => 'CUS-'.Str::upper((string) Str::ulid()),
-            ]);
-
-            ActivityLog::query()->create([
-                'user_id' => $request->user()->id,
-                'action' => 'customers.created',
-                'subject_type' => Customer::class,
-                'subject_id' => $customer->id,
-                'details' => ['customer_number' => $customer->customer_number],
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-            ]);
+        $customer = DB::transaction(function () use ($validated, $request, $customerRegistration): Customer {
+            return $customerRegistration->registerOrReuse($validated, $request);
         });
 
         return redirect()
             ->route('customers.index')
-            ->with('status', 'Customer added.');
+            ->with('status', $customer->wasRecentlyCreated
+                ? 'Customer added.'
+                : 'An existing customer matched these details; no duplicate record was created.');
     }
 }

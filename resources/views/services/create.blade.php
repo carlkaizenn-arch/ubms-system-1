@@ -7,7 +7,7 @@
         <div>
             <p class="eyebrow">REPAIR &amp; INSTALLATION SERVICE</p>
             <h1>New service job</h1>
-            <p>Create a repair or schedule an installation for a customer.</p>
+            <p>Register the customer and capture the repair or installation details. Actual service fees are recorded after the job is created.</p>
         </div>
         <a class="button button-secondary" href="{{ route('services.index') }}">Back to jobs</a>
     </section>
@@ -45,6 +45,8 @@
 
         <div class="service-form-grid">
             <div class="form-field service-full-field" id="existing-customer-fields">
+                <label for="customer-search">Search customers</label>
+                <input type="search" id="customer-search" placeholder="Search customer name, number, phone, or email">
                 <label for="customer_id">Existing customer</label>
                 <select id="customer_id" name="customer_id" required>
                     <option value="">Choose customer</option>
@@ -52,6 +54,8 @@
                         <option
                             value="{{ $customer->id }}"
                             data-address="{{ $customer->address }}"
+                            data-phone="{{ $customer->phone }}"
+                            data-search="{{ strtolower($customer->name.' '.$customer->customer_number.' '.$customer->phone.' '.$customer->email) }}"
                             @selected((string) old('customer_id') === (string) $customer->id)
                         >{{ $customer->name }} · {{ $customer->customer_number }}</option>
                     @endforeach
@@ -63,7 +67,7 @@
                 <label class="form-field"><span>Phone</span><input name="customer_phone" value="{{ old('customer_phone') }}" maxlength="40"></label>
                 <label class="form-field"><span>Customer address</span><input name="customer_address" id="new-customer-address" value="{{ old('customer_address') }}" maxlength="5000"></label>
             </div>
-            <label class="form-field"><span>Customer contact for this job</span><input name="customer_contact" value="{{ old('customer_contact') }}" maxlength="40"></label>
+            <label class="form-field"><span>Customer contact for this job</span><input name="customer_contact" id="customer-contact" value="{{ old('customer_contact') }}" maxlength="40"></label>
             <label class="form-field service-full-field">
                 <span>Service category and rate</span>
                 <select name="service_id" id="service-catalog-selection">
@@ -72,10 +76,9 @@
                         <option
                             value="{{ $service->id }}"
                             data-job-type="{{ $service->job_type }}"
-                            data-price="{{ $service->default_price }}"
                             data-category="{{ $service->category }}"
                             @selected((string) old('service_id') === (string) $service->id)
-                        >{{ $service->name }} · {{ $service->category }} · {{ number_format((float) $service->default_price, 2) }}</option>
+                        >{{ $service->name }} · {{ $service->category }}</option>
                     @endforeach
                 </select>
                 @if ($services->isEmpty())
@@ -84,10 +87,36 @@
             </label>
         </div>
 
+        <section class="service-form-section service-scheduling-section">
+            <div class="service-section-heading">
+                <h2>Scheduling</h2>
+                <p>Start now, choose a later time, or leave scheduling pending.</p>
+            </div>
+            <div class="service-form-grid">
+                <label class="form-field"><span>Scheduling option</span>
+                    <select name="schedule_option" id="service-schedule-option" required>
+                        <option value="service_now" @selected(old('schedule_option') === 'service_now')>Service Now</option>
+                        <option value="schedule_later" @selected(old('schedule_option', old('scheduled_at') ? 'schedule_later' : 'pending_schedule') === 'schedule_later')>Schedule for Later</option>
+                        <option value="pending_schedule" @selected(old('schedule_option', old('scheduled_at') ? 'schedule_later' : 'pending_schedule') === 'pending_schedule')>Pending Schedule</option>
+                    </select>
+                </label>
+                <label class="form-field" id="service-schedule-time-field" hidden><span>Service date and time</span>
+                    <input
+                        name="scheduled_at"
+                        id="service-scheduled-at"
+                        type="datetime-local"
+                        min="{{ now(config('app.business_timezone'))->startOfMinute()->format('Y-m-d\TH:i') }}"
+                        value="{{ old('scheduled_at') }}"
+                    >
+                </label>
+                <p class="service-schedule-summary service-full-field" id="service-schedule-summary" role="status"></p>
+            </div>
+        </section>
+
         <section class="service-form-section service-type-fields" id="repair-fields" data-job-type-fields="repair">
             <div class="service-section-heading">
                 <h2>Repair details</h2>
-                <p>Device intake, technician, and repair estimate.</p>
+                <p>Device intake and reported problem. Record actual service charges after job creation.</p>
             </div>
             <div class="service-form-grid">
                 <label class="form-field"><span>Device type</span><input name="device_type" value="{{ old('device_type') }}" maxlength="80" placeholder="Laptop, phone, tablet" required></label>
@@ -98,52 +127,47 @@
                 <label class="form-field"><span>Device condition</span><textarea name="device_condition" rows="2" maxlength="5000">{{ old('device_condition') }}</textarea></label>
                 <label class="form-field"><span>Accessories received</span><textarea name="accessories_received" rows="2" maxlength="2000">{{ old('accessories_received') }}</textarea></label>
                 <label class="form-field"><span>Service category (custom service)</span><input name="service_category" id="repair-service-category" list="repair-service-categories" value="{{ old('job_type', 'repair') === 'repair' ? old('service_category') : '' }}" maxlength="80" placeholder="Select or enter a category"></label>
-                <label class="form-field"><span>Repair appointment</span><input name="scheduled_at" type="datetime-local" min="{{ now(config('app.business_timezone'))->format('Y-m-d\TH:i') }}" value="{{ old('job_type', 'repair') === 'repair' ? old('scheduled_at') : '' }}"></label>
                 <label class="form-field"><span>Expected completion date</span><input name="expected_completion_at" type="date" min="{{ now(config('app.business_timezone'))->toDateString() }}" value="{{ old('job_type', 'repair') === 'repair' ? old('expected_completion_at') : '' }}"></label>
                 @if ($canAssign)
-                    <label class="form-field service-full-field">
-                        <span>Available qualified technician</span>
-                        <select
-                            name="employee_id"
-                            id="repair-technician"
-                            data-old-employee="{{ old('job_type', 'repair') === 'repair' ? old('employee_id') : '' }}"
-                        >
-                            <option value="">Choose a category and appointment to check availability</option>
-                        </select>
-                        <small>Only technicians available for the selected category and appointment are listed.</small>
-                    </label>
-                    <p class="service-availability-message service-full-field" id="repair-availability-message" aria-live="polite">Choose a service category and appointment to check technician availability.</p>
+                    <div
+                        class="form-field service-full-field service-personnel-picker"
+                        data-personnel-picker="repair"
+                        data-old-employee="{{ old('job_type', 'repair') === 'repair' ? old('employee_id', '') : '' }}"
+                    >
+                        <span>Qualified technicians</span>
+                        <input type="search" data-personnel-search placeholder="Search technician name or availability" aria-label="Search technicians">
+                        <div class="service-personnel-options" data-personnel-options aria-live="polite">
+                            <p class="muted-copy">Choose a service category and schedule to check availability.</p>
+                        </div>
+                    </div>
                 @endif
-                <label class="form-field"><span>Estimated repair fee (₱)</span><input name="service_price" id="repair-service-price" type="number" min="0" step="0.01" value="{{ old('job_type', 'repair') === 'repair' ? old('service_price', '0.00') : '0.00' }}" required></label>
             </div>
         </section>
 
         <section class="service-form-section service-type-fields" id="installation-fields" data-job-type-fields="installation" hidden>
             <div class="service-section-heading">
                 <h2>Installation details</h2>
-                <p>Equipment, site requirements, installation schedule, and crew.</p>
+                <p>Equipment, site requirements, and crew. Record actual installation charges after job creation.</p>
             </div>
             <div class="service-form-grid">
                 <label class="form-field"><span>Installation category</span><input name="service_category" id="installation-service-category" list="installation-service-categories" value="{{ old('job_type') === 'installation' ? old('service_category', old('installation_category')) : '' }}" maxlength="80" placeholder="TV box, solar, satellite" required></label>
                 <label class="form-field"><span>Product or equipment</span><input name="device_type" value="{{ old('job_type') === 'installation' ? old('device_type') : '' }}" maxlength="80" placeholder="TV box, solar panel, satellite dish" required></label>
                 <label class="form-field service-full-field"><span>Installation address</span><textarea name="installation_address" id="installation-address" rows="2" maxlength="5000" required>{{ old('job_type') === 'installation' ? old('installation_address') : '' }}</textarea></label>
                 <label class="form-field service-full-field"><span>Site requirements</span><textarea name="site_requirements" rows="2" maxlength="5000">{{ old('job_type') === 'installation' ? old('site_requirements') : '' }}</textarea></label>
-                <label class="form-field"><span>Installation schedule</span><input name="scheduled_at" type="datetime-local" min="{{ now(config('app.business_timezone'))->format('Y-m-d\TH:i') }}" value="{{ old('job_type') === 'installation' ? old('scheduled_at') : '' }}" required></label>
                 @if ($canAssign)
-                    <label class="form-field service-full-field">
-                        <span>Available qualified installers</span>
-                        <select
-                            name="employee_ids[]"
-                            id="installation-installers"
-                            multiple
-                            size="4"
-                            data-old-employees="{{ implode(',', old('job_type') === 'installation' ? (array) old('employee_ids', []) : []) }}"
-                        ></select>
-                        <small>Select multiple installers for a larger project.</small>
-                    </label>
-                    <p class="service-availability-message service-full-field" id="installation-availability-message" aria-live="polite">Choose an installation category and schedule to check installer availability.</p>
+                    <div
+                        class="form-field service-full-field service-personnel-picker"
+                        data-personnel-picker="installation"
+                        data-old-employees="{{ implode(',', old('job_type') === 'installation' ? (array) old('employee_ids', []) : []) }}"
+                    >
+                        <span>Qualified installers</span>
+                        <input type="search" data-personnel-search placeholder="Search installer name or availability" aria-label="Search installers">
+                        <div class="service-personnel-options" data-personnel-options aria-live="polite">
+                            <p class="muted-copy">Choose an installation category and schedule to check availability.</p>
+                        </div>
+                        <small>Select multiple installers if the project requires a crew.</small>
+                    </div>
                 @endif
-                <label class="form-field"><span>Estimated installation fee (₱)</span><input name="service_price" id="installation-service-price" type="number" min="0" step="0.01" value="{{ old('job_type') === 'installation' ? old('service_price', '0.00') : '0.00' }}" required></label>
             </div>
         </section>
 
@@ -160,13 +184,12 @@
 
         <section class="service-form-section service-common-fields">
             <div class="service-section-heading">
-                <h2>Additional charges and notes</h2>
-                <p>These details apply to the service job regardless of type.</p>
+                <h2>Additional charges, notes, and attachments</h2>
+                <p>Optional information that applies to either service type. Actual service fees are entered after job creation.</p>
             </div>
             <div class="service-form-grid">
-                <label class="form-field"><span>Additional charge description</span><input name="additional_charge_description" id="additional-charge-description" value="{{ old('additional_charge_description') }}" maxlength="255"></label>
-                <label class="form-field"><span>Additional charge (₱)</span><input name="additional_charge_amount" id="additional-charge-amount" type="number" min="0" step="0.01" value="{{ old('additional_charge_amount', '0.00') }}"></label>
-                <label class="form-field"><span>Service discount (₱)</span><input name="service_discount" type="number" min="0" step="0.01" value="{{ old('service_discount', '0.00') }}"></label>
+                <label class="form-field"><span>Additional charge amount</span><input name="additional_charge_amount" type="number" min="0" step="0.01" value="{{ old('additional_charge_amount', '0.00') }}"></label>
+                <label class="form-field"><span>Additional charge description</span><input name="additional_charge_description" maxlength="255" value="{{ old('additional_charge_description') }}" placeholder="Optional charge details"></label>
                 <label class="form-field service-full-field"><span>Notes</span><textarea name="notes" rows="3" maxlength="2000">{{ old('notes') }}</textarea></label>
                 <label class="form-field service-full-field"><span>Supporting attachments (up to 5 files, 10 MB each)</span><input name="attachments[]" type="file" accept=".pdf,.jpg,.jpeg,.png,.docx" multiple></label>
             </div>
@@ -179,53 +202,99 @@
         const serviceJobForm = document.querySelector('.service-job-create-form');
         const customerModeInputs = document.querySelectorAll('input[name="customer_mode"]');
         const existingCustomerFields = document.querySelector('#existing-customer-fields');
-        const newCustomerFields = document.querySelector('#new-customer-fields');
         const existingCustomerSelect = document.querySelector('#customer_id');
-        const jobTypeSelect = document.querySelector('#service-job-type');
-        const repairFields = document.querySelector('#repair-fields');
-        const installationFields = document.querySelector('#installation-fields');
-        const installationAddress = document.querySelector('#installation-address');
+        const customerSearch = document.querySelector('#customer-search');
+        const newCustomerFields = document.querySelector('#new-customer-fields');
         const newCustomerAddress = document.querySelector('#new-customer-address');
+        const customerContact = document.querySelector('#customer-contact');
+        const jobTypeSelect = document.querySelector('#service-job-type');
+        const scheduleOption = document.querySelector('#service-schedule-option');
+        const scheduleTimeField = document.querySelector('#service-schedule-time-field');
+        const scheduledAtInput = document.querySelector('#service-scheduled-at');
+        const scheduleSummary = document.querySelector('#service-schedule-summary');
         const serviceCatalogSelection = document.querySelector('#service-catalog-selection');
-        const servicePriceInputs = {
-            repair: document.querySelector('#repair-service-price'),
-            installation: document.querySelector('#installation-service-price'),
+        const installationAddress = document.querySelector('#installation-address');
+        const typeFields = {
+            repair: document.querySelector('#repair-fields'),
+            installation: document.querySelector('#installation-fields'),
         };
         const serviceCategoryInputs = {
             repair: document.querySelector('#repair-service-category'),
             installation: document.querySelector('#installation-service-category'),
         };
-        const employeeSelects = {
-            repair: document.querySelector('#repair-technician'),
-            installation: document.querySelector('#installation-installers'),
+        const personnelPickers = {
+            repair: document.querySelector('[data-personnel-picker="repair"]'),
+            installation: document.querySelector('[data-personnel-picker="installation"]'),
         };
-        const availabilityMessages = {
-            repair: document.querySelector('#repair-availability-message'),
-            installation: document.querySelector('#installation-availability-message'),
-        };
-        const scheduledAtInputs = {
-            repair: repairFields.querySelector('input[name="scheduled_at"]'),
-            installation: installationFields.querySelector('input[name="scheduled_at"]'),
-        };
-        const typeFields = { repair: repairFields, installation: installationFields };
-        const additionalChargeAmount = document.querySelector('#additional-charge-amount');
-        const additionalChargeDescription = document.querySelector('#additional-charge-description');
+        const businessTimezone = @json(config('app.business_timezone'));
         let currentJobType = jobTypeSelect.value;
         let lastAutofilledAddress = '';
+        let lastAutofilledContact = '';
         let availabilityRequest = 0;
 
-        const updateCustomerMode = () => {
-            const selectedCustomerMode = document.querySelector('input[name="customer_mode"]:checked');
-            const isNewCustomer = selectedCustomerMode !== null && selectedCustomerMode.value === 'new';
+        const businessMinute = () => {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: businessTimezone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                hourCycle: 'h23',
+            }).formatToParts(new Date()).reduce((values, part) => {
+                if (part.type !== 'literal') {
+                    values[part.type] = part.value;
+                }
+                return values;
+            }, {});
+            return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+        };
+
+        const selectedCustomerMode = () => document.querySelector('input[name="customer_mode"]:checked')?.value;
+        const selectedCustomerOption = () => existingCustomerSelect.selectedOptions[0];
+
+        const updateCustomerFields = () => {
+            const isNewCustomer = selectedCustomerMode() === 'new';
             existingCustomerFields.hidden = isNewCustomer;
-            newCustomerFields.hidden = !isNewCustomer;
             existingCustomerSelect.disabled = isNewCustomer;
             existingCustomerSelect.required = !isNewCustomer;
-
+            customerSearch.disabled = isNewCustomer;
+            newCustomerFields.hidden = !isNewCustomer;
             newCustomerFields.querySelectorAll('input').forEach((input) => {
                 input.disabled = !isNewCustomer;
                 input.required = isNewCustomer && input.name === 'customer_name';
             });
+            updateCustomerDefaults();
+        };
+
+        const updateCustomerDefaults = () => {
+            if (selectedCustomerMode() === 'existing') {
+                const customer = selectedCustomerOption();
+                const address = customer?.dataset.address || '';
+                const phone = customer?.dataset.phone || '';
+                if (installationAddress && (installationAddress.value.trim() === '' || installationAddress.value === lastAutofilledAddress)) {
+                    installationAddress.value = address;
+                    lastAutofilledAddress = address;
+                }
+                if (customerContact && (customerContact.value.trim() === '' || customerContact.value === lastAutofilledContact)) {
+                    customerContact.value = phone;
+                    lastAutofilledContact = phone;
+                }
+                return;
+            }
+
+            if (selectedCustomerMode() === 'new') {
+                const address = newCustomerAddress.value;
+                const phone = newCustomerFields.querySelector('[name="customer_phone"]').value;
+                if (installationAddress && (installationAddress.value.trim() === '' || installationAddress.value === lastAutofilledAddress)) {
+                    installationAddress.value = address;
+                    lastAutofilledAddress = address;
+                }
+                if (customerContact && (customerContact.value.trim() === '' || customerContact.value === lastAutofilledContact)) {
+                    customerContact.value = phone;
+                    lastAutofilledContact = phone;
+                }
+            }
         };
 
         const setFieldsEnabled = (container, enabled) => {
@@ -239,131 +308,90 @@
             container.querySelectorAll('input, textarea, select').forEach((input) => {
                 if (input.type === 'checkbox' || input.type === 'radio') {
                     input.checked = false;
-                } else if (input.tagName === 'SELECT') {
-                    Array.from(input.options).forEach((option) => {
-                        option.selected = false;
-                    });
-                    if (!input.multiple) {
-                        input.value = '';
-                    }
                 } else {
                     input.value = '';
                 }
-                delete input.dataset.oldEmployee;
-                delete input.dataset.oldEmployees;
             });
-        };
-
-        const updateInstallationAddress = () => {
-            if (!installationAddress || installationAddress.disabled) {
-                return;
-            }
-
-            const customerMode = document.querySelector('input[name="customer_mode"]:checked')?.value;
-            const selectedCustomerAddress = customerMode === 'existing'
-                ? existingCustomerSelect.selectedOptions[0]?.dataset.address || ''
-                : newCustomerAddress.value;
-
-            if (installationAddress.value.trim() === '' || installationAddress.value === lastAutofilledAddress) {
-                installationAddress.value = selectedCustomerAddress;
-                lastAutofilledAddress = selectedCustomerAddress;
+            const picker = container.querySelector('[data-personnel-picker]');
+            if (picker) {
+                delete picker.dataset.oldEmployee;
+                delete picker.dataset.oldEmployees;
             }
         };
 
-        const updateCategoryInputs = () => {
-            const hasCatalogService = serviceCatalogSelection.value !== '';
-            Object.entries(serviceCategoryInputs).forEach(([jobType, input]) => {
-                if (!input) {
-                    return;
-                }
-
-                const isActive = jobType === jobTypeSelect.value && !hasCatalogService;
-                input.disabled = !isActive;
-                input.closest('.form-field').hidden = !isActive;
-                input.required = isActive
-                    && (jobType === 'installation' || Boolean(employeeSelects.repair?.value));
-            });
-        };
-
-        const updateCatalogPrice = () => {
+        const selectedCategory = (jobType) => {
             const selectedService = serviceCatalogSelection.selectedOptions[0];
-            const hasCatalogService = selectedService !== undefined && selectedService.value !== '';
-
-            Object.entries(servicePriceInputs).forEach(([jobType, input]) => {
-                const isActive = jobType === jobTypeSelect.value;
-                input.disabled = !isActive;
-                input.readOnly = hasCatalogService;
-                input.required = isActive && !hasCatalogService;
-
-                if (hasCatalogService) {
-                    input.value = selectedService.dataset.price;
-                    input.dataset.catalogValue = 'true';
-                } else if (input.dataset.catalogValue === 'true') {
-                    input.value = '0.00';
-                    delete input.dataset.catalogValue;
-                }
-            });
-
-            updateCategoryInputs();
+            return selectedService?.value
+                ? selectedService.dataset.category
+                : serviceCategoryInputs[jobType]?.value.trim() || '';
         };
 
-        const resetEmployeeOptions = (jobType, message) => {
-            const select = employeeSelects[jobType];
-            const status = availabilityMessages[jobType];
-            if (!select || !status) {
-                return;
+        const activeScheduleMinute = () => {
+            if (scheduleOption.value === 'service_now') {
+                return businessMinute();
             }
-
-            select.replaceChildren(new Option(
-                jobType === 'repair' ? 'Choose a category and appointment' : 'No available installers',
-                '',
-            ));
-            select.disabled = true;
-            status.textContent = message;
+            return scheduleOption.value === 'schedule_later' ? scheduledAtInput.value : '';
         };
 
-        const refreshAvailableEmployees = async (preserveSubmittedAssignments = false) => {
+        const updateScheduleFields = () => {
+            const scheduleLater = scheduleOption.value === 'schedule_later';
+            scheduleTimeField.hidden = !scheduleLater;
+            scheduledAtInput.disabled = !scheduleLater;
+            scheduledAtInput.required = scheduleLater;
+            const now = businessMinute();
+            scheduledAtInput.min = now;
+            scheduleSummary.textContent = scheduleOption.value === 'service_now'
+                ? `Service will start now (${new Intl.DateTimeFormat('en-PH', {
+                    timeZone: businessTimezone,
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                }).format(new Date())}).`
+                : (scheduleLater
+                    ? 'Choose a future time in Asia/Manila.'
+                    : 'The job will remain pending until an authorized user sets a schedule.');
+            refreshAvailableEmployees();
+        };
+
+        const filterPersonnelCards = (picker) => {
+            const query = picker.querySelector('[data-personnel-search]').value.trim().toLowerCase();
+            picker.querySelectorAll('[data-personnel-card]').forEach((card) => {
+                card.hidden = !card.dataset.search.includes(query);
+            });
+        };
+
+        const refreshAvailableEmployees = async () => {
             const requestId = ++availabilityRequest;
             const jobType = jobTypeSelect.value;
-            const select = employeeSelects[jobType];
-            const status = availabilityMessages[jobType];
+            const picker = personnelPickers[jobType];
             const availabilityUrl = serviceJobForm.dataset.availabilityUrl;
-
-            if (!select || !status || availabilityUrl === '') {
+            if (!picker || availabilityUrl === '') {
                 return;
             }
 
-            if (!preserveSubmittedAssignments) {
-                delete select.dataset.oldEmployee;
-                delete select.dataset.oldEmployees;
-            }
-            const scheduledAt = scheduledAtInputs[jobType].value;
-            const selectedService = serviceCatalogSelection.selectedOptions[0];
-            const serviceCategory = selectedService?.value
-                ? selectedService.dataset.category
-                : serviceCategoryInputs[jobType].value.trim();
-            select.replaceChildren();
-            select.disabled = true;
-
-            if (!serviceCategory) {
-                resetEmployeeOptions(jobType, 'Choose a service category to find qualified employees.');
+            const options = picker.querySelector('[data-personnel-options]');
+            const serviceCategory = selectedCategory(jobType);
+            const scheduledAt = activeScheduleMinute();
+            options.replaceChildren();
+            if (scheduleOption.value === 'pending_schedule') {
+                options.innerHTML = '<p class="muted-copy">Assignment can be added after a schedule is set.</p>';
                 return;
             }
-            if (!scheduledAt) {
-                resetEmployeeOptions(jobType, jobType === 'repair'
-                    ? 'Set a repair appointment to check technician availability.'
-                    : 'Set an installation schedule to check installer availability.');
+            if (!serviceCategory || !scheduledAt) {
+                options.innerHTML = '<p class="muted-copy">Choose a service category and schedule to check employee availability.</p>';
                 return;
             }
 
-            status.textContent = 'Checking employee availability…';
+            const loading = document.createElement('p');
+            loading.className = 'muted-copy';
+            loading.textContent = 'Checking employee availability…';
+            options.append(loading);
             const query = new URLSearchParams({
                 job_type: jobType,
                 service_category: serviceCategory,
                 scheduled_at: scheduledAt,
             });
-            if (selectedService?.value) {
-                query.set('service_id', selectedService.value);
+            if (serviceCatalogSelection.value) {
+                query.set('service_id', serviceCatalogSelection.value);
             }
 
             try {
@@ -373,7 +401,6 @@
                 if (!response.ok) {
                     throw new Error(`Employee availability request failed with HTTP ${response.status}`);
                 }
-
                 const result = await response.json();
                 if (!Array.isArray(result.employees)) {
                     throw new Error('Employee availability response has an invalid format.');
@@ -382,33 +409,64 @@
                     return;
                 }
 
-                const oldEmployeeIds = select.dataset.oldEmployees
-                    ? select.dataset.oldEmployees.split(',')
-                    : [select.dataset.oldEmployee || ''];
                 if (result.employees.length === 0) {
-                    resetEmployeeOptions(jobType, 'No qualified employees are available for this category and schedule.');
+                    options.innerHTML = '<p class="muted-copy">No qualified service employees are configured. Create the job and assign personnel later.</p>';
                     return;
                 }
 
-                select.replaceChildren(new Option(
-                    jobType === 'repair' ? 'Do not assign yet' : 'Select available installers',
-                    '',
-                ));
+                const oldEmployeeIds = picker.dataset.oldEmployees
+                    ? picker.dataset.oldEmployees.split(',')
+                    : [picker.dataset.oldEmployee || ''];
                 result.employees.forEach((employee) => {
-                    const option = new Option(`${employee.name} · ${employee.availability}`, employee.id);
-                    option.selected = oldEmployeeIds.includes(String(employee.id));
-                    select.add(option);
+                    const card = document.createElement('label');
+                    card.className = `service-personnel-card${employee.is_available ? '' : ' is-unavailable'}`;
+                    card.dataset.personnelCard = '';
+                    card.dataset.search = `${employee.name} ${employee.status} ${employee.reason}`.toLowerCase();
+                    const selection = document.createElement('input');
+                    selection.type = jobType === 'installation' ? 'checkbox' : 'radio';
+                    selection.name = jobType === 'installation' ? 'employee_ids[]' : 'employee_id';
+                    selection.value = String(employee.id);
+                    selection.checked = oldEmployeeIds.includes(String(employee.id)) && employee.is_available;
+                    selection.disabled = !employee.is_available;
+                    const details = document.createElement('span');
+                    details.className = 'service-personnel-card-details';
+                    const name = document.createElement('strong');
+                    name.textContent = employee.name;
+                    const status = document.createElement('span');
+                    status.className = `service-personnel-status status-${employee.status.toLowerCase().replaceAll(' ', '-')}`;
+                    status.textContent = employee.status;
+                    const reason = document.createElement('small');
+                    reason.textContent = employee.reason;
+                    details.append(name, status, reason);
+                    card.append(selection, details);
+                    options.append(card);
                 });
-                select.disabled = false;
-                status.textContent = jobType === 'repair'
-                    ? 'Availability includes specialization, attendance, leave, work schedule, and active assignments.'
-                    : 'Select one or more installers. Availability includes specialization, attendance, leave, work schedule, and active assignments.';
+                delete picker.dataset.oldEmployee;
+                delete picker.dataset.oldEmployees;
+                filterPersonnelCards(picker);
             } catch (error) {
                 if (requestId === availabilityRequest) {
-                    resetEmployeeOptions(jobType, 'Could not load employee availability. Please check the schedule and try again.');
+                    options.replaceChildren();
+                    const message = document.createElement('p');
+                    message.className = 'muted-copy';
+                    message.textContent = 'Availability could not be checked. Try again or leave the job pending assignment.';
+                    options.append(message);
                     console.error('Unable to load service employee availability.', error);
                 }
             }
+        };
+
+        const updateCategoryField = () => {
+            const serviceSelected = serviceCatalogSelection.value !== '';
+            Object.entries(serviceCategoryInputs).forEach(([jobType, input]) => {
+                if (!input) {
+                    return;
+                }
+                const active = jobType === jobTypeSelect.value && !serviceSelected;
+                input.disabled = !active;
+                input.closest('.form-field').hidden = !active;
+                input.required = active && jobType === 'installation';
+            });
         };
 
         const updateJobType = (clearPrevious = false) => {
@@ -420,24 +478,49 @@
                     serviceCatalogSelection.value = '';
                 }
             }
-
             currentJobType = jobType;
             Object.entries(typeFields).forEach(([type, container]) => {
-                const isActive = type === jobType;
-                container.hidden = !isActive;
-                setFieldsEnabled(container, isActive);
+                const active = type === jobType;
+                container.hidden = !active;
+                setFieldsEnabled(container, active);
             });
-
             Array.from(serviceCatalogSelection.options).forEach((option) => {
                 option.hidden = option.value !== '' && option.dataset.jobType !== jobType;
             });
-            updateCatalogPrice();
-
-            if (jobType === 'installation') {
-                updateInstallationAddress();
-            }
-            refreshAvailableEmployees(!clearPrevious);
+            updateCategoryField();
+            updateCustomerDefaults();
+            refreshAvailableEmployees();
         };
+
+        customerModeInputs.forEach((input) => input.addEventListener('change', updateCustomerFields));
+        existingCustomerSelect.addEventListener('change', updateCustomerDefaults);
+        newCustomerAddress.addEventListener('input', updateCustomerDefaults);
+        newCustomerFields.querySelector('[name="customer_phone"]').addEventListener('input', updateCustomerDefaults);
+        customerSearch.addEventListener('input', () => {
+            const query = customerSearch.value.trim().toLowerCase();
+            Array.from(existingCustomerSelect.options).forEach((option) => {
+                option.hidden = option.value !== '' && !option.dataset.search.includes(query);
+            });
+        });
+        jobTypeSelect.addEventListener('change', () => updateJobType(true));
+        scheduleOption.addEventListener('change', updateScheduleFields);
+        scheduledAtInput.addEventListener('change', refreshAvailableEmployees);
+        serviceCatalogSelection.addEventListener('change', () => {
+            updateCategoryField();
+            refreshAvailableEmployees();
+        });
+        Object.values(serviceCategoryInputs).forEach((input) => {
+            input?.addEventListener('input', refreshAvailableEmployees);
+        });
+        Object.values(personnelPickers).forEach((picker) => {
+            if (picker) {
+                picker.addEventListener('input', (event) => {
+                    if (event.target.matches('[data-personnel-search]')) {
+                        filterPersonnelCards(picker);
+                    }
+                });
+            }
+        });
 
         repairFields.querySelectorAll('[required]').forEach((input) => {
             input.dataset.required = 'true';
@@ -445,26 +528,8 @@
         installationFields.querySelectorAll('[required]').forEach((input) => {
             input.dataset.required = 'true';
         });
-        customerModeInputs.forEach((input) => input.addEventListener('change', updateCustomerMode));
-        jobTypeSelect.addEventListener('change', () => updateJobType(true));
-        serviceCatalogSelection.addEventListener('change', () => {
-            updateCatalogPrice();
-            refreshAvailableEmployees();
-        });
-        Object.values(serviceCategoryInputs).forEach((input) => {
-            input?.addEventListener('input', refreshAvailableEmployees);
-        });
-        Object.values(scheduledAtInputs).forEach((input) => {
-            input.addEventListener('change', refreshAvailableEmployees);
-        });
-        existingCustomerSelect.addEventListener('change', updateInstallationAddress);
-        newCustomerAddress.addEventListener('input', updateInstallationAddress);
-        additionalChargeAmount.addEventListener('input', () => {
-            additionalChargeDescription.required = Number(additionalChargeAmount.value) > 0;
-        });
-        employeeSelects.repair?.addEventListener('change', updateCategoryInputs);
-
-        updateCustomerMode();
+        updateCustomerFields();
+        updateScheduleFields();
         updateJobType();
     </script>
 @endsection

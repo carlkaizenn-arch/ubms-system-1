@@ -46,7 +46,7 @@
                 @if (auth()->user()->hasPermission('services.view'))
                     <a class="side-link {{ request()->routeIs('services.*') ? 'is-active' : '' }}" href="{{ route('services.index') }}" @if (request()->routeIs('services.*')) aria-current="page" @endif><span class="nav-icon" aria-hidden="true">⚙</span><span class="side-link-label">Service jobs</span></a>
                 @endif
-                @if (auth()->user()->hasPermission('customers.manage'))
+                @if (auth()->user()->hasPermission('customers.manage') && auth()->user()->hasPermission('users.manage'))
                     <a class="side-link {{ request()->routeIs('customers.*') ? 'is-active' : '' }}" href="{{ route('customers.index') }}" @if (request()->routeIs('customers.*')) aria-current="page" @endif><span class="nav-icon" aria-hidden="true">♧</span><span class="side-link-label">Customers</span></a>
                 @endif
                 @if (auth()->user()->hasPermission('employees.view'))

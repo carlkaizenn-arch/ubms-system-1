@@ -12,6 +12,7 @@ use App\Models\SaleItem;
 use App\Models\WarehouseLocation;
 use App\Services\Inventory\QuantityPrecision;
 use App\Services\Inventory\StockLedger;
+use App\Services\Sales\CustomerRegistrationService;
 use App\Services\VatCalculator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -71,7 +72,7 @@ class SaleController extends Controller
                 ->with(['inventoryBalances' => fn ($query) => $query->where('location_id', $store->id)])
                 ->orderBy('name')
                 ->get(['id', 'sku', 'barcode', 'name', 'selling_price', 'tracks_inventory']),
-            'customers' => Customer::query()->orderBy('name')->get(['id', 'name', 'phone']),
+            'customers' => Customer::query()->orderBy('name')->get(['id', 'name', 'email', 'phone', 'address']),
         ]);
     }
 
@@ -80,10 +81,31 @@ class SaleController extends Controller
         VatCalculator $vatCalculator,
         StockLedger $stockLedger,
         QuantityPrecision $quantityPrecision,
+        CustomerRegistrationService $customerRegistration,
     ): RedirectResponse {
+        $request->mergeIfMissing([
+            'customer_mode' => $request->filled('customer_name')
+                ? 'new'
+                : ($request->filled('customer_id') ? 'existing' : 'walk_in'),
+        ]);
         $validated = $request->validate([
             'checkout_token' => ['required', 'uuid'],
-            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+            'customer_mode' => ['required', Rule::in(['walk_in', 'existing', 'new'])],
+            'customer_id' => [
+                'exclude_unless:customer_mode,existing',
+                'required_if:customer_mode,existing',
+                'integer',
+                'exists:customers,id',
+            ],
+            'customer_name' => [
+                'exclude_unless:customer_mode,new',
+                'required_if:customer_mode,new',
+                'string',
+                'max:255',
+            ],
+            'customer_email' => ['exclude_unless:customer_mode,new', 'nullable', 'email', 'max:254'],
+            'customer_phone' => ['exclude_unless:customer_mode,new', 'nullable', 'string', 'max:40'],
+            'customer_address' => ['exclude_unless:customer_mode,new', 'nullable', 'string', 'max:5000'],
             'payment_method' => ['required', Rule::in(['cash', 'card', 'bank_transfer', 'mobile_wallet'])],
             'amount_tendered' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
             'reference_number' => [
@@ -106,6 +128,7 @@ class SaleController extends Controller
             $cashierId,
             $stockLedger,
             $quantityPrecision,
+            $customerRegistration,
         ): Sale {
             $existingSale = $this->findExistingCheckout($validated['checkout_token'], $cashierId);
 
@@ -180,6 +203,17 @@ class SaleController extends Controller
                 ]);
             }
 
+            $customer = match ($validated['customer_mode']) {
+                'existing' => Customer::query()->lockForUpdate()->findOrFail($validated['customer_id']),
+                'new' => $customerRegistration->registerOrReuse([
+                    'name' => $validated['customer_name'],
+                    'email' => $validated['customer_email'] ?? null,
+                    'phone' => $validated['customer_phone'] ?? null,
+                    'address' => $validated['customer_address'] ?? null,
+                ], $request),
+                default => null,
+            };
+
             ['subtotal_cents' => $subtotalCents, 'tax_cents' => $taxCents] = $vatCalculator->splitInclusiveAmount($grossTotalCents);
             $tenderedCents = (int) round((float) $validated['amount_tendered'] * 100);
             $isCashPayment = $validated['payment_method'] === 'cash';
@@ -200,7 +234,7 @@ class SaleController extends Controller
                 ['checkout_token' => $validated['checkout_token']],
                 [
                     'sale_number' => 'PENDING-'.Str::ulid(),
-                    'customer_id' => $validated['customer_id'] ?? null,
+                    'customer_id' => $customer?->id,
                     'cashier_id' => $cashierId,
                     'status' => 'completed',
                     'subtotal' => $subtotalCents / 100,

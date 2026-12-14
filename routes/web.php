@@ -391,6 +391,10 @@ Route::middleware(['auth', 'permission:services.view'])
         Route::get('/status-updates', [ServiceJobController::class, 'statusUpdates'])->name('status-updates');
     });
 
+Route::put('/services/{serviceJob}/billing', [ServiceJobController::class, 'updateBilling'])
+    ->middleware(['auth', 'permission:services.bill'])
+    ->name('services.billing.update');
+
 Route::middleware(['auth', 'permission:services.manage'])
     ->prefix('/services/catalog')
     ->name('services.catalog.')
