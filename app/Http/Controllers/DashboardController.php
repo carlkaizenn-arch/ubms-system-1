@@ -11,9 +11,9 @@ use App\Models\Sale;
 use App\Models\ServiceJob;
 use App\Services\Analytics\SalesForecastService;
 use App\Support\AnalyticsSummaryCache;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
-use RuntimeException;
 
 class DashboardController extends Controller
 {
@@ -34,37 +34,41 @@ class DashboardController extends Controller
         $dashboardData = $this->cache->remember(
             'dashboard',
             implode('|', [$today, $businessTimezone, $driver]),
-            function () use ($salesForecaster, $now, $today, $businessTimezone, $driver): array {
+            function () use ($salesForecaster, $now, $today, $businessTimezone): array {
                 $weekStart = $now->copy()->subDays(6)->startOfDay();
                 $weekEnd = $now->copy()->endOfDay();
                 $historyStart = $now->copy()->subDays(self::SALES_HISTORY_DAYS)->startOfDay();
                 $historyEnd = $now->copy()->subDay()->endOfDay();
                 $backtestStart = $historyEnd->copy()->startOfDay()->subDays(SalesForecastService::BACKTEST_DAYS - 1);
-                ['expression' => $salesDateExpression, 'bindings' => $salesDateBindings] =
-                    $this->localDateExpression($driver, $businessTimezone, 'completed_at');
-                ['expression' => $usageDateExpression, 'bindings' => $usageDateBindings] =
-                    $this->localDateExpression($driver, $businessTimezone, 'created_at');
 
-                $salesByDate = Sale::query()
+                $salesByDate = collect();
+                Sale::query()
                     ->where('status', 'completed')
                     ->whereBetween('completed_at', [$backtestStart, $weekEnd])
-                    ->selectRaw("{$salesDateExpression} as sales_date, SUM(total) as total", $salesDateBindings)
-                    ->groupByRaw($salesDateExpression, $salesDateBindings)
+                    ->select(['completed_at', 'total'])
                     ->get()
-                    ->keyBy('sales_date');
+                    ->each(function (Sale $sale) use (&$salesByDate, $businessTimezone): void {
+                        $date = CarbonImmutable::parse($sale->completed_at)
+                            ->setTimezone($businessTimezone)
+                            ->toDateString();
+                        $salesByDate->put(
+                            $date,
+                            (float) ($salesByDate->get($date, 0)) + (float) $sale->total,
+                        );
+                    });
 
                 $dailySalesCents = collect(range(0, SalesForecastService::BACKTEST_DAYS - 1))
                     ->map(function (int $offset) use ($backtestStart, $salesByDate): int {
                         $date = $backtestStart->copy()->addDays($offset)->toDateString();
 
-                        return (int) round((float) ($salesByDate->get($date)?->total ?? 0) * 100);
+                        return (int) round((float) ($salesByDate->get($date, 0)) * 100);
                     })
                     ->all();
                 $salesForecast = $salesForecaster->forecast($dailySalesCents);
 
                 $weeklySales = collect(range(0, 6))->map(function (int $offset) use ($weekStart, $salesByDate): array {
                     $date = $weekStart->copy()->addDays($offset);
-                    $total = (float) ($salesByDate->get($date->toDateString())?->total ?? 0);
+                    $total = (float) ($salesByDate->get($date->toDateString(), 0));
 
                     return [
                         'label' => $date->format('D'),
@@ -74,33 +78,51 @@ class DashboardController extends Controller
                 });
 
                 $salesHistoryByDate = $salesByDate->filter(
-                    fn ($sale, string $date): bool => $date >= $historyStart->toDateString()
+                    fn (float $sale, string $date): bool => $date >= $historyStart->toDateString()
                         && $date <= $historyEnd->toDateString(),
                 );
-                $usageByProduct = InventoryMovement::query()
+                $usageByProduct = collect();
+                InventoryMovement::query()
                     ->whereIn('movement_type', ['sale', 'service_part'])
                     ->where('quantity', '<', 0)
                     ->whereBetween('created_at', [$historyStart, $historyEnd])
-                    ->select('product_id')
-                    ->selectRaw(
-                        "SUM(ABS(quantity)) as units_used, COUNT(DISTINCT {$usageDateExpression}) as usage_days",
-                        $usageDateBindings,
-                    )
-                    ->groupBy('product_id');
+                    ->select(['product_id', 'quantity', 'created_at'])
+                    ->get()
+                    ->each(function (InventoryMovement $movement) use (&$usageByProduct, $businessTimezone): void {
+                        $productId = (int) $movement->product_id;
+                        $usageDate = CarbonImmutable::parse($movement->created_at)
+                            ->setTimezone($businessTimezone)
+                            ->toDateString();
+                        $usage = $usageByProduct->get($productId, [
+                            'units_used' => 0.0,
+                            'usage_dates' => [],
+                        ]);
+                        $usage['units_used'] += abs((float) $movement->quantity);
+                        $usage['usage_dates'][$usageDate] = true;
+                        $usageByProduct->put($productId, $usage);
+                    });
 
                 $stockoutForecast = Product::query()
-                    ->joinSub($usageByProduct, 'recent_usage', fn ($join) => $join->on('products.id', '=', 'recent_usage.product_id'))
                     ->where('is_active', true)
                     ->where('tracks_inventory', true)
-                    ->where('recent_usage.usage_days', '>=', self::MIN_STOCKOUT_USAGE_DAYS)
-                    ->whereRaw('recent_usage.units_used * ? >= products.stock_on_hand * ?', [
-                        self::STOCKOUT_FORECAST_DAYS,
-                        self::SALES_HISTORY_DAYS,
-                    ])
-                    ->get(['products.id', 'products.name', 'products.sku', 'products.stock_on_hand', 'recent_usage.units_used'])
-                    ->map(function (Product $product): array {
-                        $unitsUsed = (float) $product->units_used;
-                        $daysUntilStockout = (int) ceil((float) $product->stock_on_hand * self::SALES_HISTORY_DAYS / $unitsUsed);
+                    ->whereKey(array_keys($usageByProduct->all()))
+                    ->get(['id', 'name', 'sku', 'stock_on_hand'])
+                    ->filter(function (Product $product) use ($usageByProduct): bool {
+                        $usage = $usageByProduct->get((int) $product->id);
+                        if (! is_array($usage) || count($usage['usage_dates']) < self::MIN_STOCKOUT_USAGE_DAYS) {
+                            return false;
+                        }
+                        $unitsUsed = (float) $usage['units_used'];
+                        $stockOnHand = (float) $product->stock_on_hand;
+
+                        return $unitsUsed * self::STOCKOUT_FORECAST_DAYS
+                            >= $stockOnHand * self::SALES_HISTORY_DAYS;
+                    })
+                    ->map(function (Product $product) use ($usageByProduct): array {
+                        $unitsUsed = (float) $usageByProduct->get((int) $product->id)['units_used'];
+                        $daysUntilStockout = (int) ceil(
+                            (float) $product->stock_on_hand * self::SALES_HISTORY_DAYS / $unitsUsed,
+                        );
 
                         return [
                             'name' => $product->name,
@@ -114,11 +136,16 @@ class DashboardController extends Controller
                     ->values();
 
                 $hasSufficientStockoutHistory = Product::query()
-                    ->joinSub($usageByProduct, 'recent_usage', fn ($join) => $join->on('products.id', '=', 'recent_usage.product_id'))
                     ->where('is_active', true)
                     ->where('tracks_inventory', true)
-                    ->where('recent_usage.usage_days', '>=', self::MIN_STOCKOUT_USAGE_DAYS)
-                    ->exists();
+                    ->whereKey(array_keys($usageByProduct->all()))
+                    ->pluck('id')
+                    ->contains(function (int $productId) use ($usageByProduct): bool {
+                        $usage = $usageByProduct->get($productId);
+
+                        return is_array($usage)
+                            && count($usage['usage_dates']) >= self::MIN_STOCKOUT_USAGE_DAYS;
+                    });
 
                 $stats = DB::query()
                     ->selectSub(
@@ -146,7 +173,7 @@ class DashboardController extends Controller
                 $maxDailySales = max(1, (float) $weeklySales->max('total'));
 
                 return [
-                    'todaySales' => (float) ($salesByDate->get($today)?->total ?? 0),
+                    'todaySales' => (float) ($salesByDate->get($today, 0)),
                     'totalProducts' => (int) $stats->total_products,
                     'lowStockProducts' => Product::query()
                         ->where('is_active', true)
@@ -190,29 +217,5 @@ class DashboardController extends Controller
             });
 
         return view('dashboard', $dashboardData);
-    }
-
-    /**
-     * @return array{expression: string, bindings: array<int, string|int>}
-     */
-    private function localDateExpression(string $driver, string $timezone, string $column): array
-    {
-        $timezoneOffset = now($timezone)->format('P');
-        $timezoneOffsetMinutes = now($timezone)->utcOffset();
-
-        $expression = match ($driver) {
-            'pgsql' => "CAST(($column AT TIME ZONE 'UTC' AT TIME ZONE ?) AS DATE)",
-            'sqlite' => "DATE($column, ?)",
-            'mysql', 'mariadb' => "DATE(CONVERT_TZ($column, '+00:00', ?))",
-            'sqlsrv' => "CAST(DATEADD(MINUTE, ?, $column) AS DATE)",
-            default => throw new RuntimeException("Dashboard reporting does not support database driver [{$driver}]."),
-        };
-        $bindings = match ($driver) {
-            'pgsql' => [$timezone],
-            'sqlsrv' => [$timezoneOffsetMinutes],
-            default => [$timezoneOffset],
-        };
-
-        return ['expression' => $expression, 'bindings' => $bindings];
     }
 }
