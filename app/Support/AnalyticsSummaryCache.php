@@ -14,7 +14,6 @@ class AnalyticsSummaryCache
             return $callback();
         }
 
-        Cache::add('analytics-summary:version', 1, now()->addYears(5));
         $version = Cache::get('analytics-summary:version', 1);
         $cacheKey = 'analytics-summary:'.$version.':'.$group.':'.hash('sha256', $key);
 

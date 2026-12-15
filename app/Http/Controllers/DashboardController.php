@@ -102,17 +102,17 @@ class DashboardController extends Controller
                         $usageByProduct->put($productId, $usage);
                     });
 
-                $stockoutForecast = Product::query()
+                $usageByProduct = $usageByProduct->filter(
+                    fn (array $usage): bool => count($usage['usage_dates']) >= self::MIN_STOCKOUT_USAGE_DAYS,
+                );
+                $productsWithUsageHistory = Product::query()
                     ->where('is_active', true)
                     ->where('tracks_inventory', true)
-                    ->whereKey(array_keys($usageByProduct->all()))
-                    ->get(['id', 'name', 'sku', 'stock_on_hand'])
+                    ->whereKey($usageByProduct->keys()->all())
+                    ->get(['id', 'name', 'sku', 'stock_on_hand']);
+                $stockoutForecast = $productsWithUsageHistory
                     ->filter(function (Product $product) use ($usageByProduct): bool {
-                        $usage = $usageByProduct->get((int) $product->id);
-                        if (! is_array($usage) || count($usage['usage_dates']) < self::MIN_STOCKOUT_USAGE_DAYS) {
-                            return false;
-                        }
-                        $unitsUsed = (float) $usage['units_used'];
+                        $unitsUsed = (float) $usageByProduct->get((int) $product->id)['units_used'];
                         $stockOnHand = (float) $product->stock_on_hand;
 
                         return $unitsUsed * self::STOCKOUT_FORECAST_DAYS
@@ -134,18 +134,6 @@ class DashboardController extends Controller
                     ->sortBy('days_until_stockout')
                     ->take(5)
                     ->values();
-
-                $hasSufficientStockoutHistory = Product::query()
-                    ->where('is_active', true)
-                    ->where('tracks_inventory', true)
-                    ->whereKey(array_keys($usageByProduct->all()))
-                    ->pluck('id')
-                    ->contains(function (int $productId) use ($usageByProduct): bool {
-                        $usage = $usageByProduct->get($productId);
-
-                        return is_array($usage)
-                            && count($usage['usage_dates']) >= self::MIN_STOCKOUT_USAGE_DAYS;
-                    });
 
                 $stats = DB::query()
                     ->selectSub(
@@ -210,7 +198,7 @@ class DashboardController extends Controller
                     'minimumActiveSalesDays' => SalesForecastService::MIN_ACTIVE_SALES_DAYS,
                     'salesForecastDays' => SalesForecastService::FORECAST_DAYS,
                     'stockoutForecast' => $stockoutForecast,
-                    'hasSufficientStockoutHistory' => $hasSufficientStockoutHistory,
+                    'hasSufficientStockoutHistory' => $productsWithUsageHistory->isNotEmpty(),
                     'minimumStockoutUsageDays' => self::MIN_STOCKOUT_USAGE_DAYS,
                     'stockoutForecastDays' => self::STOCKOUT_FORECAST_DAYS,
                 ];
