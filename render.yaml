@@ -3,7 +3,7 @@ services:
     name: ubms-system
     runtime: docker
     plan: free
-    branch: upgrade/render-supabase
+    branch: panel-revisions
     dockerfilePath: ./Dockerfile.render
     dockerContext: .
     healthCheckPath: /up
