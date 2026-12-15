@@ -994,6 +994,178 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .transfer-item-row > label:first-child { grid-column: auto; }
     .warehouse-banner { padding: 20px; }
 }
+/* Workspace surfaces */
+@media screen {
+    .auth-page { background: #e9eaf0; }
+    .auth-brand { background: radial-gradient(circle at 75% 25%, #4b446d, transparent 55%), #27263a; }
+    .auth-brand :is(.brand-mark, .eyebrow) { color: #c8c0ff; }
+    .auth-page .button-primary { background: #28283c; box-shadow: 0 2px 5px #25254728; }
+    .auth-page .button-primary:hover { background: #42425c; }
+    .app-page {
+        --workspace-edge: #e1e2eb;
+        --workspace-surface: #f8f8fa;
+        --workspace-accent: #5146ca;
+        --ink: #20212e;
+        --muted: #666a7b;
+        --line: var(--workspace-edge);
+        --blue: var(--workspace-accent);
+        --blue-deep: #3c31a5;
+        background: #e9eaf0;
+    }
+
+    .main-column { margin: 10px 12px 10px 0; border-radius: 28px; background: var(--workspace-surface); }
+    .sidebar {
+        height: 100dvh;
+        min-height: 0;
+        padding: 18px 14px 12px;
+        color: var(--ink);
+        background: #e9eaf0;
+        scrollbar-color: #c0c2d1 transparent;
+    }
+    .sidebar-brand { padding: 0 4px 18px; }
+    .sidebar-brand .brand-mark {
+        width: 42px;
+        height: 42px;
+        flex: 0 0 42px;
+        padding: 10px;
+        border-radius: 13px;
+        color: #fff;
+        background: #242436;
+    }
+    .sidebar-brand small, .sidebar-version, .sidebar-caption { color: var(--muted); }
+    .side-nav { flex: 1 1 auto; overflow-y: auto; scrollbar-width: thin; padding: 3px; }
+    .side-link, .side-sublink { color: #41445a; }
+    .nav-icon, .finance-subnav-icon { color: var(--workspace-accent); }
+    .side-link.is-active {
+        color: var(--ink);
+        background: #fff;
+        box-shadow: 0 0 0 1px var(--workspace-edge), 0 2px 4px #25254712;
+    }
+    .side-link.is-active .nav-icon, .side-sublink.is-active .finance-subnav-icon { color: var(--workspace-accent); }
+    .side-nav > a.side-link:not(.is-active):hover,
+    .finance-nav-group > summary:not(.is-active):hover,
+    .side-sublink:hover, .logout-link:hover { color: var(--ink); background: #f6f5fc; }
+    .finance-subnav { border-color: #c9cbe0; }
+    .side-sublink.is-active { color: #342a93; background: #dedaf8; box-shadow: inset 2px 0 var(--workspace-accent); }
+    .sidebar-bottom { flex: 0 0 auto; padding-top: 8px; }
+    .account-chip { background: #f8f8fa; border-color: var(--workspace-edge); }
+    .account-meta strong { color: var(--ink); }
+    .account-meta small { color: var(--muted); }
+    .app-page .avatar { color: #fff; background: #303044; }
+    .topbar {
+        top: 0;
+        gap: 12px;
+        margin: 0 clamp(18px, 3vw, 36px);
+        padding: 0;
+        border-color: var(--workspace-edge);
+        border-radius: 24px 24px 0 0;
+        background: var(--workspace-surface);
+        backdrop-filter: none;
+    }
+    .topbar-context { flex: 1; min-width: 0; color: var(--muted); gap: 8px; }
+    .topbar-context strong { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+    .topbar-company { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .topbar-context-divider { color: #888b9b; }
+    .mobile-menu {
+        display: inline-grid;
+        flex: 0 0 38px;
+        width: 38px;
+        height: 38px;
+        place-items: center;
+        padding: 0;
+        border: 1px solid var(--workspace-edge);
+        border-radius: 12px;
+        color: var(--ink);
+        background: #fff;
+        font-size: 16px;
+    }
+    .app-page .panel { border-color: var(--workspace-edge); border-radius: 22px; box-shadow: none; }
+    .app-page .panel h2, .app-page .page-heading h1 { color: var(--ink); }
+    .app-page .panel-link { color: var(--blue); }
+    .app-page .button-primary, .welcome-actions .button-light {
+        color: #fff;
+        background: #28283c;
+        box-shadow: 0 2px 4px #25254722;
+    }
+    .app-page .button-primary:hover, .welcome-actions .button-light:hover { background: #42425c; }
+    .welcome-banner {
+        min-height: 0;
+        gap: 16px;
+        padding: 0;
+        color: var(--ink);
+        background: none;
+        box-shadow: none;
+    }
+    .welcome-banner h1 { font-size: clamp(23px, 3vw, 34px); line-height: 1.2; letter-spacing: -.04em; overflow-wrap: anywhere; }
+    .welcome-banner p:not(.eyebrow) { margin-top: 7px; color: var(--muted); font-size: 13px; }
+    .welcome-actions .button { min-height: 40px; gap: 6px; border-radius: 24px; font-size: 12px; }
+    .welcome-actions .button-glass { color: var(--ink); border: 1px solid var(--workspace-edge); background: #fff; }
+    .welcome-actions .button-glass:hover { background: #efeef9; }
+    .stat-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1px;
+        margin-top: 26px;
+        overflow: hidden;
+        border: 1px solid var(--workspace-edge);
+        border-radius: 22px;
+        background: var(--workspace-edge);
+    }
+    .stat-card { gap: 12px; min-height: 116px; padding: 18px 20px; border: 0; border-radius: 0; box-shadow: none; }
+    .stat-card > div { min-width: 0; }
+    .stat-card p, .stat-card small { color: var(--muted); }
+    .stat-card strong { color: var(--ink); font-size: clamp(17px, 2.4vw, 28px); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }
+    .stat-blue .stat-icon { color: var(--workspace-accent); background: #efedff; }
+    .sales-mini-chart { display: flex; align-items: end; gap: 3px; height: 34px; margin-left: auto; }
+    .sales-mini-chart span { width: 4px; height: var(--sales-share); border-radius: 2px; background: #8174e4; }
+    .dashboard-grid { gap: 16px; }
+    .dashboard-panel-caption { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+    .dashboard-grid .chart-summary { flex-wrap: wrap; gap: 4px 10px; margin: 12px 0; padding: 12px 14px; border-radius: 12px; background: #f2f1f7; }
+    .dashboard-grid .chart-summary strong { color: var(--ink); }
+    .dashboard-grid .chart-summary span, .dashboard-grid .panel-footnote,
+    .dashboard-grid .empty-state, .dashboard-grid .bar-value, .dashboard-grid .bar-label { color: var(--muted); }
+    .forecast-panel .panel-heading:not(:first-child) { margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--workspace-edge); }
+    .dashboard-grid .bar-chart {
+        height: 192px;
+        background: repeating-linear-gradient(to top, transparent 0 31px, #e8e7f0 31px 32px) 0 0 / 100% calc(100% - 27px) no-repeat;
+    }
+    .dashboard-grid .bar-track { height: 146px; width: min(32px, 80%); background: transparent; }
+    .dashboard-grid .bar-fill { background: repeating-linear-gradient(to top, #6457d8 0 5px, #ece9ff 5px 7px); }
+}
+
+@media screen and (min-width: 761px) {
+    .sidebar:not(.is-open) { width: 82px; flex-basis: 82px; }
+    .sidebar:not(.is-open) .sidebar-brand { justify-content: center; }
+    .sidebar:not(.is-open) :is(.sidebar-brand > span + span, .side-link-label) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+    .sidebar:not(.is-open) :is(.sidebar-caption, .finance-nav-chevron, .finance-subnav, .account-meta, .online-dot, .sidebar-version) { display: none; }
+    .sidebar:not(.is-open) :is(.side-link, .account-chip) { justify-content: center; padding: 0; }
+    .sidebar:not(.is-open) .account-chip { margin: 0 0 4px; border: 0; background: transparent; }
+    .sidebar:not(.is-open) .nav-icon { font-size: 20px; }
+    .sidebar.is-open { width: 235px; flex-basis: 235px; }
+    .page-content { padding-inline: clamp(18px, 3vw, 36px); }
+    .dashboard-grid { grid-template-columns: minmax(0, 1.65fr) minmax(255px, 1fr); }
+}
+
+@media screen and (max-width: 760px) {
+    .main-column { margin: 0; border-radius: 0; }
+    .sidebar:not(.is-open) { visibility: hidden; }
+    .topbar { margin: 0 13px; }
+    .topbar-company { max-width: 40%; }
+    .welcome-actions { width: auto; }
+    .welcome-actions .button { flex: 0 0 auto; white-space: nowrap; }
+    .stat-grid { margin-top: 18px; }
+    .stat-card { align-items: flex-start; flex-direction: column; gap: 7px; min-height: 0; padding: 12px; }
+    .stat-card .stat-icon { width: 28px; height: 28px; font-size: 14px; }
+    .stat-card small { max-width: none; font-size: 10px; }
+    .sales-mini-chart { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }

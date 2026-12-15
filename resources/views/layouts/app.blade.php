@@ -109,11 +109,14 @@
             <header class="topbar">
                 <button class="mobile-menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">☰</button>
                 <div class="topbar-context">
-                    <span class="topbar-context-mark" aria-hidden="true">◈</span>
-                    <span><small>WORKSPACE</small><strong>@yield('title', 'Dashboard')</strong></span>
+                    <span class="topbar-company">{{ $companyProfile['company_name'] }}</span>
+                    <span class="topbar-context-divider" aria-hidden="true">/</span>
+                    <strong>@yield('title', 'Dashboard')</strong>
                 </div>
                 <div class="topbar-right">
-                    <span class="date-label">{{ now()->format('D, M j, Y') }}</span>
+                    @unless (request()->routeIs('dashboard'))
+                        <span class="date-label">{{ now()->format('D, M j, Y') }}</span>
+                    @endunless
                     <span class="topbar-user">{{ auth()->user()->name }}</span>
                     <span class="avatar avatar-small">{{ strtoupper(substr(auth()->user()->name, 0, 1)) }}</span>
                 </div>
@@ -129,20 +132,36 @@
         const sidebar = document.querySelector('.sidebar');
         const sidebarBackdrop = document.querySelector('.sidebar-backdrop');
 
-        const closeSidebar = () => {
-            sidebar.classList.remove('is-open');
-            menuButton?.setAttribute('aria-expanded', 'false');
+        const mobileNavigation = window.matchMedia('(max-width: 760px)');
+        const setSidebarOpen = (open) => {
+            sidebar.classList.toggle('is-open', open);
+            menuButton.setAttribute('aria-expanded', String(open));
+            menuButton.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
         };
 
-        menuButton?.addEventListener('click', () => {
-            const isOpen = sidebar.classList.toggle('is-open');
-            menuButton.setAttribute('aria-expanded', String(isOpen));
+        menuButton.addEventListener('click', () => setSidebarOpen(!sidebar.classList.contains('is-open')));
+        sidebarBackdrop.addEventListener('click', () => {
+            setSidebarOpen(false);
+            menuButton.focus();
         });
 
-        sidebarBackdrop?.addEventListener('click', closeSidebar);
+        mobileNavigation.addEventListener('change', () => setSidebarOpen(false));
+        sidebar.querySelectorAll('.side-link').forEach((link) => {
+            link.title = link.querySelector('.side-link-label').textContent;
+        });
+        sidebar.querySelectorAll('summary').forEach((summary) => {
+            summary.addEventListener('click', (event) => {
+                if (!mobileNavigation.matches && !sidebar.classList.contains('is-open')) {
+                    event.preventDefault();
+                    setSidebarOpen(true);
+                    summary.parentElement.open = true;
+                }
+            });
+        });
         document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape') {
-                closeSidebar();
+            if (event.key === 'Escape' && sidebar.classList.contains('is-open')) {
+                setSidebarOpen(false);
+                menuButton.focus();
             }
         });
     </script>
