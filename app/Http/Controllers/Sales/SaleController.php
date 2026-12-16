@@ -46,15 +46,19 @@ class SaleController extends Controller
             ->paginate(15)
             ->withQueryString();
 
-        $completedSalesToday = Sale::query()
+        $day = today();
+        $completedSalesToday = Sale::query()->toBase()
             ->where('status', 'completed')
-            ->whereDate('completed_at', today());
+            ->where('completed_at', '>=', $day)
+            ->where('completed_at', '<', $day->copy()->addDay())
+            ->selectRaw('COUNT(*) as sale_count, COALESCE(SUM(total), 0) as sales_total')
+            ->first();
 
         return view('sales.index', [
             'sales' => $sales,
             'search' => $search,
-            'saleCountToday' => (clone $completedSalesToday)->count(),
-            'salesTotalToday' => (clone $completedSalesToday)->sum('total'),
+            'saleCountToday' => (int) $completedSalesToday->sale_count,
+            'salesTotalToday' => $completedSalesToday->sales_total,
         ]);
     }
 

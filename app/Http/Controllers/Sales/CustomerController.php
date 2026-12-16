@@ -17,11 +17,13 @@ class CustomerController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
+            'customer' => ['nullable', 'integer', 'min:1'],
         ]);
         $search = trim($filters['search'] ?? '');
 
         return view('customers.index', [
             'customers' => Customer::query()
+                ->when(isset($filters['customer']), fn (Builder $query) => $query->whereKey($filters['customer']))
                 ->when($search !== '', function (Builder $query) use ($search): void {
                     $query->where(function (Builder $query) use ($search): void {
                         $query->where('name', 'like', '%'.$search.'%')

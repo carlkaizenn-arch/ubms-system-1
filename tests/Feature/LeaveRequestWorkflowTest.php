@@ -256,6 +256,31 @@ class LeaveRequestWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_deactivated_manager_with_an_existing_session_cannot_review_leave_requests(): void
+    {
+        $manager = User::factory()->create(['is_active' => false]);
+        $employee = Employee::factory()->create(['manager_user_id' => $manager->id]);
+        $leaveRequest = LeaveRequest::factory()->create([
+            'employee_id' => $employee->id,
+            'status' => 'pending_manager',
+        ]);
+
+        $this->actingAs($manager)->post(route('leave.requests.manager-review', $leaveRequest), [
+            'decision' => 'approve',
+        ])->assertRedirect(route('login'));
+
+        $this->assertGuest();
+        $this->assertDatabaseHas('leave_requests', [
+            'id' => $leaveRequest->id,
+            'status' => 'pending_manager',
+            'manager_reviewed_by' => null,
+        ]);
+        $this->assertDatabaseMissing('activity_logs', [
+            'action' => 'hr.leave_manager_approved',
+            'subject_id' => $leaveRequest->id,
+        ]);
+    }
+
     public function test_manager_must_give_a_reason_to_reject_a_request(): void
     {
         $this->travelTo(Carbon::parse('2026-12-01 09:00:00'));

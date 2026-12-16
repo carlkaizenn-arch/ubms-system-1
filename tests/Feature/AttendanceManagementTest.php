@@ -66,6 +66,24 @@ class AttendanceManagementTest extends TestCase
         $this->assertSame('present', $record->status);
     }
 
+    public function test_kiosk_records_one_shift_and_rejects_duplicate_clock_in(): void
+    {
+        $employee = $this->employee();
+        $admin = $this->userWithRole('administrator');
+        $this->travelTo(Carbon::parse('2026-12-16 09:00:00', 'Asia/Manila'));
+        $url = route('attendance.punch', $employee);
+
+        $this->actingAs($admin)->post($url, ['punch' => 'in'])->assertRedirect();
+        $this->postJson($url, ['punch' => 'in'])->assertUnprocessable();
+        $this->travel(8)->hours();
+        $this->post($url, ['punch' => 'out'])->assertRedirect();
+
+        $record = Attendance::query()->sole();
+        $this->assertSame('09:00', $record->time_in->format('H:i'));
+        $this->assertSame('17:00', $record->time_out->format('H:i'));
+        $this->assertEquals($admin->id, $record->approved_by);
+    }
+
     public function test_attendance_cannot_be_recorded_for_a_future_date(): void
     {
         $user = $this->userWithRole('hr_staff');
@@ -73,7 +91,7 @@ class AttendanceManagementTest extends TestCase
 
         $this->actingAs($user)->post(route('attendance.store'), [
             'employee_id' => $employee->id,
-            'attendance_date' => now()->addDay()->toDateString(),
+            'attendance_date' => now(config('app.business_timezone'))->addDay()->toDateString(),
             'time_in' => '09:00',
             'time_out' => '17:00',
             'break_minutes' => 60,

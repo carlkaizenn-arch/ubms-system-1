@@ -91,6 +91,35 @@ class PayrollManagementTest extends TestCase
             ->assertSee('SSS, PhilHealth, Pag-IBIG, and semi-monthly withholding tax are calculated automatically');
     }
 
+    public function test_only_admin_can_approve_a_generated_payroll_period(): void
+    {
+        $hr = $this->userWithRole('hr_staff');
+        $admin = $this->userWithRole('administrator');
+        $employee = Employee::factory()->create(['basic_salary' => '30000.00', 'hired_at' => '2026-01-01']);
+        WorkSchedule::factory()->create([
+            'employee_id' => $employee->id, 'weekday' => 1, 'effective_from' => '2026-01-01',
+            'starts_at' => '08:00', 'ends_at' => '17:00', 'break_minutes' => 60,
+        ]);
+        foreach (['2026-02-02', '2026-02-09'] as $day) {
+            Attendance::query()->create([
+                'employee_id' => $employee->id, 'attendance_date' => $day, 'status' => 'present',
+                'time_in' => $day.' 08:00:00', 'time_out' => $day.' 17:00:00', 'break_minutes' => 60,
+            ]);
+        }
+
+        $this->actingAs($hr)->post(route('payroll.periods.store'), [
+            'starts_on' => '2026-02-01',
+            'ends_on' => '2026-02-15',
+        ])->assertRedirect();
+        $period = PayrollPeriod::query()->sole();
+        $url = route('payroll.periods.approve', $period);
+
+        $this->post($url)->assertForbidden();
+        $this->actingAs($admin)->post($url)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame($admin->id, $period->fresh()->approved_by);
+        $this->assertSame('unpaid', $period->payrolls()->sole()->payment_status);
+    }
+
     public function test_selected_payroll_period_paginates_employee_details_and_preserves_filters(): void
     {
         $hrUser = $this->userWithRole('hr_staff');

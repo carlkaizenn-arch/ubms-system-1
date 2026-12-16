@@ -6,6 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Sign in') · {{ config('app.name') }}</title>
     <link rel="stylesheet" href="{{ asset('css/ubms.css').'?v='.filemtime(public_path('css/ubms.css')) }}">
+    <script defer src="{{ asset('js/workspace.js').'?v='.filemtime(public_path('js/workspace.js')) }}"></script>
 </head>
 <body class="auth-page">
     <main class="auth-shell">

@@ -21,6 +21,10 @@ Start-UBMS.ps1
 .env.*
 !.env.example
 auth.json
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.key
 vendor
 node_modules
 public/build

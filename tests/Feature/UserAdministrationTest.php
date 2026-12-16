@@ -6,6 +6,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -46,8 +47,8 @@ class UserAdministrationTest extends TestCase
     {
         $administrator = $this->userWithRole('administrator');
         $user = User::factory()->create();
-        $user->roles()->attach(Role::query()->where('name', 'cashier')->firstOrFail());
         $hrRole = Role::query()->where('name', 'hr_staff')->firstOrFail();
+        $user->roles()->attach($hrRole);
 
         $this->actingAs($administrator)->put(route('admin.users.update', $user), [
             'name' => 'Updated Account',
@@ -189,6 +190,35 @@ class UserAdministrationTest extends TestCase
         ])->assertForbidden();
 
         $this->assertTrue($administrator->fresh()->is_active);
+    }
+
+    public function test_deactivating_a_user_removes_their_database_sessions(): void
+    {
+        config(['session.driver' => 'database']);
+
+        $administrator = $this->userWithRole('administrator');
+        $cashier = $this->userWithRole('cashier');
+        $cashierRole = Role::query()->where('name', 'cashier')->firstOrFail();
+        $sessionId = 'inactive-user-session';
+
+        DB::table(config('session.table'))->insert([
+            'id' => $sessionId,
+            'user_id' => $cashier->id,
+            'ip_address' => '127.0.0.1',
+            'user_agent' => 'test',
+            'payload' => '',
+            'last_activity' => time(),
+        ]);
+
+        $this->actingAs($administrator)->put(route('admin.users.update', $cashier), [
+            'name' => $cashier->name,
+            'email' => $cashier->email,
+            'is_active' => false,
+            'role_ids' => [$cashierRole->id],
+        ])->assertRedirect(route('admin.users.index'));
+
+        $this->assertDatabaseMissing(config('session.table'), ['id' => $sessionId]);
+        $this->assertFalse($cashier->fresh()->is_active);
     }
 
     public function test_administrator_cannot_remove_their_own_administrator_role(): void

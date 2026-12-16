@@ -55,30 +55,40 @@
         const transferTemplate = document.querySelector('#transfer-item-template');
         const sourceLocation = document.querySelector('[data-source-location]');
         let nextTransferItemIndex = 1;
+        const stockRequests = new WeakMap();
 
         async function refreshTransferStock(row) {
+            stockRequests.get(row)?.abort();
             const productId = row.querySelector('[data-product-select]').value;
             const sourceId = sourceLocation.value;
             const available = row.querySelector('[data-available-stock]');
             const remaining = row.querySelector('[data-remaining-stock]');
             const quantity = row.querySelector('[data-quantity-input]');
             const rowProduct = row.querySelector('[data-product-select]').selectedOptions[0];
+            quantity.removeAttribute('max');
+            delete quantity.dataset.available;
+            remaining.textContent = '—';
             if (!productId || !sourceId) {
                 available.textContent = 'Choose source and product';
-                remaining.textContent = '—';
-                quantity.removeAttribute('max');
                 return;
             }
+            available.textContent = 'Checking stock…';
             const query = new URLSearchParams({ source_location_id: sourceId, product_id: productId });
+            const controller = new AbortController();
+            stockRequests.set(row, controller);
             try {
                 const response = await fetch(`${transferForm.dataset.availabilityUrl}?${query}`, {
                     headers: { Accept: 'application/json' },
-                    credentials: 'same-origin'
+                    credentials: 'same-origin',
+                    signal: controller.signal,
                 });
                 if (!response.ok) {
                     throw new Error('Unable to load current stock.');
                 }
                 const stock = await response.json();
+                if (controller.signal.aborted) {
+                    return;
+                }
                 const availableQuantity = Number(stock.available_stock);
                 available.textContent = `${availableQuantity.toFixed(3)} ${stock.unit}`;
                 quantity.max = stock.available_stock;
@@ -86,14 +96,24 @@
                 rowProduct.dataset.unit = stock.unit;
                 refreshTransferRemaining(row);
             } catch (error) {
-                available.textContent = error.message;
-                remaining.textContent = 'Unavailable';
+                if (!controller.signal.aborted) {
+                    available.textContent = error.message;
+                    remaining.textContent = 'Unavailable';
+                }
+            } finally {
+                if (stockRequests.get(row) === controller) {
+                    stockRequests.delete(row);
+                }
             }
         }
 
         function refreshTransferRemaining(row) {
-            const available = Number(row.querySelector('[data-quantity-input]').dataset.available || 0);
-            const quantity = Number(row.querySelector('[data-quantity-input]').value || 0);
+            const input = row.querySelector('[data-quantity-input]');
+            if (input.dataset.available === undefined) {
+                return;
+            }
+            const available = Number(input.dataset.available);
+            const quantity = Number(input.value || 0);
             const unit = row.querySelector('[data-product-select]').selectedOptions[0]?.dataset.unit || '';
             row.querySelector('[data-remaining-stock]').textContent = `${Math.max(0, available - quantity).toFixed(3)} ${unit}`;
         }
@@ -113,7 +133,9 @@
         });
         transferItems.addEventListener('click', (event) => {
             if (event.target.matches('[data-remove-transfer]') && transferItems.querySelectorAll('[data-transfer-row]').length > 1) {
-                event.target.closest('[data-transfer-row]').remove();
+                const row = event.target.closest('[data-transfer-row]');
+                stockRequests.get(row)?.abort();
+                row.remove();
             }
         });
         document.querySelector('#add-transfer-item').addEventListener('click', () => {

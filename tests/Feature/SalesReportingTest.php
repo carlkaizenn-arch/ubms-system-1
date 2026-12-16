@@ -129,7 +129,7 @@ class SalesReportingTest extends TestCase
 
         $this->assertNotNull($dailySalesSql);
         $this->assertStringContainsString('group by "sale_date"', $dailySalesSql);
-        $this->assertSame(4, count($dailySalesBindings));
+        $this->assertSame(5, count($dailySalesBindings));
     }
 
     public function test_report_data_endpoint_returns_fresh_local_day_aggregates_without_caching(): void

@@ -67,4 +67,6 @@
         @endif
     </section>
     </div>
+
+    <x-analytics.module module="purchasing" />
 @endsection

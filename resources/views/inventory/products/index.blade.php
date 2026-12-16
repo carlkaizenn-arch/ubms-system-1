@@ -3,6 +3,11 @@
 @section('title', 'Inventory')
 
 @section('content')
+    @php
+        $productPredictions = app(\App\Services\Analytics\PredictionReader::class)
+            ->rows(auth()->user(), 'inventory', ['stockout_days', 'reorder_quantity'], 30, $products->getCollection()->modelKeys())
+            ->groupBy('entity_id')->map(fn ($rows) => $rows->keyBy('metric'));
+    @endphp
     <section class="page-heading">
         <div>
             <p class="eyebrow">CATALOG &amp; STOCK</p>
@@ -68,11 +73,18 @@
                         @endif
                         <th>Selling price</th>
                         <th>Stock status</th>
+                        <th>Days until stockout</th>
+                        <th>Suggested reorder</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse ($products as $product)
+                        @php
+                            $forecast = $productPredictions->get($product->id, collect());
+                            $stockout = $forecast->get('stockout_days');
+                            $reorder = $forecast->get('reorder_quantity');
+                        @endphp
                         <tr>
                             <td>{{ $product->sku }}<small>{{ $product->barcode ?: 'No barcode' }}</small></td>
                             <td>
@@ -108,6 +120,14 @@
                                 @endif
                             </td>
                             <td>
+                                @if ($stockout)
+                                    <span @class(['stock-badge stock-low' => $stockout->predicted_value <= 14])>{{ (int) $stockout->predicted_value }}</span>
+                                @else
+                                    Not enough data yet
+                                @endif
+                            </td>
+                            <td>{{ $reorder ? number_format((float) $reorder->predicted_value, 3) : '—' }}</td>
+                            <td>
                                 <div class="inventory-actions">
                                     <a class="table-action" href="{{ route('inventory.products.show', $product) }}">View</a>
                                     @if (auth()->user()->hasPermission('inventory.manage'))
@@ -122,7 +142,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td class="table-empty" colspan="{{ auth()->user()->hasPermission('inventory.manage') ? 10 : 9 }}">No products match these filters. Add a product to begin tracking inventory.</td></tr>
+                        <tr><td class="table-empty" colspan="{{ auth()->user()->hasPermission('inventory.manage') ? 12 : 11 }}">No products match these filters. Add a product to begin tracking inventory.</td></tr>
                     @endforelse
                 </tbody>
             </table>

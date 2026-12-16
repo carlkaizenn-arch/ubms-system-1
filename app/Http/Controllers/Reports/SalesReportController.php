@@ -34,10 +34,13 @@ class SalesReportController extends Controller
             'saleCount' => $report['saleCount'],
             'salesTotal' => $report['salesTotal'],
             'averageSale' => $report['averageSale'],
+            'grossProfit' => $report['grossProfit'],
+            'collectedIncome' => $report['collectedIncome'],
             'dailySales' => $report['dailySales']->map(fn (object $day): array => [
                 'sale_date' => $day->sale_date,
                 'sale_count' => (int) $day->sale_count,
                 'sales_total' => (float) $day->sales_total,
+                'gross_profit' => (float) $day->gross_profit,
             ])->values(),
             'paymentBreakdown' => $report['paymentBreakdown']->map(fn (object $payment): array => [
                 'method' => $payment->method,
@@ -59,6 +62,8 @@ class SalesReportController extends Controller
      *     saleCount: int,
      *     salesTotal: float,
      *     averageSale: float,
+     *     grossProfit: float,
+     *     collectedIncome: float,
      *     dailySales: Collection<int, object>,
      *     paymentBreakdown: Collection<int, object>,
      *     topProducts: Collection<int, object>
@@ -103,7 +108,7 @@ class SalesReportController extends Controller
 
         $cacheKey = implode('|', [$fromDate, $toDate, $businessTimezone, $driver]);
 
-        return $this->cache->remember('sales-report', $cacheKey, function () use (
+        return $this->cache->remember('sales-report-margin', $cacheKey, function () use (
             $from,
             $to,
             $fromDate,
@@ -116,17 +121,19 @@ class SalesReportController extends Controller
                 ->whereBetween('completed_at', [$from, $to]);
 
             $salesByLocalDate = (clone $sales)
-                ->selectRaw("{$localDateExpression} as sale_date, total", $localDateBindings);
+                ->selectRaw("{$localDateExpression} as sale_date, total, subtotal", $localDateBindings)
+                ->selectSub(DB::table('sale_items')->whereColumn('sale_items.sale_id', 'sales.id')
+                    ->where('item_type', 'product')
+                    ->selectRaw('COALESCE(SUM(ROUND(quantity * unit_cost, 2)), 0)'), 'goods_cost');
             $dailySales = DB::query()
                 ->fromSub($salesByLocalDate, 'sales_by_local_date')
                 ->select('sale_date')
-                ->selectRaw('COUNT(*) as sale_count, SUM(total) as sales_total')
+                ->selectRaw('COUNT(*) as sale_count, SUM(total) as sales_total, SUM(subtotal - goods_cost) as gross_profit')
                 ->groupBy('sale_date')
                 ->orderBy('sale_date')
                 ->get();
-            $salesSummary = (clone $sales)
-                ->selectRaw('COUNT(*) as sale_count, COALESCE(SUM(total), 0) as sales_total, COALESCE(AVG(total), 0) as average_sale')
-                ->first();
+            $saleCount = (int) $dailySales->sum('sale_count');
+            $salesTotal = $dailySales->sum(fn (object $day): int => (int) round((float) $day->sales_total * 100)) / 100;
 
             $paymentBreakdown = Payment::query()
                 ->join('sales', 'sales.id', '=', 'payments.sale_id')
@@ -157,9 +164,11 @@ class SalesReportController extends Controller
             return [
                 'from' => $fromDate,
                 'to' => $toDate,
-                'saleCount' => (int) $salesSummary->sale_count,
-                'salesTotal' => (float) $salesSummary->sales_total,
-                'averageSale' => (float) $salesSummary->average_sale,
+                'saleCount' => $saleCount,
+                'salesTotal' => (float) $salesTotal,
+                'averageSale' => $saleCount > 0 ? $salesTotal / $saleCount : 0.0,
+                'grossProfit' => round((float) $dailySales->sum('gross_profit'), 2),
+                'collectedIncome' => round((float) $paymentBreakdown->sum('payment_total'), 2),
                 'dailySales' => $dailySales,
                 'paymentBreakdown' => $paymentBreakdown,
                 'topProducts' => $topProducts,

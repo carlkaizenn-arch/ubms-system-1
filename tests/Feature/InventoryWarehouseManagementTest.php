@@ -446,7 +446,7 @@ class InventoryWarehouseManagementTest extends TestCase
         $this->assertDatabaseHas('categories', [
             'id' => $category->id,
             'name' => 'Cold Drinks',
-            'is_active' => false,
+            'is_active' => true,
         ]);
 
         Category::query()->create(['name' => 'Snacks']);

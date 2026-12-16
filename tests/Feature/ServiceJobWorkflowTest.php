@@ -456,8 +456,8 @@ class ServiceJobWorkflowTest extends TestCase
         LeaveRequest::factory()->create([
             'employee_id' => $technician->id,
             'status' => 'approved',
-            'starts_on' => today()->toDateString(),
-            'ends_on' => today()->toDateString(),
+            'starts_on' => now(config('app.business_timezone'))->toDateString(),
+            'ends_on' => now(config('app.business_timezone'))->toDateString(),
         ]);
         $job = $this->serviceJob($this->customer());
 
@@ -1721,7 +1721,7 @@ class ServiceJobWorkflowTest extends TestCase
     {
         Attendance::query()->create([
             'employee_id' => $employee->id,
-            'attendance_date' => today()->toDateString(),
+            'attendance_date' => now(config('app.business_timezone'))->toDateString(),
             'status' => $status,
             'break_minutes' => 0,
             'late_minutes' => 0,

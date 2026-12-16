@@ -521,7 +521,7 @@ class ProductController extends Controller
     private function formOptions(): array
     {
         return [
-            'categories' => Category::query()->where('is_active', true)->orderBy('name')->get(),
+            'categories' => Category::query()->orderBy('name')->get(),
             'brands' => Brand::query()->where('is_active', true)->orderBy('name')->get(),
             'units' => Unit::query()->orderBy('name')->get(),
             'stockLocations' => WarehouseLocation::query()

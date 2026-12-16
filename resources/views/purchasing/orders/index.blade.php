@@ -80,4 +80,6 @@
             </nav>
         @endif
     </section>
+
+    <x-analytics.module module="purchasing" />
 @endsection

@@ -54,18 +54,17 @@ class FinanceSummaryService
                 ->where('incurred_on', '>=', $period->from->toDateString())
                 ->where('incurred_on', '<', $period->to->addDay()->toDateString())
                 ->sum('amount'));
-            $cashAdvanceReleasesCents = $this->toCents(CashAdvanceTransaction::query()
-                ->where('transaction_type', 'release')
+            $cashAdvanceTotals = CashAdvanceTransaction::query()->toBase()
+                ->whereIn('transaction_type', ['release', 'payroll_repayment', 'direct_repayment', 'payroll_reversal'])
                 ->whereBetween('recorded_at', [$period->fromUtc(), $period->toUtc()])
-                ->sum('amount'));
-            $cashAdvanceRepaymentsCents = $this->toCents(CashAdvanceTransaction::query()
-                ->whereIn('transaction_type', ['payroll_repayment', 'direct_repayment'])
-                ->whereBetween('recorded_at', [$period->fromUtc(), $period->toUtc()])
-                ->sum('amount'))
-                - $this->toCents(CashAdvanceTransaction::query()
-                    ->where('transaction_type', 'payroll_reversal')
-                    ->whereBetween('recorded_at', [$period->fromUtc(), $period->toUtc()])
-                    ->sum('amount'));
+                ->select('transaction_type')
+                ->selectRaw('SUM(amount) as total')
+                ->groupBy('transaction_type')
+                ->pluck('total', 'transaction_type');
+            $cashAdvanceReleasesCents = $this->toCents($cashAdvanceTotals->get('release'));
+            $cashAdvanceRepaymentsCents = $this->toCents($cashAdvanceTotals->get('payroll_repayment'))
+                + $this->toCents($cashAdvanceTotals->get('direct_repayment'))
+                - $this->toCents($cashAdvanceTotals->get('payroll_reversal'));
             $cashAdvanceOutstandingCents = $this->toCents(CashAdvance::query()
                 ->whereIn('status', ['released', 'partially_paid'])
                 ->sum('balance'));

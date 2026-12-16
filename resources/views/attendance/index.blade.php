@@ -22,8 +22,9 @@
         </div>
     @endif
 
-    <section class="attendance-summary">
-        <div><span>Present / late</span><strong>{{ number_format($presentCount) }}</strong></div>
+    <div data-panel-region="attendance"><p role="status" data-panel-status hidden></p><section class="attendance-summary">
+        <div><span>Present</span><strong>{{ number_format($presentCount - $lateCount) }}</strong></div>
+        <div><span>Late</span><strong>{{ number_format($lateCount) }}</strong></div>
         <div><span>On leave</span><strong>{{ number_format($leaveCount) }}</strong></div>
         <div><span>Absent</span><strong>{{ number_format($absentCount) }}</strong></div>
     </section>
@@ -41,45 +42,64 @@
         <div class="table-scroll">
             <table class="data-table attendance-table">
                 <thead>
-                    <tr><th>Employee</th><th>Time in</th><th>Time out</th><th>Break (min)</th><th>Late (min)</th><th>Overtime (min)</th><th>Status</th><th>Notes</th><th></th></tr>
+                    <tr><th>Employee</th><th>Time in</th><th>Time out</th><th>Hours worked</th><th>Break (min)</th><th>Late (min)</th><th>Undertime (min)</th><th>Overtime (min)</th><th>Status</th><th>Notes</th><th>Actions</th></tr>
                 </thead>
                 <tbody>
                     @forelse ($employees as $employee)
                         @php($record = $employee->attendance->first())
                         @php($formId = 'attendance-'.$employee->id)
                         <tr>
+                            <td><strong>{{ $employee->fullName() }}</strong><small>{{ $employee->employee_number }} · {{ $employee->department?->name ?? 'Unassigned' }}</small></td>
+                            <td>{{ $record?->time_in?->format('h:i A') ?? '—' }}</td>
+                            <td>{{ $record?->time_out?->format('h:i A') ?? '—' }}</td>
+                            <td>{{ $shiftMetrics[$employee->id]['hours'] === null ? '—' : number_format($shiftMetrics[$employee->id]['hours'], 2) }}</td>
+                            <td>{{ $record?->break_minutes ?? '—' }}</td>
+                            <td>{{ $record?->late_minutes ?? '—' }}</td>
+                            <td>{{ $shiftMetrics[$employee->id]['undertime'] ?? '—' }}</td>
+                            <td>{{ $record?->overtime_minutes ?? '—' }}</td>
+                            <td>{{ str($record?->status ?? 'unrecorded')->replace('_', ' ')->title() }}</td>
+                            <td>{{ $record?->notes ?? '—' }}</td>
                             <td>
                                 @if ($canManageAttendance)
-                                    <form id="{{ $formId }}" method="POST" action="{{ route('attendance.store') }}">
-                                        @csrf
-                                        <input type="hidden" name="employee_id" value="{{ $employee->id }}">
-                                        <input type="hidden" name="attendance_date" value="{{ $date }}">
-                                    </form>
+                                    @if ($date === $today && $employee->status === 'active' && ! $record?->time_out)
+                                        <form method="POST" action="{{ route('attendance.punch', $employee) }}" data-panel-submit>
+                                            @csrf
+                                            @unless ($record?->time_in)
+                                                <button class="button button-primary" type="submit" name="punch" value="in">Time in</button>
+                                            @endunless
+                                            <button class="button button-secondary" type="submit" name="punch" value="out">Time out</button>
+                                        </form>
+                                    @endif
+                                    <button type="button" class="table-action" data-panel-open="{{ $formId }}">Correct</button>
+                                    <dialog id="{{ $formId }}" class="panel panel-dialog" aria-labelledby="{{ $formId }}-title">
+                                        <h2 id="{{ $formId }}-title">Correct attendance for {{ $employee->first_name }}</h2>
+                                        <form class="inventory-form" id="{{ $formId }}-form" method="POST" action="{{ route('attendance.store') }}" data-panel-submit>
+                                            @csrf
+                                            <input type="hidden" name="employee_id" value="{{ $employee->id }}">
+                                            <input type="hidden" name="attendance_date" value="{{ $date }}">
+                                            <input type="hidden" name="late_minutes" value="{{ $record?->late_minutes ?? 0 }}">
+                                            <input type="hidden" name="overtime_minutes" value="{{ $record?->overtime_minutes ?? 0 }}">
+                                            <label>Time in<input type="time" name="time_in" value="{{ $record?->time_in?->format('H:i') }}"></label>
+                                            <label>Time out<input type="time" name="time_out" value="{{ $record?->time_out?->format('H:i') }}"></label>
+                                            <label>Break minutes<input type="number" name="break_minutes" min="0" max="1440" value="{{ $record?->break_minutes ?? 0 }}" required></label>
+                                            <label>Status
+                                                <select name="status" required>
+                                                    @foreach (['present' => 'Present', 'late' => 'Late', 'absent' => 'Absent', 'on_leave' => 'On leave'] as $value => $label)
+                                                        <option value="{{ $value }}" @selected(($record?->status ?? 'present') === $value)>{{ $label }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </label>
+                                            <label>Reason<input name="reason" maxlength="1000" required></label>
+                                            <p role="alert" data-panel-error hidden></p>
+                                            <button class="button button-primary" type="submit">Save correction</button>
+                                            <button class="button button-secondary" type="button" data-panel-close>Cancel</button>
+                                        </form>
+                                    </dialog>
                                 @endif
-                                <strong>{{ $employee->first_name }} {{ $employee->last_name }}</strong>
-                                <small>{{ $employee->employee_number }} · {{ $employee->department?->name ?? 'Unassigned' }}</small>
                             </td>
-                            <td>@if ($canManageAttendance)<input form="{{ $formId }}" type="time" name="time_in" value="{{ $record?->time_in?->format('H:i') }}" aria-label="Time in for {{ $employee->first_name }}">@else{{ $record?->time_in?->format('h:i A') ?? '—' }}@endif</td>
-                            <td>@if ($canManageAttendance)<input form="{{ $formId }}" type="time" name="time_out" value="{{ $record?->time_out?->format('H:i') }}" aria-label="Time out for {{ $employee->first_name }}">@else{{ $record?->time_out?->format('h:i A') ?? '—' }}@endif</td>
-                            <td>@if ($canManageAttendance)<input form="{{ $formId }}" type="number" name="break_minutes" min="0" max="1440" value="{{ $record?->break_minutes ?? 0 }}" aria-label="Break minutes for {{ $employee->first_name }}">@else{{ $record?->break_minutes ?? 0 }}@endif</td>
-                            <td>@if ($canManageAttendance)<input form="{{ $formId }}" type="number" name="late_minutes" min="0" max="1440" value="{{ $record?->late_minutes ?? 0 }}" aria-label="Late minutes for {{ $employee->first_name }}">@else{{ $record?->late_minutes ?? 0 }}@endif</td>
-                            <td>@if ($canManageAttendance)<input form="{{ $formId }}" type="number" name="overtime_minutes" min="0" max="1440" value="{{ $record?->overtime_minutes ?? 0 }}" aria-label="Overtime minutes for {{ $employee->first_name }}">@else{{ $record?->overtime_minutes ?? 0 }}@endif</td>
-                            <td>
-                                @if ($canManageAttendance)
-                                    <select form="{{ $formId }}" name="status" aria-label="Status for {{ $employee->first_name }}" required>
-                                        @foreach (['present' => 'Present', 'late' => 'Late', 'absent' => 'Absent', 'on_leave' => 'On leave'] as $value => $label)
-                                            <option value="{{ $value }}" @selected(($record?->status ?? 'present') === $value)>{{ $label }}</option>
-                                        @endforeach
-                                    </select>
-                                @else
-                                    {{ str($record?->status ?? 'unrecorded')->replace('_', ' ')->title() }}
-                                @endif
-                            </td>
-                            <td>@if ($canManageAttendance)<input form="{{ $formId }}" type="text" name="notes" value="{{ $record?->notes }}" maxlength="1000" placeholder="Notes" aria-label="Notes for {{ $employee->first_name }}">@else{{ $record?->notes ?? '—' }}@endif</td>
-                            <td>@if ($canManageAttendance)<button class="table-action" form="{{ $formId }}" type="submit">{{ $record ? 'Update' : 'Save' }}</button>@else—@endif</td>
                         </tr>
                     @empty
-                        <tr><td class="table-empty" colspan="9">No active employee profiles found for this filter.</td></tr>
+                        <tr><td class="table-empty" colspan="11">No active employee profiles found for this filter.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -101,4 +121,5 @@
             </nav>
         @endif
     </section>
+    </div>
 @endsection

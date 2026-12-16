@@ -107,7 +107,7 @@
                             <div class="user-account-access">
                                 <fieldset class="role-options">
                                     <legend>Assigned roles</legend>
-                                    @foreach ($roles as $role)
+                                    @foreach ($roles->merge($user->roles->where('name', '!=', 'technician')) as $role)
                                         <label><input type="checkbox" name="role_ids[]" value="{{ $role->id }}" @checked($user->roles->contains('id', $role->id))> {{ $role->label }}</label>
                                     @endforeach
                                 </fieldset>

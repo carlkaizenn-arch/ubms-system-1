@@ -5,13 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Customer;
 use App\Models\Employee;
-use App\Models\InventoryMovement;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\ServiceJob;
-use App\Services\Analytics\SalesForecastService;
 use App\Support\AnalyticsSummaryCache;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -19,52 +18,23 @@ class DashboardController extends Controller
 {
     public function __construct(private readonly AnalyticsSummaryCache $cache) {}
 
-    private const SALES_HISTORY_DAYS = SalesForecastService::HISTORY_DAYS;
-
-    private const STOCKOUT_FORECAST_DAYS = 30;
-
-    private const MIN_STOCKOUT_USAGE_DAYS = 3;
-
-    public function __invoke(SalesForecastService $salesForecaster): View
+    public function __invoke(): View
     {
         $businessTimezone = (string) config('app.business_timezone');
         $now = now($businessTimezone);
         $today = $now->toDateString();
         $driver = DB::connection()->getDriverName();
         $dashboardData = $this->cache->remember(
-            'dashboard',
+            'dashboard-overview',
             implode('|', [$today, $businessTimezone, $driver]),
-            function () use ($salesForecaster, $now, $today, $businessTimezone): array {
+            function () use ($now, $today, $driver): array {
                 $weekStart = $now->copy()->subDays(6)->startOfDay();
                 $weekEnd = $now->copy()->endOfDay();
-                $historyStart = $now->copy()->subDays(self::SALES_HISTORY_DAYS)->startOfDay();
-                $historyEnd = $now->copy()->subDay()->endOfDay();
-                $backtestStart = $historyEnd->copy()->startOfDay()->subDays(SalesForecastService::BACKTEST_DAYS - 1);
-
-                $salesByDate = collect();
-                Sale::query()
-                    ->where('status', 'completed')
-                    ->whereBetween('completed_at', [$backtestStart, $weekEnd])
-                    ->select(['completed_at', 'total'])
-                    ->get()
-                    ->each(function (Sale $sale) use (&$salesByDate, $businessTimezone): void {
-                        $date = CarbonImmutable::parse($sale->completed_at)
-                            ->setTimezone($businessTimezone)
-                            ->toDateString();
-                        $salesByDate->put(
-                            $date,
-                            (float) ($salesByDate->get($date, 0)) + (float) $sale->total,
-                        );
-                    });
-
-                $dailySalesCents = collect(range(0, SalesForecastService::BACKTEST_DAYS - 1))
-                    ->map(function (int $offset) use ($backtestStart, $salesByDate): int {
-                        $date = $backtestStart->copy()->addDays($offset)->toDateString();
-
-                        return (int) round((float) ($salesByDate->get($date, 0)) * 100);
-                    })
-                    ->all();
-                $salesForecast = $salesForecaster->forecast($dailySalesCents);
+                $salesByDate = $this->salesByDate(
+                    $weekStart->toImmutable(),
+                    $weekEnd->toImmutable(),
+                    $driver,
+                );
 
                 $weeklySales = collect(range(0, 6))->map(function (int $offset) use ($weekStart, $salesByDate): array {
                     $date = $weekStart->copy()->addDays($offset);
@@ -76,64 +46,6 @@ class DashboardController extends Controller
                         'total' => $total,
                     ];
                 });
-
-                $salesHistoryByDate = $salesByDate->filter(
-                    fn (float $sale, string $date): bool => $date >= $historyStart->toDateString()
-                        && $date <= $historyEnd->toDateString(),
-                );
-                $usageByProduct = collect();
-                InventoryMovement::query()
-                    ->whereIn('movement_type', ['sale', 'service_part'])
-                    ->where('quantity', '<', 0)
-                    ->whereBetween('created_at', [$historyStart, $historyEnd])
-                    ->select(['product_id', 'quantity', 'created_at'])
-                    ->get()
-                    ->each(function (InventoryMovement $movement) use (&$usageByProduct, $businessTimezone): void {
-                        $productId = (int) $movement->product_id;
-                        $usageDate = CarbonImmutable::parse($movement->created_at)
-                            ->setTimezone($businessTimezone)
-                            ->toDateString();
-                        $usage = $usageByProduct->get($productId, [
-                            'units_used' => 0.0,
-                            'usage_dates' => [],
-                        ]);
-                        $usage['units_used'] += abs((float) $movement->quantity);
-                        $usage['usage_dates'][$usageDate] = true;
-                        $usageByProduct->put($productId, $usage);
-                    });
-
-                $usageByProduct = $usageByProduct->filter(
-                    fn (array $usage): bool => count($usage['usage_dates']) >= self::MIN_STOCKOUT_USAGE_DAYS,
-                );
-                $productsWithUsageHistory = Product::query()
-                    ->where('is_active', true)
-                    ->where('tracks_inventory', true)
-                    ->whereKey($usageByProduct->keys()->all())
-                    ->get(['id', 'name', 'sku', 'stock_on_hand']);
-                $stockoutForecast = $productsWithUsageHistory
-                    ->filter(function (Product $product) use ($usageByProduct): bool {
-                        $unitsUsed = (float) $usageByProduct->get((int) $product->id)['units_used'];
-                        $stockOnHand = (float) $product->stock_on_hand;
-
-                        return $unitsUsed * self::STOCKOUT_FORECAST_DAYS
-                            >= $stockOnHand * self::SALES_HISTORY_DAYS;
-                    })
-                    ->map(function (Product $product) use ($usageByProduct): array {
-                        $unitsUsed = (float) $usageByProduct->get((int) $product->id)['units_used'];
-                        $daysUntilStockout = (int) ceil(
-                            (float) $product->stock_on_hand * self::SALES_HISTORY_DAYS / $unitsUsed,
-                        );
-
-                        return [
-                            'name' => $product->name,
-                            'sku' => $product->sku,
-                            'stock_on_hand' => (float) $product->stock_on_hand,
-                            'days_until_stockout' => $daysUntilStockout,
-                        ];
-                    })
-                    ->sortBy('days_until_stockout')
-                    ->take(5)
-                    ->values();
 
                 $stats = DB::query()
                     ->selectSub(
@@ -189,21 +101,42 @@ class DashboardController extends Controller
                         ->get(),
                     'weeklySales' => $weeklySales,
                     'maxDailySales' => $maxDailySales,
-                    'salesForecastCents' => $salesForecast['forecast_cents'],
-                    'salesForecastMethod' => $salesForecast['method'],
-                    'salesForecastBacktestAvailable' => $salesForecast['backtest_available'],
-                    'salesForecastBacktestWindows' => $salesForecast['backtest_windows'],
-                    'salesForecastComparisons' => $salesForecast['comparisons'],
-                    'salesHistoryDays' => $salesHistoryByDate->count(),
-                    'minimumActiveSalesDays' => SalesForecastService::MIN_ACTIVE_SALES_DAYS,
-                    'salesForecastDays' => SalesForecastService::FORECAST_DAYS,
-                    'stockoutForecast' => $stockoutForecast,
-                    'hasSufficientStockoutHistory' => $productsWithUsageHistory->isNotEmpty(),
-                    'minimumStockoutUsageDays' => self::MIN_STOCKOUT_USAGE_DAYS,
-                    'stockoutForecastDays' => self::STOCKOUT_FORECAST_DAYS,
                 ];
             });
 
         return view('dashboard', $dashboardData);
+    }
+
+    private function salesByDate(CarbonImmutable $from, CarbonImmutable $to, string $driver): Collection
+    {
+        $storageTimezone = (string) config('app.timezone');
+        $sales = Sale::query()
+            ->where('status', 'completed')
+            ->whereBetween('completed_at', [$from->setTimezone($storageTimezone), $to->setTimezone($storageTimezone)])
+            ->toBase();
+
+        if ($storageTimezone === 'UTC' && $driver === 'pgsql') {
+            $sales->selectRaw("CAST((completed_at AT TIME ZONE 'UTC' AT TIME ZONE ?) AS DATE) as sale_date", [$from->tzName]);
+        } elseif ($storageTimezone === 'UTC' && $driver === 'sqlite'
+            && count($from->getTimezone()->getTransitions($from->timestamp, $to->timestamp) ?: []) <= 1) {
+            $sales->selectRaw('DATE(completed_at, ?) as sale_date', [$from->format('P')]);
+        } else {
+            $totals = collect();
+
+            foreach ($sales->select(['completed_at', 'total'])->cursor() as $sale) {
+                $date = CarbonImmutable::parse($sale->completed_at, $storageTimezone)->setTimezone($from->tzName)->toDateString();
+                $totals->put($date, (float) $totals->get($date, 0) + (float) $sale->total);
+            }
+
+            return $totals->map(fn (float $total): float => round($total, 2));
+        }
+
+        return DB::query()
+            ->fromSub($sales->addSelect('total'), 'sales_by_local_date')
+            ->select('sale_date')
+            ->selectRaw('SUM(total) as sales_total')
+            ->groupBy('sale_date')
+            ->pluck('sales_total', 'sale_date')
+            ->map(fn (mixed $total): float => round((float) $total, 2));
     }
 }

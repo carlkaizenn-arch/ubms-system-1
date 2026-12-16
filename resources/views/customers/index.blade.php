@@ -3,6 +3,8 @@
 @section('title', 'Customers')
 
 @section('content')
+    <div data-panel-region="customers">
+    <p data-panel-status role="status" hidden></p>
     <section class="page-heading">
         <div>
             <p class="eyebrow">CUSTOMER RELATIONSHIPS</p>
@@ -21,7 +23,9 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route('customers.store') }}" class="panel supplier-form">
+    <button type="button" class="button button-primary" data-panel-open="customer-create">Add customer</button>
+    <dialog id="customer-create" class="panel panel-dialog" aria-label="Add customer">
+    <form method="POST" action="{{ route('customers.store') }}" class="supplier-form" data-panel-submit>
         @csrf
         <div class="panel-heading"><div><h2>Add customer</h2><p>Customer numbers are generated automatically.</p></div></div>
         <div class="supplier-form-grid">
@@ -31,7 +35,10 @@
             <label class="form-field"><span>Address</span><input name="address" value="{{ old('address') }}" maxlength="2000"></label>
         </div>
         <button class="button button-primary" type="submit">Add customer</button>
+        <button class="button button-secondary" type="button" data-panel-close>Cancel</button>
+        <p data-panel-error role="alert" hidden></p>
     </form>
+    </dialog>
 
     <section class="panel inventory-panel supplier-list-panel">
         <form class="inventory-filters" method="GET" action="{{ route('customers.index') }}">
@@ -71,4 +78,7 @@
             </nav>
         @endif
     </section>
+
+    </div>
+    <x-analytics.module module="customers" />
 @endsection

@@ -11,9 +11,9 @@ RUN npm run build
 FROM php:8.3-apache-bookworm
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libcurl4-openssl-dev libjpeg62-turbo-dev libonig-dev libpng-dev libpq-dev libwebp-dev libxml2-dev libzip-dev unzip \
+    && apt-get install -y --no-install-recommends libjpeg62-turbo-dev libpng-dev libpq-dev libwebp-dev libzip-dev unzip \
     && docker-php-ext-configure gd --with-jpeg --with-webp \
-    && docker-php-ext-install curl dom exif fileinfo gd mbstring opcache pdo_pgsql xml zip \
+    && docker-php-ext-install exif gd pcntl pdo_pgsql zip \
     && a2enmod deflate expires headers rewrite \
     && rm -rf /var/lib/apt/lists/*
 
@@ -37,7 +37,7 @@ ENV APP_ENV=production \
 RUN sed -ri 's!/var/www/html!/app/public!g' /etc/apache2/sites-available/000-default.conf \
     && sed -ri 's!<Directory /var/www/>!<Directory /app/public>!' /etc/apache2/apache2.conf \
     && sed -ri '/<Directory \/app\/public>/,/<\/Directory>/ s/AllowOverride None/AllowOverride All/' /etc/apache2/apache2.conf \
-    && sed -ri 's!ErrorLog .*!ErrorLog /proc/self/fd/2!; s!CustomLog .* combined!CustomLog /proc/self/fd/1 combined!' /etc/apache2/sites-available/000-default.conf \
+    && sed -ri 's!ErrorLog .*!ErrorLog /proc/self/fd/2!; s|CustomLog .* combined|SetEnvIf Request_URI "^/reset-password/" ubms_sensitive\n\tCustomLog /proc/self/fd/1 common env=!ubms_sensitive|' /etc/apache2/sites-available/000-default.conf \
     && mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/testing storage/framework/views storage/logs storage/app/private storage/app/public \
     && composer dump-autoload --no-dev --optimize --no-scripts \
     && php artisan package:discover --ansi \

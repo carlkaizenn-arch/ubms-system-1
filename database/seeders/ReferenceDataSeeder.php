@@ -52,7 +52,7 @@ class ReferenceDataSeeder extends Seeder
             );
         }
 
-        foreach ([['Piece', 'pc'], ['Box', 'box'], ['Meter', 'm']] as [$name, $abbreviation]) {
+        foreach ([['Piece', 'pc'], ['Box', 'box'], ['Meter', 'm'], ['Lot', 'lot']] as [$name, $abbreviation]) {
             Unit::query()->firstOrCreate(
                 ['abbreviation' => $abbreviation],
                 ['name' => $name],

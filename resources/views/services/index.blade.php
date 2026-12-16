@@ -49,7 +49,7 @@
                                     <td><span class="status-badge {{ $employee->is_available ? 'status-active' : ($employee->availability_status === 'Busy' ? 'status-pending' : 'status-inactive') }}">{{ $employee->availability_status }}</span></td>
                                     <td>{{ number_format((int) $employee->active_service_job_count) }}</td>
                                     @if ($completedCountField)
-                                        <td>{{ number_format((int) $employee->{$completedCountField}) }}</td>
+                                        <td><a class="table-action" href="{{ route('services.index', ['technician' => $employee->id, 'job_type' => 'repair']) }}#technician-history">{{ number_format((int) $employee->{$completedCountField}) }} · Repair history</a></td>
                                     @endif
                                     <td>
                                         @forelse ($employee->serviceAssignments as $assignment)
@@ -67,8 +67,12 @@
         @endif
     @endforeach
 
-    <section class="panel inventory-panel">
+    <section class="panel inventory-panel" id="technician-history">
         <form class="inventory-filters service-job-filters" method="GET" action="{{ route('services.index') }}">
+            @if ($technicianId)
+                <input type="hidden" name="technician" value="{{ $technicianId }}">
+                <a class="filter-reset" href="{{ route('services.index') }}">Show all employees</a>
+            @endif
             <label class="search-control"><span aria-hidden="true">⌕</span><input type="search" name="search" value="{{ $search }}" placeholder="Search job, customer, device, or serial"></label>
             <select name="job_type" aria-label="Filter by job type">
                 @foreach (['all' => 'All job types', 'repair' => 'Repair', 'installation' => 'Installation'] as $value => $label)
@@ -137,61 +141,80 @@
     </section>
 
     <script>
-        (() => {
+        document.addEventListener('DOMContentLoaded', () => {
             const endpoint = @json(route('services.status-updates'));
             let cursor = @json(now()->subSeconds(2)->toIso8601String());
-            let requestActive = false;
-
-            const refreshServiceStatuses = async () => {
-                if (document.visibilityState !== 'visible' || requestActive) {
-                    return;
-                }
-
-                requestActive = true;
-
-                try {
-                    const response = await fetch(`${endpoint}?since=${encodeURIComponent(cursor)}`, {
-                        headers: { Accept: 'application/json' },
-                    });
-
-                    if (!response.ok) {
-                        throw new Error(`Service status refresh failed with HTTP ${response.status}`);
-                    }
-
-                    const updates = await response.json();
-                    document.querySelector('[data-pending-job-count]').textContent = Number(updates.pendingJobCount).toLocaleString();
-                    document.querySelector('[data-ongoing-job-count]').textContent = Number(updates.ongoingJobCount).toLocaleString();
-                    document.querySelector('[data-awaiting-payment-count]').textContent = Number(updates.awaitingPaymentCount).toLocaleString();
-                    document.querySelector('[data-completed-job-count]').textContent = Number(updates.completedJobCount).toLocaleString();
-                    document.querySelector('[data-available-technician-count]').textContent = Number(updates.availableTechnicianCount).toLocaleString();
-                    document.querySelector('[data-available-installer-count]').textContent = Number(updates.availableInstallerCount).toLocaleString();
-
-                    for (const job of updates.changedJobs) {
-                        const row = document.querySelector(`[data-service-job-id="${job.id}"]`);
-                        const badge = row?.querySelector('[data-service-job-status]');
-
-                        if (badge) {
-                            badge.textContent = job.statusLabel;
-                            badge.classList.toggle('status-active', ['completed', 'sales_order_created', 'closed', 'released'].includes(job.status));
-                            badge.classList.toggle('status-pending', ['awaiting_payment', 'waiting_for_parts'].includes(job.status));
-                            badge.classList.toggle('status-inactive', !['completed', 'sales_order_created', 'closed', 'released', 'awaiting_payment', 'waiting_for_parts'].includes(job.status));
-                        }
-                    }
-
-                    cursor = updates.cursor;
-                } catch (error) {
-                    console.error('Unable to refresh service job statuses.', error);
-                } finally {
-                    requestActive = false;
-                }
+            const counts = {
+                pendingJobCount: document.querySelector('[data-pending-job-count]'),
+                ongoingJobCount: document.querySelector('[data-ongoing-job-count]'),
+                awaitingPaymentCount: document.querySelector('[data-awaiting-payment-count]'),
+                completedJobCount: document.querySelector('[data-completed-job-count]'),
+                availableTechnicianCount: document.querySelector('[data-available-technician-count]'),
+                availableInstallerCount: document.querySelector('[data-available-installer-count]'),
             };
 
-            window.setInterval(refreshServiceStatuses, 10000);
-            document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible') {
-                    refreshServiceStatuses();
+            window.pollVisible(async (signal) => {
+                const response = await fetch(`${endpoint}?since=${encodeURIComponent(cursor)}`, {
+                    headers: { Accept: 'application/json' },
+                    cache: 'no-store',
+                    signal,
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Service status refresh failed with HTTP ${response.status}`);
                 }
+
+                const updates = await response.json();
+                let changed = false;
+                for (const [key, field] of Object.entries(counts)) {
+                    const value = Number(updates[key]).toLocaleString();
+                    if (field.textContent !== value) {
+                        field.textContent = value;
+                        changed = true;
+                    }
+                }
+
+                for (const job of updates.changedJobs) {
+                    const row = document.querySelector(`[data-service-job-id="${job.id}"]`);
+                    const badge = row?.querySelector('[data-service-job-status]');
+
+                    if (badge && badge.textContent !== job.statusLabel) {
+                        badge.textContent = job.statusLabel;
+                        badge.classList.toggle('status-active', ['completed', 'sales_order_created', 'closed', 'released'].includes(job.status));
+                        badge.classList.toggle('status-pending', ['awaiting_payment', 'waiting_for_parts'].includes(job.status));
+                        badge.classList.toggle('status-inactive', !['completed', 'sales_order_created', 'closed', 'released', 'awaiting_payment', 'waiting_for_parts'].includes(job.status));
+                        changed = true;
+                    }
+                }
+
+                cursor = updates.cursor;
+                return changed;
             });
-        })();
+        });
     </script>
+
+    @if ($serviceFees)
+        <section class="panel">
+            <h2>Technician payment records</h2>
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead><tr><th>Completed job</th><th>Completed date</th><th>Service fee</th><th>Payroll status</th></tr></thead>
+                    <tbody>
+                    @forelse ($serviceFees as $fee)
+                        <tr>
+                            <td><a class="table-action" href="{{ route('services.show', $fee->serviceJob) }}">{{ $fee->serviceJob->job_number }}</a></td>
+                            <td>{{ $fee->completed_at->format('M j, Y') }}</td>
+                            <td>₱{{ number_format((float) $fee->amount, 2) }}</td>
+                            <td>{{ $fee->payroll ? ucfirst($fee->payroll->payment_status) : 'Awaiting payroll' }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="4">No service fees recorded.</td></tr>
+                    @endforelse
+                    </tbody>
+                </table>
+            </div>
+            {{ $serviceFees->links() }}
+        </section>
+    @endif
+    <x-analytics.module module="technicians" />
 @endsection

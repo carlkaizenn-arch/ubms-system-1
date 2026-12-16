@@ -1,0 +1,120 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\GenerateAnalytics;
+use App\Models\Product;
+use App\Models\Role;
+use App\Models\Unit;
+use App\Models\User;
+use Database\Seeders\LocalAnalyticsDemoSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Tests\TestCase;
+
+class PredictiveAnalyticsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_saved_sales_and_inventory_forecasts_are_shared_by_the_pages(): void
+    {
+        $this->seed();
+        $this->withoutVite();
+        $user = $this->administrator();
+        $product = Product::query()->create([
+            'unit_id' => Unit::query()->firstOrFail()->id, 'sku' => 'TEST-ANALYTICS',
+            'name' => 'Analytics test item', 'stock_on_hand' => 10, 'reorder_level' => 2,
+            'tracks_inventory' => true, 'is_active' => true,
+        ]);
+        $today = now('Asia/Manila')->startOfDay();
+        for ($offset = 35; $offset >= 1; $offset--) {
+            $date = $today->copy()->subDays($offset)->addHours(12)->utc();
+            DB::table('sales')->insert([
+                'sale_number' => "TEST-ANALYTICS-$offset", 'cashier_id' => $user->id,
+                'status' => 'completed', 'total' => 100, 'completed_at' => $date,
+            ]);
+            DB::table('inventory_movements')->insert([
+                'product_id' => $product->id, 'movement_type' => 'sale', 'quantity' => -2, 'created_at' => $date,
+            ]);
+        }
+
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('Not enough data yet');
+        $this->assertDatabaseEmpty('predictions');
+        $this->artisan('analytics:generate')->assertSuccessful();
+        $this->travel(11)->seconds();
+
+        $this->assertDatabaseHas('predictions', ['module' => 'sales', 'metric' => 'revenue_28d', 'predicted_value' => 2800]);
+        $this->assertDatabaseHas('predictions', ['module' => 'inventory', 'metric' => 'stockout_days', 'entity_id' => $product->id, 'predicted_value' => 5]);
+        $this->assertDatabaseHas('prediction_accuracy', ['module' => 'sales', 'series' => 'daily_revenue', 'mae' => 0, 'mape' => 0]);
+        $this->get(route('dashboard'))->assertOk()->assertSee('₱2,800.00');
+        $this->get(route('reports.sales'))->assertOk()->assertSee('Actual completed sales and forecast');
+        $this->get(route('inventory.products.index'))->assertOk()->assertSee('Days until stockout')->assertSee('Suggested reorder');
+        $this->get(route('analytics.index'))->assertOk()->assertSee('Analytics test item')->assertSee('Forecast accuracy');
+    }
+
+    public function test_demo_snapshot_connects_the_remaining_modules(): void
+    {
+        $this->seed();
+        $this->withoutVite();
+        $this->app->detectEnvironment(fn (): string => 'local');
+        try {
+            $this->seed(LocalAnalyticsDemoSeeder::class);
+            $this->seed(LocalAnalyticsDemoSeeder::class);
+        } finally {
+            $this->app->detectEnvironment(fn (): string => 'testing');
+        }
+        $this->artisan('analytics:generate')->assertSuccessful();
+        $this->assertDatabaseCount('customers', 1);
+        $this->assertDatabaseHas('predictions', ['module' => 'purchasing', 'metric' => 'late_delivery_rate', 'predicted_value' => 100]);
+        $this->assertDatabaseHas('predictions', ['module' => 'finance', 'metric' => 'cash_flow_30d']);
+        $this->assertDatabaseHas('predictions', ['module' => 'inventory', 'metric' => 'reorder_quantity']);
+        $this->assertDatabaseHas('predictions', ['module' => 'customers', 'metric' => 'unpaid_balance']);
+        $this->assertDatabaseHas('predictions', ['module' => 'customers', 'metric' => 'late_payment_risk', 'predicted_value' => 100]);
+        $this->assertDatabaseHas('analytics_alerts', ['module' => 'customers', 'entity_type' => 'customer']);
+        $this->assertDatabaseHas('predictions', ['module' => 'refunds', 'metric' => 'source_unavailable', 'predicted_value' => null]);
+        $this->assertDatabaseHas('predictions', ['module' => 'technicians', 'metric' => 'completion_hours', 'predicted_value' => 2]);
+        $this->assertDatabaseHas('predictions', ['module' => 'technicians', 'metric' => 'forecast_workload', 'predicted_value' => 7]);
+
+        $this->actingAs($this->administrator());
+        foreach ([
+            'purchasing.suppliers.index' => 'Usually late',
+            'purchasing.orders.index' => 'Purchasing predictions',
+            'finance.overview' => 'Finance predictions',
+            'finance.payments' => 'Unpaid balance',
+            'customers.index' => 'Demo Retail Customer',
+            'finance.refunds' => 'Refund rate per product',
+            'services.index' => 'Predicted jobs next week',
+        ] as $route => $copy) {
+            $this->get(route($route))->assertOk()->assertSee($copy);
+        }
+    }
+
+    public function test_refresh_is_queued_and_finance_predictions_are_private(): void
+    {
+        $this->seed();
+        Queue::fake();
+        DB::table('analytics_alerts')->insert([
+            'module' => 'finance', 'entity_type' => 'module', 'message' => 'Confidential finance alert',
+            'priority' => 100, 'generated_at' => now(),
+        ]);
+        $cashier = User::factory()->create();
+        $cashier->roles()->attach(Role::query()->where('name', 'cashier')->sole());
+
+        $this->actingAs($cashier)->get(route('analytics.index'))->assertOk()->assertDontSee('Finance predictions');
+        $this->getJson(route('analytics.alerts'))->assertOk()->assertJsonMissing(['message' => 'Confidential finance alert']);
+        $this->post(route('analytics.refresh'))->assertForbidden();
+        Queue::assertNothingPushed();
+        $this->actingAs($this->administrator())->from(route('analytics.index'))
+            ->post(route('analytics.refresh'))->assertRedirect(route('analytics.index'))->assertSessionHas('status');
+        Queue::assertPushedOn('analytics', GenerateAnalytics::class);
+    }
+
+    private function administrator(): User
+    {
+        $user = User::factory()->create();
+        $user->roles()->attach(Role::query()->where('name', 'administrator')->sole());
+
+        return $user;
+    }
+}

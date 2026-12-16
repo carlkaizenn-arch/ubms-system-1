@@ -41,9 +41,7 @@ class CategoryController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')],
             'description' => ['nullable', 'string', 'max:2000'],
-            'is_active' => ['sometimes', 'boolean'],
         ]);
-        $validated['is_active'] = (bool) ($validated['is_active'] ?? false);
 
         $category = Category::query()->create($validated);
 
@@ -62,9 +60,7 @@ class CategoryController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')->ignore($category)],
             'description' => ['nullable', 'string', 'max:2000'],
-            'is_active' => ['sometimes', 'boolean'],
         ]);
-        $validated['is_active'] = (bool) ($validated['is_active'] ?? false);
         $category->update($validated);
 
         return redirect()

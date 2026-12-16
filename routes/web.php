@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\DatabaseInfoController;
 use App\Http\Controllers\Admin\SystemSettingsController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ForgotPasswordLinkController;
 use App\Http\Controllers\Auth\ResetPasswordController;
@@ -47,20 +48,25 @@ Route::get('/', function () {
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
-    Route::post('/login', [AuthenticatedSessionController::class, 'store'])->name('login.store');
+    Route::post('/login', [AuthenticatedSessionController::class, 'store'])
+        ->middleware('throttle:30,1,login')->name('login.store');
 
     Route::get('/forgot-password', [ForgotPasswordLinkController::class, 'create'])
         ->name('password.request');
     Route::post('/forgot-password', [ForgotPasswordLinkController::class, 'store'])
-        ->name('password.email');
+        ->middleware('throttle:10,1,password-email')->name('password.email');
     Route::get('/reset-password/{token}', [ResetPasswordController::class, 'create'])
         ->name('password.reset');
     Route::post('/reset-password', [ResetPasswordController::class, 'store'])
-        ->name('password.update');
+        ->middleware('throttle:10,1,password-update')->name('password.update');
 });
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::get('/predictive-analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
+    Route::get('/predictive-analytics/alerts', [AnalyticsController::class, 'alerts'])->name('analytics.alerts');
+    Route::post('/predictive-analytics/refresh', [AnalyticsController::class, 'refresh'])
+        ->middleware(['permission:settings.manage', 'throttle:2,1,analytics-refresh'])->name('analytics.refresh');
 });
 
 Route::middleware(['auth', 'permission:dashboard.view'])->group(function (): void {
@@ -271,6 +277,9 @@ Route::post('/hr/attendance', [AttendanceController::class, 'store'])
     ->middleware(['auth', 'permission:attendance.manage'])
     ->name('attendance.store');
 
+Route::post('/hr/attendance/{employee}/punch', [AttendanceController::class, 'punch'])
+    ->middleware(['auth', 'permission:attendance.manage'])->name('attendance.punch');
+
 Route::middleware('auth')
     ->prefix('/hr/leave')
     ->name('leave.')
@@ -316,6 +325,7 @@ Route::middleware(['auth', 'permission:payroll.manage'])
     ->name('payroll.')
     ->group(function (): void {
         Route::post('/periods', [PayrollController::class, 'storePeriod'])->name('periods.store');
+        Route::post('/periods/{period}/approve', [PayrollController::class, 'approvePeriod'])->name('periods.approve');
         Route::get('/{payroll}/edit', [PayrollController::class, 'edit'])->name('edit');
         Route::put('/{payroll}', [PayrollController::class, 'update'])->name('update');
         Route::post('/{payroll}/paid', [PayrollController::class, 'markPaid'])->name('paid');

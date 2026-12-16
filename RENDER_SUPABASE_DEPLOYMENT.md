@@ -95,16 +95,16 @@ The verified snapshot contains no uploaded product images. If you have files fro
 
 ## 3. Configure Render
 
-1. Push the `upgrade/render-supabase` branch to the existing GitHub repository when you are ready. The push is intentionally not performed as part of this local preparation:
+1. Push the `panel-revisions` branch to the GitHub repository configured for Render when you are ready. This branch contains the latest complete application revisions and includes the Render/Supabase deployment files. The push is intentionally not performed as part of this audit. Ensure `origin` points to the intended repository before pushing:
 
    ```powershell
-   git push -u origin upgrade/render-supabase
+   git push -u origin panel-revisions
    ```
 
-2. In Render, create a **Blueprint** from the repository and select the `upgrade/render-supabase` branch. Review `render.yaml`; it creates one Free Docker web service using `Dockerfile.render`, and configures `/up` as its health check.
+2. In Render, create a **Blueprint** from the repository and select the `panel-revisions` branch. Review `render.yaml`; it creates one Free Docker web service using `Dockerfile.render`, and configures `/up` as its health check.
 3. Enter the variables marked as secrets/prompts in the Blueprint. Use the **Supabase session pooler** details, not a local database or the transaction pooler. Do not set `DB_URL`; the entrypoint intentionally requires the separate `DB_*` fields and `DB_SSLMODE=require`.
 4. Set `APP_URL` to the Render HTTPS URL if it is not already provided by the service; the entrypoint otherwise uses Render's `RENDER_EXTERNAL_URL`. Render supplies `PORT`; do not hardcode it.
-5. Deploy only after the Supabase schema, import, and private bucket are ready. Startup applies only pending migrations with `php artisan migrate --force`. Do not expose the new service while the import target is waiting for its initial data copy.
+5. Deploy only after the Supabase schema, import, and private bucket are ready. Startup applies only pending migrations with `php artisan migrate --force`; it does not run database seeders. An empty database therefore needs the approved initial-data setup before users can sign in. Do not seed an already populated database without reviewing the seeder effects, and do not expose the service while the import target is waiting for its initial data copy.
 6. Confirm the `/up` health check passes, then sign in using an existing imported account and test role-based access, inventory, and product image upload/display/delete.
 
 ### Exact Render environment variables
@@ -131,6 +131,8 @@ The verified snapshot contains no uploaded product images. If you have files fro
 | `QUEUE_CONNECTION` | `database` |
 | `FILESYSTEM_DISK` | `local` (general application disk; product images use the separate disk below) |
 | `PRODUCT_IMAGE_DISK` | `supabase` |
+| `EMPLOYEE_DOCUMENT_DISK` | `supabase` |
+| `SERVICE_ATTACHMENT_DISK` | `supabase` |
 | `AWS_ACCESS_KEY_ID` | Supabase S3 access key; secret |
 | `AWS_SECRET_ACCESS_KEY` | Supabase S3 secret key; secret |
 | `AWS_DEFAULT_REGION` | Region shown in Supabase S3 settings |
@@ -138,9 +140,16 @@ The verified snapshot contains no uploaded product images. If you have files fro
 | `AWS_ENDPOINT` | S3 endpoint shown by Supabase, typically `https://<project-ref>.storage.supabase.co/storage/v1/s3` |
 | `AWS_USE_PATH_STYLE_ENDPOINT` | `true` |
 | `RUN_MIGRATIONS` | `true` |
-| `MAIL_MAILER` | `log` until an SMTP provider is configured |
+| `MAIL_MAILER` | `smtp` |
+| `MAIL_SCHEME` | SMTP provider scheme, commonly `smtp` |
+| `MAIL_HOST` | SMTP provider host; secret/provider-specific configuration |
+| `MAIL_PORT` | SMTP provider port, commonly `587` |
+| `MAIL_USERNAME` | SMTP username; secret |
+| `MAIL_PASSWORD` | SMTP password; secret |
+| `MAIL_FROM_ADDRESS` | Verified sender address |
+| `MAIL_FROM_NAME` | `UBMS` |
 
-Do not set `PORT` manually. If password-reset emails are required, configure a real SMTP provider in Render; with `MAIL_MAILER=log`, reset messages are logged rather than delivered.
+Do not set `PORT` manually. Configure a real SMTP provider in Render before relying on password-reset emails. Production defaults to SMTP, and the failover configuration does not log mail, so delivery failures do not expose password-reset links in application logs.
 
 ## 4. GitHub upload and redeploy
 
@@ -150,10 +159,10 @@ After reviewing the staged diff and confirming it contains no secrets:
 
 ```powershell
 git status --short
-git add -A
+git add render.yaml RENDER_SUPABASE_DEPLOYMENT.md
 git diff --cached --stat
-git commit -m "Prepare Render and Supabase deployment"
-git push -u origin upgrade/render-supabase
+git commit -m "Point Render deployment to latest system branch"
+git push -u origin panel-revisions
 ```
 
 Render can auto-deploy later commits on the configured branch. For an existing Render service, review its environment variables before redeploying; never run destructive database commands to fix a failed deployment.

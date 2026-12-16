@@ -36,7 +36,7 @@ class UserController extends Controller
                 ->orderBy('name')
                 ->paginate(15)
                 ->withQueryString(),
-            'roles' => Role::query()->where('name', '!=', 'technician')->orderBy('label')->get(),
+            'roles' => Role::query()->whereIn('name', ['administrator', 'cashier'])->orderBy('label')->get(),
             'search' => $search,
             'activeUserCount' => User::query()->where('is_active', true)->count(),
             'administratorCount' => $this->activeAdministratorQuery()->count(),
@@ -97,7 +97,7 @@ class UserController extends Controller
                 abort(403, 'You cannot deactivate your own administrator account or remove its administrator role.');
             }
 
-            $this->ensureAssignableRoles($validated['role_ids']);
+            $this->ensureAssignableRoles($validated['role_ids'], $lockedUser);
 
             if ($wasActiveAdministrator && ! $willBeActiveAdministrator && $this->activeAdministratorQuery()->count() <= 1) {
                 abort(403, 'The last active administrator account cannot be deactivated or demoted.');
@@ -116,6 +116,13 @@ class UserController extends Controller
             $lockedUser->save();
             $lockedUser->roles()->sync($validated['role_ids']);
 
+            if (! $lockedUser->is_active && config('session.driver') === 'database') {
+                DB::connection(config('session.connection'))
+                    ->table(config('session.table'))
+                    ->where('user_id', $lockedUser->id)
+                    ->delete();
+            }
+
             $this->logChange($request, $lockedUser, 'admin.user_updated');
         });
 
@@ -132,12 +139,17 @@ class UserController extends Controller
     /**
      * @param  list<int|string>  $roleIds
      */
-    private function ensureAssignableRoles(array $roleIds): void
+    private function ensureAssignableRoles(array $roleIds, ?User $account = null): void
     {
         if (Role::query()->whereKey($roleIds)->where('name', 'technician')->exists()) {
             throw ValidationException::withMessages([
                 'role_ids' => 'Technicians are employee positions and cannot be assigned as login roles.',
             ]);
+        }
+        $legacyRoles = $account?->roles()->pluck('roles.id')->all() ?? [];
+        if (Role::query()->whereKey($roleIds)->whereNotIn('name', ['administrator', 'cashier'])
+            ->whereNotIn('id', $legacyRoles)->exists()) {
+            throw ValidationException::withMessages(['role_ids' => 'New role assignments must be Admin or Cashier.']);
         }
     }
 

@@ -24,7 +24,9 @@ use App\Models\ServiceJobInstalledUnit;
 use App\Models\ServiceJobUpdate;
 use App\Models\ServicePartUsed;
 use App\Models\SystemSetting;
+use App\Models\User;
 use App\Observers\AnalyticsSummaryObserver;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\View as ViewInstance;
@@ -44,6 +46,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        ResetPassword::createUrlUsing(fn (User $user, string $token): string => rtrim(
+            (string) config('app.url'),
+            '/',
+        ).route('password.reset', [
+            'token' => $token,
+            'email' => $user->getEmailForPasswordReset(),
+        ], false));
+
         foreach ([
             ActivityLog::class,
             Attendance::class,

@@ -112,44 +112,34 @@
     <script>
         const financeOverview = document.querySelector('[data-finance-overview-url]');
         const financeAmount = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        let financeRefreshActive = false;
+        const financeFields = Array.from(financeOverview.querySelectorAll('[data-finance-value]'));
 
-        const refreshFinanceSummary = async () => {
-            if (document.visibilityState !== 'visible' || financeRefreshActive) {
-                return;
-            }
-
-            financeRefreshActive = true;
-            try {
+        document.addEventListener('DOMContentLoaded', () => {
+            window.pollVisible(async (signal) => {
                 const response = await fetch(financeOverview.dataset.financeOverviewUrl, {
                     headers: { Accept: 'application/json' },
                     cache: 'no-store',
                     credentials: 'same-origin',
+                    signal,
                 });
                 if (!response.ok) {
                     throw new Error(`Finance summary refresh failed with HTTP ${response.status}.`);
                 }
 
                 const summary = await response.json();
-                Object.entries(summary).forEach(([key, value]) => {
-                    const target = document.querySelector(`[data-finance-value="${key}"]`);
-                    if (target) {
-                        target.textContent = `₱${financeAmount.format(Number(value))}`;
+                let changed = false;
+                for (const field of financeFields) {
+                    const value = `₱${financeAmount.format(Number(summary[field.dataset.financeValue]))}`;
+                    if (field.textContent !== value) {
+                        field.textContent = value;
+                        changed = true;
                     }
-                });
-            } catch (error) {
-                console.error('Unable to refresh the finance summary.', error);
-            } finally {
-                financeRefreshActive = false;
-            }
-        };
-
-        window.setInterval(refreshFinanceSummary, 10000);
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
-                refreshFinanceSummary();
-            }
+                }
+                return changed;
+            });
         });
     </script>
     </div>
+
+    <x-analytics.module module="finance" />
 @endsection

@@ -22,9 +22,11 @@ class ForgotPasswordLinkController extends Controller
             'email' => ['required', 'email', 'max:254'],
         ]);
 
-        Password::sendResetLink([
-            'email' => Str::lower(trim($validated['email'])),
-        ]);
+        if (! (app()->isProduction() && config('mail.default') === 'log')) {
+            Password::sendResetLink([
+                'email' => Str::lower(trim($validated['email'])),
+            ]);
+        }
 
         return back()->with('status', 'If an account exists for that email, a password reset link will be sent.');
     }

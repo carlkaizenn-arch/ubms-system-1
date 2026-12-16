@@ -6,6 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Dashboard') · {{ $companyProfile['company_name'] }} UBMS</title>
     <link rel="stylesheet" href="{{ asset('css/ubms.css').'?v='.filemtime(public_path('css/ubms.css')) }}">
+    <script defer src="{{ asset('js/workspace.js').'?v='.filemtime(public_path('js/workspace.js')) }}"></script>
 </head>
 <body class="app-page">
     <div class="app-frame">
@@ -82,6 +83,9 @@
                             <a class="side-sublink {{ request()->routeIs('finance.reports') ? 'is-active' : '' }}" href="{{ route('finance.reports') }}" @if (request()->routeIs('finance.reports')) aria-current="page" @endif><span class="finance-subnav-icon" aria-hidden="true">▥</span><span class="finance-subnav-label">Reports</span></a>
                         </nav>
                     </details>
+                @endif
+                @if (app(\App\Services\Analytics\PredictionReader::class)->modules(auth()->user()) !== [])
+                    <a class="side-link {{ request()->routeIs('analytics.*') ? 'is-active' : '' }}" href="{{ route('analytics.index') }}" @if (request()->routeIs('analytics.*')) aria-current="page" @endif><span class="nav-icon" aria-hidden="true">↗</span><span class="side-link-label">Predictive Analytics</span></a>
                 @endif
                 @if (auth()->user()->hasPermission('users.manage'))
                     <a class="side-link {{ request()->routeIs('admin.users.*') ? 'is-active' : '' }}" href="{{ route('admin.users.index') }}" @if (request()->routeIs('admin.users.*')) aria-current="page" @endif><span class="nav-icon" aria-hidden="true">♙</span><span class="side-link-label">User administration</span></a>

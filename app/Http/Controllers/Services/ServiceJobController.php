@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\Customer;
 use App\Models\Employee;
+use App\Models\EmployeeServiceFeeEarning;
 use App\Models\LeaveRequest;
 use App\Models\Payment;
 use App\Models\Product;
@@ -92,11 +93,13 @@ class ServiceJobController extends Controller
             'status' => ['nullable', 'string', 'in:all,pending,assigned,scheduled,diagnosed,in_progress,waiting_for_parts,service_finished,awaiting_payment,completed,sales_order_created,closed,released,cancelled'],
             'job_type' => ['nullable', 'string', 'in:all,repair,installation'],
             'scheduled_date' => ['nullable', 'date'],
+            'technician' => ['nullable', 'integer', 'min:1'],
         ]);
         $search = trim($filters['search'] ?? '');
         $status = $filters['status'] ?? 'all';
         $jobType = $filters['job_type'] ?? 'all';
         $scheduledDate = $filters['scheduled_date'] ?? null;
+        $technicianId = $request->user()->hasPermission('services.assign') ? ($filters['technician'] ?? null) : null;
         $jobs = ServiceJob::query()
             ->with(['customer', 'service', 'assignments' => fn ($query) => $query
                 ->with(['technician', 'employee'])
@@ -113,6 +116,8 @@ class ServiceJobController extends Controller
             ->when($status !== 'all', fn (Builder $query) => $query->where('status', $status))
             ->when($jobType !== 'all', fn (Builder $query) => $query->where('job_type', $jobType))
             ->when($scheduledDate !== null, fn (Builder $query) => $query->whereDate('scheduled_at', $scheduledDate))
+            ->when($technicianId, fn (Builder $query) => $query
+                ->whereHas('assignments', fn (Builder $assignment) => $assignment->where('employee_id', $technicianId)))
             ->orderByDesc('id')
             ->paginate(15)
             ->withQueryString();
@@ -130,10 +135,13 @@ class ServiceJobController extends Controller
             'status' => $status,
             'jobType' => $jobType,
             'scheduledDate' => $scheduledDate,
-            'pendingJobCount' => ServiceJob::query()->whereIn('status', ['pending', 'assigned'])->count(),
-            'ongoingJobCount' => ServiceJob::query()->whereIn('status', ['scheduled', 'diagnosed', 'in_progress', 'waiting_for_parts'])->count(),
-            'awaitingPaymentCount' => ServiceJob::query()->whereIn('status', ['awaiting_payment', 'sales_order_created'])->count(),
-            'completedJobCount' => ServiceJob::query()->whereIn('status', ['completed', 'closed', 'released'])->count(),
+            'technicianId' => $technicianId,
+            'serviceFees' => $technicianId && $request->user()->hasPermission('payroll.view')
+                ? EmployeeServiceFeeEarning::query()->where('employee_id', $technicianId)
+                    ->with(['serviceJob:id,job_number', 'payroll:id,payment_status'])
+                    ->orderByDesc('completed_at')->orderByDesc('id')->paginate(15, ['*'], 'fee_page')->withQueryString()
+                : null,
+            ...$this->jobStatusCounts(),
             'availableTechnicianCount' => $technicians->where('is_available', true)->count(),
             'availableInstallerCount' => $installers->where('is_available', true)->count(),
             'technicians' => $technicians,
@@ -164,17 +172,29 @@ class ServiceJobController extends Controller
         $installers = $this->serviceEmployeeRoster('INSTALLER');
 
         return response()->json([
-            'pendingJobCount' => ServiceJob::query()->whereIn('status', ['pending', 'assigned'])->count(),
-            'ongoingJobCount' => ServiceJob::query()->whereIn('status', ['scheduled', 'diagnosed', 'in_progress', 'waiting_for_parts'])->count(),
-            'awaitingPaymentCount' => ServiceJob::query()->whereIn('status', ['awaiting_payment', 'sales_order_created'])->count(),
-            'completedJobCount' => ServiceJob::query()
-                ->whereIn('status', ['completed', 'closed', 'released'])
-                ->count(),
+            ...$this->jobStatusCounts(),
             'availableTechnicianCount' => $technicians->where('is_available', true)->count(),
             'availableInstallerCount' => $installers->where('is_available', true)->count(),
             'changedJobs' => $changedJobs,
             'cursor' => $cursor->toIso8601String(),
         ]);
+    }
+
+    /** @return array<string, int> */
+    private function jobStatusCounts(): array
+    {
+        $counts = ServiceJob::query()->toBase()
+            ->select('status')
+            ->selectRaw('COUNT(*) as job_count')
+            ->groupBy('status')
+            ->pluck('job_count', 'status');
+
+        return [
+            'pendingJobCount' => (int) $counts->only(['pending', 'assigned'])->sum(),
+            'ongoingJobCount' => (int) $counts->only(['scheduled', 'diagnosed', 'in_progress', 'waiting_for_parts'])->sum(),
+            'awaitingPaymentCount' => (int) $counts->only(['awaiting_payment', 'sales_order_created'])->sum(),
+            'completedJobCount' => (int) $counts->only(['completed', 'closed', 'released'])->sum(),
+        ];
     }
 
     public function create(): View

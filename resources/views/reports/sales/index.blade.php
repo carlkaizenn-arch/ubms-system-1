@@ -37,6 +37,16 @@
             <small>For the selected period</small>
         </article>
         <article>
+            <span class="sales-report-stat-label">GROSS PROFIT</span>
+            <strong data-report-field="gross-profit">₱{{ number_format($grossProfit, 2) }}</strong>
+            <small>Sales subtotal less recorded goods costs</small>
+        </article>
+        <article>
+            <span class="sales-report-stat-label">COLLECTED INCOME</span>
+            <strong data-report-field="collected-income">₱{{ number_format($collectedIncome, 2) }}</strong>
+            <small>Completed payments in the period</small>
+        </article>
+        <article>
             <span class="sales-report-stat-label">SALES TOTAL</span>
             <strong data-report-field="sales-total">₱{{ number_format((float) $salesTotal, 2) }}</strong>
             <small>Completed transactions only</small>
@@ -60,16 +70,17 @@
             </div>
             <div class="table-scroll">
                 <table class="data-table sales-report-table">
-                    <thead><tr><th>Date</th><th>Completed sales</th><th>Sales total</th></tr></thead>
+                    <thead><tr><th>Date</th><th>Completed sales</th><th>Sales total</th><th>Gross profit</th></tr></thead>
                     <tbody data-report-rows="daily-sales">
                         @forelse ($dailySales as $day)
                             <tr>
                                 <td>{{ \Carbon\CarbonImmutable::parse($day->sale_date)->format('M j, Y') }}</td>
                                 <td>{{ number_format($day->sale_count) }}</td>
                                 <td><strong>₱{{ number_format((float) $day->sales_total, 2) }}</strong></td>
+                                <td>₱{{ number_format((float) $day->gross_profit, 2) }}</td>
                             </tr>
                         @empty
-                            <tr><td class="table-empty" colspan="3">No completed sales for this period.</td></tr>
+                            <tr><td class="table-empty" colspan="4">No completed sales for this period.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -145,7 +156,7 @@
         });
 
         const reportMoney = (value) => `₱${reportAmount.format(Number(value))}`;
-        const reportCells = (rows, selector, emptyMessage, columns, strongColumns = []) => {
+        const reportCells = (rows, selector, emptyMessage, columns, strongColumns = [], columnCount = 3) => {
             const body = document.querySelector(selector);
             const fragment = document.createDocumentFragment();
 
@@ -153,7 +164,7 @@
                 const row = document.createElement('tr');
                 const cell = document.createElement('td');
                 cell.className = 'table-empty';
-                cell.colSpan = columns.length;
+                cell.colSpan = columnCount;
                 cell.textContent = emptyMessage;
                 row.append(cell);
                 fragment.append(row);
@@ -180,27 +191,29 @@
             body.replaceChildren(fragment);
         };
 
-        let salesReportRequestActive = false;
-        const refreshSalesReport = async () => {
-            if (document.visibilityState !== 'visible' || salesReportRequestActive) {
-                return;
-            }
-
-            salesReportRequestActive = true;
-            try {
+        let lastReport = '';
+        document.addEventListener('DOMContentLoaded', () => {
+            window.pollVisible(async (signal) => {
                 const response = await fetch(salesReportUrl, {
                     headers: { Accept: 'application/json' },
                     cache: 'no-store',
                     credentials: 'same-origin',
+                    signal,
                 });
                 if (!response.ok) {
                     throw new Error(`Sales report refresh failed with HTTP ${response.status}.`);
                 }
 
-                const data = await response.json();
+                const report = await response.text();
+                if (report === lastReport) {
+                    return false;
+                }
+                const data = JSON.parse(report);
                 document.querySelector('[data-report-field="sale-count"]').textContent = reportCount.format(data.saleCount);
                 document.querySelector('[data-report-field="sales-total"]').textContent = reportMoney(data.salesTotal);
                 document.querySelector('[data-report-field="average-sale"]').textContent = reportMoney(data.averageSale);
+                document.querySelector('[data-report-field="gross-profit"]').textContent = reportMoney(data.grossProfit);
+                document.querySelector('[data-report-field="collected-income"]').textContent = reportMoney(data.collectedIncome);
                 document.querySelector('[data-report-field="daily-sales-count"]').textContent = `${reportCount.format(data.dailySales.length)} days`;
                 document.querySelector('[data-report-field="payment-count"]').textContent = `${reportCount.format(data.paymentBreakdown.reduce((total, payment) => total + payment.payment_count, 0))} payments`;
                 document.querySelector('[data-report-field="top-product-count"]').textContent = `Top ${reportCount.format(data.topProducts.length)}`;
@@ -209,7 +222,8 @@
                     reportDate.format(new Date(`${day.sale_date}T00:00:00Z`)),
                     reportCount.format(day.sale_count),
                     reportMoney(day.sales_total),
-                ], [2]);
+                    reportMoney(day.gross_profit),
+                ], [2], 4);
                 reportCells(data.paymentBreakdown, '[data-report-rows="payments"]', 'No completed payments for this period.', (payment) => [
                     payment.method.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()),
                     reportCount.format(payment.payment_count),
@@ -220,18 +234,11 @@
                     reportQuantity.format(product.quantity_sold),
                     reportMoney(product.sales_total),
                 ], [0, 2]);
-            } catch (error) {
-                console.error('Unable to refresh the sales report.', error);
-            } finally {
-                salesReportRequestActive = false;
-            }
-        };
-
-        window.setInterval(refreshSalesReport, 10000);
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
-                refreshSalesReport();
-            }
+                lastReport = report;
+                return true;
+            });
         });
     </script>
+
+    <x-analytics.module module="sales" />
 @endsection

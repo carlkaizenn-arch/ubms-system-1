@@ -1,10 +1,13 @@
 <?php
 
+use App\Services\Analytics\AnalyticsGenerator;
+
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Symfony\Component\Console\Command\Command;
@@ -12,6 +15,12 @@ use Symfony\Component\Console\Command\Command;
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Artisan::command('analytics:generate', function (AnalyticsGenerator $generator): void {
+    $this->info($generator->generate() ? 'Analytics snapshot generated.' : 'An analytics generation is already running.');
+})->purpose('Generate and publish a predictive analytics snapshot');
+
+Schedule::command('analytics:generate')->dailyAt('02:00')->timezone(config('app.business_timezone'))->withoutOverlapping();
 
 Artisan::command('ubms:make-admin {name} {email}', function (): int {
     $name = trim((string) $this->argument('name'));

@@ -20,4 +20,6 @@
         </div>
     </section>
     </div>
+
+    <x-analytics.module module="refunds" />
 @endsection

@@ -3,6 +3,8 @@
 @section('title', 'Payroll')
 
 @section('content')
+    <div data-panel-region="payroll">
+    <p data-panel-status role="status" hidden></p>
     <section class="page-heading">
         <div>
             <p class="eyebrow">HUMAN RESOURCES · PAYROLL</p>
@@ -48,7 +50,9 @@
                     <div><span class="panel-kicker">SEMI-MONTHLY</span><h2>Create payroll period</h2></div>
                 </div>
                 <p class="muted-copy">Basic salary is split into two cutoffs. The second cutoff receives any rounding cent so both add up to the monthly salary.</p>
-                <form method="POST" action="{{ route('payroll.periods.store') }}" class="payroll-form">
+                <button type="button" class="button button-primary" data-panel-open="generate-payroll">Generate payroll</button>
+                <dialog id="generate-payroll" class="panel panel-dialog" aria-label="Generate payroll">
+                <form method="POST" action="{{ route('payroll.periods.store') }}" class="payroll-form" data-panel-submit data-panel-follow>
                     @csrf
                     <div class="payroll-form-grid">
                         <label>Period starts<input type="date" name="starts_on" value="{{ old('starts_on', now()->day <= 15 ? now()->copy()->startOfMonth()->toDateString() : now()->copy()->day(16)->toDateString()) }}" required></label>
@@ -56,7 +60,10 @@
                         <label>Pay date <span class="optional">(optional)</span><input type="date" name="pay_date" value="{{ old('pay_date') }}"></label>
                     </div>
                     <button class="button button-primary" type="submit">Generate payroll</button>
+                    <button class="button button-secondary" type="button" data-panel-close>Cancel</button>
+                    <p data-panel-error role="alert" hidden></p>
                 </form>
+                </dialog>
             </article>
 
         </section>
@@ -121,8 +128,20 @@
         <section class="panel payroll-panel">
             <div class="payroll-section-heading">
                 <div><span class="panel-kicker">PERIOD DETAILS</span><h2>{{ $selectedPeriod->name }}</h2></div>
-                <span class="status-badge {{ $selectedPeriod->status === 'paid' ? 'status-active' : 'status-inactive' }}">{{ ucfirst($selectedPeriod->status) }}</span>
+                <span class="status-badge {{ $selectedPeriod->status === 'paid' || $selectedPeriod->approved_at ? 'status-active' : 'status-inactive' }}">{{ $selectedPeriod->status === 'draft' && $selectedPeriod->approved_at ? 'Approved' : ucfirst($selectedPeriod->status) }}</span>
             </div>
+            @if ($selectedPeriod->status === 'draft' && ! $selectedPeriod->approved_at && $canManage && auth()->user()->hasRole('administrator'))
+                <button type="button" class="button button-primary" data-panel-open="approve-payroll-period">Approve payroll period</button>
+                <dialog id="approve-payroll-period" class="panel panel-dialog" aria-label="Approve payroll period">
+                    <form method="POST" action="{{ route('payroll.periods.approve', $selectedPeriod) }}" data-panel-submit data-panel-follow>
+                        @csrf
+                        <p>Approve the reviewed payroll for {{ $selectedPeriod->name }}.</p>
+                        <button type="submit" class="button button-primary">Approve period</button>
+                        <button type="button" class="button button-secondary" data-panel-close>Cancel</button>
+                        <p data-panel-error role="alert" hidden></p>
+                    </form>
+                </dialog>
+            @endif
             <div class="table-scroll">
                 <table class="data-table payroll-table">
                     <thead>
@@ -215,4 +234,5 @@
     </section>
 
     <p class="payroll-disclaimer">SSS, PhilHealth, Pag-IBIG, and semi-monthly withholding tax are calculated automatically from monthly basic salary and payroll earnings. All entered allowances are treated as taxable; verify non-taxable pay and annual tax reconciliation with your payroll accountant. Employer shares do not reduce employee net pay. Verify current agency schedules before remitting contributions.</p>
+    </div>
 @endsection

@@ -570,6 +570,9 @@ class PayrollController extends Controller
                 );
             }
             $this->storeStatutoryDetails($lockedPayroll, $statutory, $calculations);
+            if ($period->approved_at !== null) {
+                $period->update(['approved_by' => null, 'approved_at' => null]);
+            }
 
             $this->logActivity($request, 'hr.payroll_calculated', $lockedPayroll, [
                 'gross_pay' => $lockedPayroll->gross_pay,
@@ -585,6 +588,45 @@ class PayrollController extends Controller
         return redirect()
             ->route('payroll.index', ['year' => $payroll->period->starts_on->year, 'period_id' => $payroll->payroll_period_id])
             ->with('status', 'Payroll calculation saved.');
+    }
+
+    public function approvePeriod(
+        Request $request,
+        PayrollPeriod $period,
+        PayrollCalculationService $calculations,
+        AttendancePayrollCalculator $attendancePayroll,
+    ): RedirectResponse {
+        abort_unless($request->user()->hasRole('administrator'), 403);
+        DB::transaction(function () use ($request, $period, $calculations, $attendancePayroll): void {
+            $period = PayrollPeriod::query()->lockForUpdate()->findOrFail($period->id);
+            if ($period->approved_at !== null) {
+                return;
+            }
+            $payrolls = $period->payrolls()->with(['employee', 'details'])->get();
+            if ($period->status !== 'draft' || $payrolls->isEmpty()) {
+                throw ValidationException::withMessages(['payroll' => 'Generate a draft payroll before approving it.']);
+            }
+            $employees = new Collection($payrolls->pluck('employee')->all());
+            $salarySnapshots = $payrolls->mapWithKeys(function (Payroll $payroll) use ($calculations): array {
+                $basic = $payroll->details->where('component_type', 'earning')->firstWhere('description', 'Basic pay');
+
+                return [$payroll->employee_id => $calculations->toCents($basic?->calculation_data['monthly_salary'] ?? $payroll->employee->basic_salary)];
+            })->all();
+            $attendance = $attendancePayroll->calculateForEmployees($employees, $period, false, $salarySnapshots);
+            foreach ($payrolls->where('payment_status', 'unpaid') as $payroll) {
+                $current = $attendance[$payroll->employee_id];
+                $saved = $payroll->details->firstWhere('component_type', 'attendance_summary')?->calculation_data;
+                if (! $current['complete'] || ($saved['snapshot_hash'] ?? null) !== $current['summary']['snapshot_hash']
+                    || ! $payroll->details->contains('component_type', 'employer_contribution') || (float) $payroll->net_pay < 0) {
+                    throw ValidationException::withMessages(['payroll' => 'Complete and recalculate the affected draft payroll before approving the period.']);
+                }
+            }
+            $period->update(['approved_by' => $request->user()->id, 'approved_at' => now()]);
+            $this->logActivity($request, 'hr.payroll_period_approved', $period, ['employee_count' => $payrolls->count()]);
+        });
+
+        return redirect()->route('payroll.index', ['year' => $period->starts_on->year, 'period_id' => $period->id])
+            ->with('status', 'Payroll period approved.');
     }
 
     public function markPaid(
@@ -832,7 +874,7 @@ class PayrollController extends Controller
                 'reversed_by' => $request->user()->id,
                 'reversal_reason' => $validated['reversal_reason'],
             ]);
-            $period->update(['status' => 'draft']);
+            $period->update(['status' => 'draft', 'approved_by' => null, 'approved_at' => null]);
             $this->logActivity($request, 'hr.payroll_reversed', $lockedPayroll, [
                 'reason' => $validated['reversal_reason'],
                 'cash_advance_repayments_reversed' => $repayments->count(),

@@ -13,10 +13,13 @@ use Illuminate\View\View;
 
 class SupplierController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $filters = $request->validate(['supplier' => ['nullable', 'integer', 'min:1']]);
+
         return view('purchasing.suppliers.index', [
-            'suppliers' => Supplier::query()->orderBy('name')->paginate(20),
+            'suppliers' => Supplier::query()->when(isset($filters['supplier']), fn ($query) => $query->whereKey($filters['supplier']))
+                ->orderBy('name')->paginate(20)->withQueryString(),
         ]);
     }
 

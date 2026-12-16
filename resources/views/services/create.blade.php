@@ -231,6 +231,7 @@
         let lastAutofilledAddress = '';
         let lastAutofilledContact = '';
         let availabilityRequest = 0;
+        let availabilityController;
 
         const businessMinute = () => {
             const parts = new Intl.DateTimeFormat('en-CA', {
@@ -361,6 +362,7 @@
 
         const refreshAvailableEmployees = async () => {
             const requestId = ++availabilityRequest;
+            availabilityController?.abort();
             const jobType = jobTypeSelect.value;
             const picker = personnelPickers[jobType];
             const availabilityUrl = serviceJobForm.dataset.availabilityUrl;
@@ -394,9 +396,12 @@
                 query.set('service_id', serviceCatalogSelection.value);
             }
 
+            const controller = new AbortController();
+            availabilityController = controller;
             try {
                 const response = await fetch(`${availabilityUrl}?${query.toString()}`, {
                     headers: { Accept: 'application/json' },
+                    signal: controller.signal,
                 });
                 if (!response.ok) {
                     throw new Error(`Employee availability request failed with HTTP ${response.status}`);
@@ -445,13 +450,17 @@
                 delete picker.dataset.oldEmployees;
                 filterPersonnelCards(picker);
             } catch (error) {
-                if (requestId === availabilityRequest) {
+                if (!controller.signal.aborted && requestId === availabilityRequest) {
                     options.replaceChildren();
                     const message = document.createElement('p');
                     message.className = 'muted-copy';
                     message.textContent = 'Availability could not be checked. Try again or leave the job pending assignment.';
                     options.append(message);
                     console.error('Unable to load service employee availability.', error);
+                }
+            } finally {
+                if (availabilityController === controller) {
+                    availabilityController = null;
                 }
             }
         };

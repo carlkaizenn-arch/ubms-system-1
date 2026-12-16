@@ -3,6 +3,18 @@ set -eu
 
 cd /app
 
+# Render cron services use the same image without starting Apache or running migrations.
+if [ "$#" -eq 1 ]; then
+    case "$1" in
+        analytics-generate)
+            exec su -s /bin/sh -c 'exec php artisan analytics:generate --no-interaction' www-data
+            ;;
+        analytics-queue)
+            exec su -s /bin/sh -c 'exec php artisan queue:work analytics --queue=analytics --stop-when-empty --timeout=600 --tries=2 --no-interaction' www-data
+            ;;
+    esac
+fi
+
 if [ "$#" -ne 1 ] || [ "$1" != "render-start" ]; then
     echo "Use the Dockerfile's default Render start command." >&2
     exit 1
