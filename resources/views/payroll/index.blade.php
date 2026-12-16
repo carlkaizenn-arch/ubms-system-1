@@ -130,7 +130,7 @@
                 <div><span class="panel-kicker">PERIOD DETAILS</span><h2>{{ $selectedPeriod->name }}</h2></div>
                 <span class="status-badge {{ $selectedPeriod->status === 'paid' || $selectedPeriod->approved_at ? 'status-active' : 'status-inactive' }}">{{ $selectedPeriod->status === 'draft' && $selectedPeriod->approved_at ? 'Approved' : ucfirst($selectedPeriod->status) }}</span>
             </div>
-            @if ($selectedPeriod->status === 'draft' && ! $selectedPeriod->approved_at && $canManage && auth()->user()->hasRole('administrator'))
+            @if ($selectedPeriod->status === 'draft' && ! $selectedPeriod->approved_at && auth()->user()->hasPermission('payroll.approve'))
                 <button type="button" class="button button-primary" data-panel-open="approve-payroll-period">Approve payroll period</button>
                 <dialog id="approve-payroll-period" class="panel panel-dialog" aria-label="Approve payroll period">
                     <form method="POST" action="{{ route('payroll.periods.approve', $selectedPeriod) }}" data-panel-submit data-panel-follow>

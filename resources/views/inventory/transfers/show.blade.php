@@ -20,13 +20,14 @@
                 @foreach ($transfer->items as $item)<tr><td>{{ $item->product->sku }}</td><td><strong>{{ $item->product->name }}</strong></td><td>{{ $item->product->unit->abbreviation }}</td><td>{{ number_format((float) $item->quantity, 3) }}</td></tr>@endforeach
             </tbody></table></div>
         </section>
-        @if (auth()->user()->hasPermission('inventory.manage'))
+        @if (auth()->user()->hasPermission('inventory.manage') || ($transfer->status === 'pending' && auth()->user()->hasPermission('inventory.transfer.approve')))
             <section class="panel transfer-actions">
                 <div class="panel-heading"><div><span class="panel-kicker">WORKFLOW</span><h2>Transfer actions</h2></div></div>
                 <div class="transfer-action-row">
-                    @if ($transfer->status === 'pending')
+                    @if ($transfer->status === 'pending' && auth()->user()->hasPermission('inventory.transfer.approve'))
                         <form method="POST" action="{{ route('inventory.transfers.approve', $transfer) }}">@csrf<button class="button button-primary" type="submit">Approve transfer</button></form>
                     @endif
+                    @if (auth()->user()->hasPermission('inventory.manage'))
                     @if ($transfer->status === 'approved')
                         <form method="POST" action="{{ route('inventory.transfers.dispatch', $transfer) }}" onsubmit="return confirm('Dispatch this transfer and deduct stock from the source warehouse?')">@csrf<button class="button button-primary" type="submit">Dispatch stock</button></form>
                     @endif
@@ -43,6 +44,7 @@
                     @endif
                     @if (in_array($transfer->status, ['completed', 'cancelled'], true))
                         <p class="muted-copy">This transfer is closed. No more stock actions are available.</p>
+                    @endif
                     @endif
                 </div>
                 @if ($transfer->status === 'cancelled')

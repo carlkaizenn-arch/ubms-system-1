@@ -8,12 +8,6 @@
             <h1>Predictive Analytics</h1>
             <p data-analytics-generated>{{ $generatedAt ? 'Last generated '.$generatedAt : 'Not generated yet' }}</p>
         </div>
-        @if (auth()->user()->hasPermission('settings.manage'))
-            <form method="POST" action="{{ route('analytics.refresh') }}">
-                @csrf
-                <button class="button button-primary">Refresh predictions</button>
-            </form>
-        @endif
     </section>
     @if (session('status'))
         <p class="notice notice-success" role="status">{{ session('status') }}</p>
@@ -53,7 +47,7 @@
         @if ($activeTab === 'service-jobs' && ! auth()->user()->hasPermission('services.assign'))
             <p class="panel-footnote analytics-availability">Viewing next week’s workload requires technician assignment permission. <a class="table-action" href="{{ route('services.index') }}">View service job history</a></p>
         @elseif ($missing->isNotEmpty())
-            <p class="panel-footnote analytics-availability">These forecasts need {{ $missing->map(fn ($metric) => $requirements[$activeTab][$metric])->unique()->join(', ', ' and ') }}. Generate a new snapshot once that history is recorded.</p>
+            <p class="panel-footnote analytics-availability">These forecasts need {{ $missing->map(fn ($metric) => $requirements[$activeTab][$metric])->unique()->join(', ', ' and ') }}. Results appear after a snapshot uses that history.</p>
         @endif
     </section>
     <details class="panel analytics-module analytics-advanced">

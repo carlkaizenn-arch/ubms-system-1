@@ -1,4 +1,65 @@
 (() => {
+    const sidebar = document.getElementById('sidebar');
+    const navigation = sidebar?.querySelector('[data-sidebar-user]');
+    const menuButton = document.querySelector('.mobile-menu');
+    const backdrop = document.querySelector('.sidebar-backdrop');
+    if (navigation && menuButton && backdrop) {
+        const mobile = window.matchMedia('(max-width: 760px)');
+        const setDrawer = (open) => {
+            sidebar.classList.toggle('is-open', open);
+            menuButton.setAttribute('aria-expanded', String(open));
+            menuButton.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+        };
+        setDrawer(!mobile.matches);
+        mobile.addEventListener('change', () => setDrawer(!mobile.matches));
+        menuButton.addEventListener('click', () => setDrawer(!sidebar.classList.contains('is-open')));
+        const closeDrawer = () => {
+            setDrawer(false);
+            menuButton.focus();
+        };
+        backdrop.addEventListener('click', closeDrawer);
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && mobile.matches && sidebar.classList.contains('is-open')) {
+                closeDrawer();
+            }
+        });
+        const key = `ubms.sidebar.${navigation.dataset.sidebarUser}`;
+        const sections = [...navigation.querySelectorAll('[data-sidebar-section]')];
+        const groups = [...navigation.querySelectorAll('[data-sidebar-group]')];
+        let saved = {};
+        try {
+            saved = JSON.parse(localStorage.getItem(key) || '{}') || {};
+        } catch {}
+        for (const section of sections) {
+            section.open = section.hasAttribute('data-sidebar-active')
+                || saved.sections?.[section.dataset.sidebarSection] !== false;
+        }
+        const group = groups.find((item) => item.hasAttribute('data-sidebar-active'))
+            ?? groups.find((item) => item.dataset.sidebarGroup === saved.group);
+        if (group) group.open = true;
+        navigation.addEventListener('toggle', (event) => {
+            if (!(event.target.matches('[data-sidebar-section], [data-sidebar-group]'))) return;
+            if (event.target.open && event.target.matches('[data-sidebar-group]')) {
+                for (const other of groups) {
+                    if (other !== event.target) other.open = false;
+                }
+            }
+        }, true);
+        navigation.addEventListener('click', (event) => {
+            const disclosure = event.target.closest('summary')?.parentElement;
+            if (!disclosure?.matches('[data-sidebar-section], [data-sidebar-group]')) return;
+            const willOpen = !disclosure.open;
+            if (disclosure.hasAttribute('data-sidebar-section')) {
+                saved.sections = { ...saved.sections, [disclosure.dataset.sidebarSection]: willOpen };
+            } else {
+                saved.group = willOpen ? disclosure.dataset.sidebarGroup : null;
+            }
+            try {
+                localStorage.setItem(key, JSON.stringify(saved));
+            } catch {}
+        });
+    }
+
     const refreshInterval = 10000;
     const idleInterval = 30000;
 

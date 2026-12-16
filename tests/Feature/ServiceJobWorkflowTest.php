@@ -964,7 +964,7 @@ class ServiceJobWorkflowTest extends TestCase
         $this->assertSame('0.00', $job->service_price);
     }
 
-    public function test_service_now_uses_the_current_business_time_and_customer_sidebar_is_admin_only(): void
+    public function test_service_now_uses_the_current_business_time_and_cashiers_can_open_customers(): void
     {
         $cashier = $this->userWithRole('cashier');
         $customer = $this->customer();
@@ -986,7 +986,7 @@ class ServiceJobWorkflowTest extends TestCase
 
         $this->actingAs($cashier)->get(route('services.index'))
             ->assertOk()
-            ->assertDontSee(route('customers.index'));
+            ->assertSee(route('customers.index'));
         $this->actingAs($this->userWithRole('administrator'))->get(route('services.index'))
             ->assertOk()
             ->assertSee(route('customers.index'));

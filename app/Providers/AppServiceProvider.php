@@ -27,6 +27,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Observers\AnalyticsSummaryObserver;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -47,6 +48,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Gate::define('administer-ubms', fn (User $user): bool => $user->hasRole('administrator'));
+
         foreach ([
             'attachment', 'cashAdvance', 'category', 'document', 'employee', 'expense',
             'leaveHoliday', 'leaveRequest', 'leaveType', 'payroll', 'period', 'product',

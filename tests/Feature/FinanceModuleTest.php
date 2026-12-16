@@ -128,14 +128,14 @@ class FinanceModuleTest extends TestCase
     {
         $administrator = $this->userWithRole('administrator');
         $financeLinks = [
-            'finance.overview' => 'Overview',
-            'finance.sales-revenue' => 'Sales Revenue',
-            'finance.purchases-payables' => 'Purchases & Supplier Payables',
+            'finance.overview' => 'Receivables',
+            'finance.purchases-payables' => 'Payables',
             'finance.expenses' => 'Expenses',
-            'finance.cash-advances.index' => 'Cash Advances',
-            'finance.refunds' => 'Refunds',
+            'finance.sales-revenue' => 'Sales revenue',
             'finance.payments' => 'Payments',
-            'finance.reports' => 'Reports',
+            'finance.refunds' => 'Refunds',
+            'finance.cash-advances.index' => 'Cash advances',
+            'finance.reports' => 'Finance reports',
         ];
 
         $response = $this->actingAs($administrator)->get(route('dashboard'))->assertOk();
@@ -157,7 +157,7 @@ class FinanceModuleTest extends TestCase
 
         $this->assertSame(8, count(array_filter($positions, 'is_int')));
         $this->assertSame($sortedPositions, $positions);
-        $this->assertSame(8, substr_count($financeNav, 'class="finance-subnav-icon"'));
+        $this->assertSame(11, substr_count($financeNav, 'class="finance-subnav-icon"'));
         $response->assertSee('<details class="finance-nav-group"', false);
     }
 
@@ -191,13 +191,13 @@ class FinanceModuleTest extends TestCase
         $this->assertDatabaseCount('expenses', 0);
     }
 
-    public function test_hr_staff_can_view_finance_but_cannot_manage_expenses(): void
+    public function test_hr_staff_keeps_finance_read_access_without_a_finance_sidebar_section(): void
     {
         $hrStaff = $this->userWithRole('hr_staff');
 
         $this->actingAs($hrStaff)->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('Finance');
+            ->assertDontSee('data-sidebar-section="finance"', false);
 
         $this->get(route('finance.overview'))->assertOk();
         $this->get(route('finance.expenses.create'))->assertForbidden();

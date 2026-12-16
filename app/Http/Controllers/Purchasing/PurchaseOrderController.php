@@ -27,7 +27,7 @@ class PurchaseOrderController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
-            'status' => ['nullable', 'string', 'in:all,ordered,partially_received,received'],
+            'status' => ['nullable', 'string', 'in:all,ordered,partially_received,received,awaiting_delivery,with_receipts'],
         ]);
         $search = trim($filters['search'] ?? '');
         $status = $filters['status'] ?? 'all';
@@ -41,7 +41,9 @@ class PurchaseOrderController extends Controller
                             ->where('name', 'like', '%'.$search.'%'));
                 });
             })
-            ->when($status !== 'all', fn (Builder $query) => $query->where('status', $status))
+            ->when(in_array($status, ['ordered', 'partially_received', 'received'], true), fn (Builder $query) => $query->where('status', $status))
+            ->when($status === 'awaiting_delivery', fn (Builder $query) => $query->whereIn('status', ['ordered', 'partially_received']))
+            ->when($status === 'with_receipts', fn (Builder $query) => $query->has('receipts'))
             ->orderByDesc('id')
             ->paginate(15)
             ->withQueryString();

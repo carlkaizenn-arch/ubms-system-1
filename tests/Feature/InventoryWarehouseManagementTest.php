@@ -365,14 +365,14 @@ class InventoryWarehouseManagementTest extends TestCase
 
     public function test_overview_renders_for_inventory_viewers_and_sidebar_links_all_sections(): void
     {
-        $cashier = $this->userWithRole('cashier');
+        $warehouse = $this->userWithRole('warehouse_staff');
 
-        $this->actingAs($cashier)
+        $this->actingAs($warehouse)
             ->get(route('inventory.warehouses.index'))
             ->assertOk()
             ->assertSee('Warehouse Overview')
-            ->assertSee('Warehouse Inventory')
-            ->assertSee('Store Inventory')
+            ->assertSee('Warehouse inventory')
+            ->assertSee('Store inventory')
             ->assertSee(route('inventory.transfers.index'), false)
             ->assertSee(route('inventory.movements.index'), false);
     }

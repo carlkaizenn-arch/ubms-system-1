@@ -65,15 +65,13 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
     Route::get('/predictive-analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
     Route::get('/predictive-analytics/alerts', [AnalyticsController::class, 'alerts'])->name('analytics.alerts');
-    Route::post('/predictive-analytics/refresh', [AnalyticsController::class, 'refresh'])
-        ->middleware(['permission:settings.manage', 'throttle:2,1,analytics-refresh'])->name('analytics.refresh');
 });
 
 Route::middleware(['auth', 'permission:dashboard.view'])->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
 });
 
-Route::middleware(['auth', 'permission:users.manage'])
+Route::middleware(['auth', 'can:administer-ubms', 'permission:users.manage'])
     ->prefix('/admin/users')
     ->name('admin.users.')
     ->group(function (): void {
@@ -83,10 +81,10 @@ Route::middleware(['auth', 'permission:users.manage'])
     });
 
 Route::get('/admin/db-info', DatabaseInfoController::class)
-    ->middleware(['auth', 'permission:users.manage'])
+    ->middleware(['auth', 'can:administer-ubms', 'permission:users.manage'])
     ->name('admin.db-info');
 
-Route::middleware(['auth', 'permission:settings.manage'])
+Route::middleware(['auth', 'can:administer-ubms', 'permission:settings.manage'])
     ->prefix('/admin/settings')
     ->name('admin.settings.')
     ->group(function (): void {
@@ -195,7 +193,6 @@ Route::middleware(['auth', 'permission:inventory.manage'])
         Route::get('/transfers/create', [StockTransferController::class, 'create'])->name('transfers.create');
         Route::get('/transfers/availability', [StockTransferController::class, 'availability'])->name('transfers.availability');
         Route::post('/transfers', [StockTransferController::class, 'store'])->name('transfers.store');
-        Route::post('/transfers/{transfer}/approve', [StockTransferController::class, 'approve'])->name('transfers.approve');
         Route::post('/transfers/{transfer}/dispatch', [StockTransferController::class, 'dispatch'])->name('transfers.dispatch');
         Route::post('/transfers/{transfer}/receive', [StockTransferController::class, 'receive'])->name('transfers.receive');
         Route::post('/transfers/{transfer}/complete', [StockTransferController::class, 'complete'])->name('transfers.complete');
@@ -217,6 +214,9 @@ Route::middleware(['auth', 'permission:inventory.adjust'])
         Route::get('/adjustments/create', [StockAdjustmentController::class, 'create'])->name('adjustments.create');
         Route::post('/adjustments', [StockAdjustmentController::class, 'store'])->name('adjustments.store');
     });
+
+Route::post('/inventory/transfers/{transfer}/approve', [StockTransferController::class, 'approve'])
+    ->middleware(['auth', 'permission:inventory.transfer.approve'])->name('inventory.transfers.approve');
 
 Route::middleware(['auth', 'permission:inventory.manage'])
     ->prefix('/inventory/products')
@@ -325,11 +325,13 @@ Route::middleware(['auth', 'permission:payroll.manage'])
     ->name('payroll.')
     ->group(function (): void {
         Route::post('/periods', [PayrollController::class, 'storePeriod'])->name('periods.store');
-        Route::post('/periods/{period}/approve', [PayrollController::class, 'approvePeriod'])->name('periods.approve');
         Route::get('/{payroll}/edit', [PayrollController::class, 'edit'])->name('edit');
         Route::put('/{payroll}', [PayrollController::class, 'update'])->name('update');
         Route::post('/{payroll}/paid', [PayrollController::class, 'markPaid'])->name('paid');
     });
+
+Route::post('/hr/payroll/periods/{period}/approve', [PayrollController::class, 'approvePeriod'])
+    ->middleware(['auth', 'permission:payroll.approve'])->name('payroll.periods.approve');
 
 Route::post('/hr/payroll/{payroll}/reverse', [PayrollController::class, 'reverse'])
     ->middleware(['auth', 'permission:payroll.reverse'])

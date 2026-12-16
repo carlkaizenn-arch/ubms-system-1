@@ -97,7 +97,7 @@ class UserAdministrationTest extends TestCase
         $this->assertFalse($user->fresh()->hasRole('technician'));
     }
 
-    public function test_user_administration_offers_only_the_three_system_role_labels(): void
+    public function test_user_administration_offers_the_supported_operational_roles(): void
     {
         $administrator = $this->userWithRole('administrator');
 
@@ -106,6 +106,10 @@ class UserAdministrationTest extends TestCase
             ->assertSee('Admin')
             ->assertSee('HR')
             ->assertSee('Cashier')
+            ->assertSee('Inventory / Warehouse')
+            ->assertSee('Procurement officer')
+            ->assertSee('Finance')
+            ->assertSee('Manager')
             ->assertDontSee('Technician');
     }
 

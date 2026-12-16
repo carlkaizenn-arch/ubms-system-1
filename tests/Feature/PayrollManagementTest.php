@@ -91,10 +91,10 @@ class PayrollManagementTest extends TestCase
             ->assertSee('SSS, PhilHealth, Pag-IBIG, and semi-monthly withholding tax are calculated automatically');
     }
 
-    public function test_only_admin_can_approve_a_generated_payroll_period(): void
+    public function test_finance_can_approve_a_generated_payroll_period_and_hr_cannot(): void
     {
         $hr = $this->userWithRole('hr_staff');
-        $admin = $this->userWithRole('administrator');
+        $finance = $this->userWithRole('finance_staff');
         $employee = Employee::factory()->create(['basic_salary' => '30000.00', 'hired_at' => '2026-01-01']);
         WorkSchedule::factory()->create([
             'employee_id' => $employee->id, 'weekday' => 1, 'effective_from' => '2026-01-01',
@@ -115,8 +115,8 @@ class PayrollManagementTest extends TestCase
         $url = route('payroll.periods.approve', $period);
 
         $this->post($url)->assertForbidden();
-        $this->actingAs($admin)->post($url)->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame($admin->id, $period->fresh()->approved_by);
+        $this->actingAs($finance)->post($url)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame($finance->id, $period->fresh()->approved_by);
         $this->assertSame('unpaid', $period->payrolls()->sole()->payment_status);
     }
 

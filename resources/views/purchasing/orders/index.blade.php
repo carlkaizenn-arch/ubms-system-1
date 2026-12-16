@@ -34,7 +34,7 @@
                 <input type="search" name="search" value="{{ $search }}" placeholder="Search order number or supplier">
             </label>
             <select name="status" aria-label="Filter by purchase order status">
-                @foreach (['all' => 'All statuses', 'ordered' => 'Ordered', 'partially_received' => 'Partially received', 'received' => 'Received'] as $value => $label)
+                @foreach (['all' => 'All statuses', 'awaiting_delivery' => 'Awaiting delivery', 'with_receipts' => 'With goods receipts', 'ordered' => 'Ordered', 'partially_received' => 'Partially received', 'received' => 'Received'] as $value => $label)
                     <option value="{{ $value }}" @selected($status === $value)>{{ $label }}</option>
                 @endforeach
             </select>

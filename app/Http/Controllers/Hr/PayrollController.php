@@ -596,7 +596,6 @@ class PayrollController extends Controller
         PayrollCalculationService $calculations,
         AttendancePayrollCalculator $attendancePayroll,
     ): RedirectResponse {
-        abort_unless($request->user()->hasRole('administrator'), 403);
         DB::transaction(function () use ($request, $period, $calculations, $attendancePayroll): void {
             $period = PayrollPeriod::query()->lockForUpdate()->findOrFail($period->id);
             if ($period->approved_at !== null) {

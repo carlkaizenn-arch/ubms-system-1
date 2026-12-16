@@ -36,7 +36,7 @@ class UserController extends Controller
                 ->orderBy('name')
                 ->paginate(15)
                 ->withQueryString(),
-            'roles' => Role::query()->whereIn('name', ['administrator', 'cashier'])->orderBy('label')->get(),
+            'roles' => Role::query()->whereIn('name', config('ubms_roles.assignable'))->orderBy('label')->get(),
             'search' => $search,
             'activeUserCount' => User::query()->where('is_active', true)->count(),
             'administratorCount' => $this->activeAdministratorQuery()->count(),
@@ -147,9 +147,9 @@ class UserController extends Controller
             ]);
         }
         $legacyRoles = $account?->roles()->pluck('roles.id')->all() ?? [];
-        if (Role::query()->whereKey($roleIds)->whereNotIn('name', ['administrator', 'cashier'])
+        if (Role::query()->whereKey($roleIds)->whereNotIn('name', config('ubms_roles.assignable'))
             ->whereNotIn('id', $legacyRoles)->exists()) {
-            throw ValidationException::withMessages(['role_ids' => 'New role assignments must be Admin or Cashier.']);
+            throw ValidationException::withMessages(['role_ids' => 'Choose a supported UBMS role.']);
         }
     }
 

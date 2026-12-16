@@ -8,7 +8,7 @@ use Illuminate\Database\Seeder;
 
 class RolePermissionSeeder extends Seeder
 {
-    public function run(): void
+    public function run(bool $preserveExisting = false): void
     {
         $permissions = [
             'dashboard.view' => ['dashboard', 'View dashboard'],
@@ -52,6 +52,7 @@ class RolePermissionSeeder extends Seeder
             'activity_logs.view' => ['activity_logs', 'View audit logs'],
         ];
 
+        $permissions += config('ubms_roles.permissions');
         $permissionIds = [];
 
         foreach ($permissions as $name => [$module, $label]) {
@@ -62,56 +63,19 @@ class RolePermissionSeeder extends Seeder
             $permissionIds[$name] = $permission->id;
         }
 
-        $allPermissions = array_values($permissionIds);
-        $rolePermissions = [
-            'administrator' => $allPermissions,
-            'cashier' => $this->ids($permissionIds, [
-                'dashboard.view',
-                'inventory.view',
-                'sales.view',
-                'sales.create',
-                'sales.void',
-                'sales.return',
-                'customers.manage',
-                'services.view',
-                'services.create',
-                'services.assign',
-                'services.update',
-                'services.parts.record',
-                'services.bill',
-                'leave.request',
-            ]),
-            'hr_staff' => $this->ids($permissionIds, [
-                'dashboard.view',
-                'employees.view',
-                'employees.manage',
-                'attendance.view',
-                'attendance.manage',
-                'leave.view',
-                'leave.request',
-                'leave.manage',
-                'payroll.view',
-                'payroll.manage',
-                'reports.view',
-                'finance.view',
-                'cash_advances.view',
-                'cash_advances.request',
-            ]),
-        ];
+        foreach (config('ubms_roles.roles') as $name => $definition) {
+            $grants = $definition['permissions'];
+            $ids = $grants === '*' ? array_values($permissionIds) : $this->ids($permissionIds, $grants);
 
-        $labels = [
-            'administrator' => ['Admin', 'Full access to business modules and system configuration.'],
-            'cashier' => ['Cashier', 'Point-of-sale, customer, and service intake access.'],
-            'hr_staff' => ['HR', 'Employee, attendance, leave, and payroll access.'],
-        ];
-
-        foreach ($rolePermissions as $name => $ids) {
-            [$label, $description] = $labels[$name];
             $role = Role::query()->updateOrCreate(
                 ['name' => $name],
-                ['label' => $label, 'description' => $description, 'is_system' => true],
+                ['label' => $definition['label'], 'description' => $definition['description'], 'is_system' => true],
             );
-            $role->permissions()->sync($ids);
+            if ($preserveExisting) {
+                $role->permissions()->syncWithoutDetaching($ids);
+            } else {
+                $role->permissions()->sync($ids);
+            }
         }
     }
 

@@ -2,10 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\GenerateAnalytics;
 use App\Services\Analytics\PredictionReader;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -67,14 +65,5 @@ class AnalyticsController extends Controller
                 'url' => PredictionReader::source($alert),
             ]),
         ])->header('Cache-Control', 'no-store, private');
-    }
-
-    public function refresh(Request $request, PredictionReader $reader): RedirectResponse
-    {
-        abort_if($reader->modules($request->user()) === [], 403);
-
-        GenerateAnalytics::dispatch()->onConnection('analytics')->onQueue('analytics');
-
-        return back()->with('status', 'Prediction refresh queued.');
     }
 }

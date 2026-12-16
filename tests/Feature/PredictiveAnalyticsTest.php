@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Jobs\GenerateAnalytics;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\Role;
@@ -101,7 +100,7 @@ class PredictiveAnalyticsTest extends TestCase
         }
     }
 
-    public function test_refresh_is_queued_and_finance_predictions_are_private(): void
+    public function test_analytics_is_read_only_and_finance_predictions_are_private(): void
     {
         $this->seed();
         Queue::fake();
@@ -115,11 +114,10 @@ class PredictiveAnalyticsTest extends TestCase
         $this->actingAs($cashier)->get(route('analytics.index'))->assertOk()->assertDontSee('Finance predictions');
         $this->get(route('analytics.index', ['tab' => 'money']))->assertOk()->assertDontSee('Finance predictions');
         $this->getJson(route('analytics.alerts'))->assertOk()->assertJsonMissing(['message' => 'Confidential finance alert']);
-        $this->post(route('analytics.refresh'))->assertForbidden();
+        $this->post('/predictive-analytics/refresh')->assertNotFound();
         Queue::assertNothingPushed();
-        $this->actingAs($this->administrator())->from(route('analytics.index'))
-            ->post(route('analytics.refresh'))->assertRedirect(route('analytics.index'))->assertSessionHas('status');
-        Queue::assertPushedOn('analytics', GenerateAnalytics::class);
+        $this->actingAs($this->administrator())->post('/predictive-analytics/refresh')->assertNotFound();
+        Queue::assertNothingPushed();
     }
 
     public function test_empty_tabs_explain_their_data_requirements_once(): void
