@@ -340,6 +340,8 @@ Route::middleware(['auth', 'permission:sales.create'])
     ->name('sales.')
     ->group(function (): void {
         Route::get('/create', [SaleController::class, 'create'])->name('create');
+        Route::get('/pos/products', [SaleController::class, 'products'])->name('pos.products');
+        Route::get('/pos/customers', [SaleController::class, 'customers'])->name('pos.customers');
         Route::post('/', [SaleController::class, 'store'])->name('store');
     });
 
@@ -354,6 +356,9 @@ Route::middleware(['auth', 'permission:sales.view'])
 Route::post('/sales/{sale}/payments', [SalePaymentController::class, 'store'])
     ->middleware(['auth', 'permission:sales.create'])
     ->name('sales.payments.store');
+
+Route::post('/sales/{sale}/reversal', [SaleController::class, 'reverse'])
+    ->middleware(['auth', 'permission:sales.void'])->name('sales.reverse');
 
 Route::middleware(['auth', 'permission:purchasing.manage'])
     ->prefix('/purchasing')

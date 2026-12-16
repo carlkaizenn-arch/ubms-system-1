@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Sales;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\Category;
 use App\Models\Customer;
+use App\Models\InventoryMovement;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Sale;
@@ -15,6 +17,7 @@ use App\Services\Inventory\StockLedger;
 use App\Services\Sales\CustomerRegistrationService;
 use App\Services\VatCalculator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,20 +67,50 @@ class SaleController extends Controller
 
     public function create(): View
     {
-        $store = WarehouseLocation::query()
-            ->where('location_type', WarehouseLocation::TYPE_STORE)
-            ->firstOrFail();
-
         return view('sales.create', [
             'vatRatePercent' => VatCalculator::RATE_PERCENT,
             'checkoutToken' => (string) Str::uuid(),
-            'products' => Product::query()
-                ->where('is_active', true)
-                ->with(['inventoryBalances' => fn ($query) => $query->where('location_id', $store->id)])
-                ->orderBy('name')
-                ->get(['id', 'sku', 'barcode', 'name', 'selling_price', 'tracks_inventory']),
-            'customers' => Customer::query()->orderBy('name')->get(['id', 'name', 'email', 'phone', 'address']),
+            'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
         ]);
+    }
+
+    public function products(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'], 'category' => ['nullable', 'integer'],
+        ]);
+        $q = trim($filters['q'] ?? '');
+        $store = WarehouseLocation::query()->where('location_type', WarehouseLocation::TYPE_STORE)->firstOrFail();
+        $products = Product::query()->where('is_active', true)
+            ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', $category))
+            ->when($q !== '', fn ($query) => $query->where(fn ($match) => $match
+                ->whereLike('name', '%'.$q.'%')->orWhereLike('sku', '%'.$q.'%')->orWhereLike('barcode', '%'.$q.'%')))
+            ->orderByRaw('CASE WHEN barcode = ? OR sku = ? THEN 0 ELSE 1 END', [$q, $q])
+            ->orderBy('name')->orderBy('id')->limit(24)
+            ->with(['unit:id,abbreviation', 'inventoryBalances' => fn ($query) => $query->where('location_id', $store->id)])
+            ->get(['id', 'name', 'sku', 'barcode', 'unit_id', 'selling_price', 'tracks_inventory', 'reorder_level']);
+        $reserved = DB::table('service_parts_used')->whereIn('product_id', $products->modelKeys())
+            ->where('warehouse_location_id', $store->id)->whereNull('inventory_movement_id')->whereNull('removed_at')
+            ->selectRaw('product_id, SUM(quantity) as reserved')->groupBy('product_id')->pluck('reserved', 'product_id');
+
+        return response()->json($products->map(fn (Product $product) => [
+            'id' => $product->id, 'name' => $product->name, 'sku' => $product->sku, 'barcode' => $product->barcode,
+            'unit' => $product->unit->abbreviation, 'price' => (float) $product->selling_price,
+            'stock' => $product->tracks_inventory ? round(max(0, (float) $product->inventoryBalances->first()?->quantity
+                - (float) $reserved->get($product->id, 0)), 3) : null,
+            'reorder_level' => (float) $product->reorder_level,
+            'statutory_eligible' => in_array($product->sku, config('pos.statutory_eligible_skus', []), true),
+        ])->values())->header('Cache-Control', 'no-store, private');
+    }
+
+    public function customers(Request $request): JsonResponse
+    {
+        $search = trim($request->validate(['q' => ['nullable', 'string', 'max:100']])['q'] ?? '');
+        $matches = $search === '' ? [] : Customer::query()
+            ->where(fn ($query) => $query->whereLike('name', '%'.$search.'%')->orWhereLike('phone', '%'.$search.'%'))
+            ->orderBy('name')->limit(12)->get(['id', 'name', 'phone']);
+
+        return response()->json($matches)->header('Cache-Control', 'no-store, private');
     }
 
     public function store(
@@ -86,7 +119,7 @@ class SaleController extends Controller
         StockLedger $stockLedger,
         QuantityPrecision $quantityPrecision,
         CustomerRegistrationService $customerRegistration,
-    ): RedirectResponse {
+    ): JsonResponse|RedirectResponse {
         $request->mergeIfMissing([
             'customer_mode' => $request->filled('customer_name')
                 ? 'new'
@@ -110,19 +143,41 @@ class SaleController extends Controller
             'customer_email' => ['exclude_unless:customer_mode,new', 'nullable', 'email', 'max:254'],
             'customer_phone' => ['exclude_unless:customer_mode,new', 'nullable', 'string', 'max:40'],
             'customer_address' => ['exclude_unless:customer_mode,new', 'nullable', 'string', 'max:5000'],
-            'payment_method' => ['required', Rule::in(['cash', 'card', 'bank_transfer', 'mobile_wallet'])],
-            'amount_tendered' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
+            'payment_method' => ['required', Rule::in(['cash', 'card', 'bank_transfer', 'mobile_wallet', 'split'])],
+            'wallet_amount' => ['exclude_unless:payment_method,split', 'required', 'numeric', 'gt:0', 'max:999999999', 'decimal:0,2'],
+            'amount_tendered' => ['required', 'numeric', 'min:0', 'max:999999999', 'decimal:0,2'],
             'reference_number' => [
-                Rule::requiredIf(in_array($request->input('payment_method'), ['card', 'bank_transfer', 'mobile_wallet'], true)),
+                Rule::requiredIf(in_array($request->input('payment_method'), ['card', 'bank_transfer', 'mobile_wallet', 'split'], true)),
                 'nullable',
                 'string',
                 'max:120',
             ],
             'items' => ['required', 'array', 'min:1', 'max:40'],
-            'items.*' => ['required', 'array:product_id,quantity'],
+            'discount_type' => ['nullable', Rule::in(['percent', 'fixed'])],
+            'preset_percent' => ['nullable', 'integer', Rule::in(config('pos.cashier_discount_percents'))],
+            'discount_value' => ['nullable', 'required_with:discount_type', 'numeric', 'min:0', 'max:999999999', 'decimal:0,2'],
+            'discount_program' => ['nullable', Rule::in(['senior', 'pwd'])],
+            'discount_id' => ['exclude_without:discount_program', 'required_with:discount_program', 'nullable', 'string', 'max:80'],
+            'items.*' => ['required', 'array:product_id,quantity,unit_price,discount_type,discount_value'],
+            'items.*.discount_type' => ['nullable', Rule::in(['percent', 'fixed'])],
+            'items.*.discount_value' => ['nullable', 'required_with:items.*.discount_type', 'numeric', 'min:0', 'max:999999999', 'decimal:0,2'],
             'items.*.product_id' => ['required', 'integer', 'distinct', 'exists:products,id'],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
+            'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:999999', 'decimal:0,3'],
+            'items.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999', 'decimal:0,2'],
         ]);
+
+        $hasCustomDiscount = isset($validated['discount_type']) || collect($validated['items'])->contains(fn ($item) => isset($item['discount_type']));
+        abort_if($hasCustomDiscount && ! $request->user()->hasRole('administrator'), 403);
+        if (($hasCustomDiscount || isset($validated['preset_percent'])) && isset($validated['discount_program'])) {
+            throw ValidationException::withMessages(['discount_program' => 'Apply either a custom discount or the statutory program.']);
+        }
+        if (isset($validated['preset_percent'])) {
+            if ($hasCustomDiscount) {
+                throw ValidationException::withMessages(['preset_percent' => 'Choose a custom discount or a preset.']);
+            }
+            $validated['discount_type'] = 'percent';
+            $validated['discount_value'] = $validated['preset_percent'];
+        }
 
         $cashierId = (int) $request->user()->id;
         $sale = DB::transaction(function () use (
@@ -191,15 +246,43 @@ class SaleController extends Controller
                 }
 
                 $unitPriceCents = (int) round((float) $product->selling_price * 100);
+                if (isset($item['unit_price']) && (int) round((float) $item['unit_price'] * 100) !== $unitPriceCents) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.unit_price" => "The price changed for {$product->name}. Search for it again to refresh the cart.",
+                    ]);
+                }
                 $lineTotalCents = (int) round($quantityMilliUnits * $unitPriceCents / 1000);
-                $grossTotalCents += $lineTotalCents;
+                $discount = $vatCalculator->discount($lineTotalCents, $item['discount_type'] ?? null, $item['discount_value'] ?? 0, "items.{$index}.discount_value");
+                $eligible = isset($validated['discount_program']) && in_array($product->sku, config('pos.statutory_eligible_skus', []), true);
+                if ($eligible) {
+                    $lineTotalCents = $vatCalculator->splitInclusiveAmount($lineTotalCents)['subtotal_cents'];
+                    $discount = $vatCalculator->discount($lineTotalCents, 'percent', 20, 'discount_program');
+                }
+                $grossTotalCents += $lineTotalCents - $discount;
                 $lines[] = [
                     'product' => $product,
                     'quantity_milli_units' => $quantityMilliUnits,
-                    'line_total_cents' => $lineTotalCents,
+                    'line_total_cents' => $lineTotalCents - $discount,
+                    'discount_cents' => $discount,
+                    'vat_exempt' => $eligible,
                     'unit_price_cents' => $unitPriceCents,
                 ];
             }
+            if (isset($validated['discount_program']) && ! collect($lines)->contains('vat_exempt', true)) {
+                throw ValidationException::withMessages(['discount_program' => 'No item in this cart is configured for this program.']);
+            }
+            $remainingBase = $grossTotalCents;
+            $remainingDiscount = $vatCalculator->discount($grossTotalCents, $validated['discount_type'] ?? null, $validated['discount_value'] ?? 0, 'discount_value');
+            foreach ($lines as &$line) {
+                $base = $line['line_total_cents'];
+                $share = $remainingBase > 0 ? (int) round($remainingDiscount * ($base / $remainingBase)) : 0;
+                $line['line_total_cents'] -= $share;
+                $line['discount_cents'] += $share;
+                $remainingBase -= $base;
+                $remainingDiscount -= $share;
+            }
+            unset($line);
+            $grossTotalCents = array_sum(array_column($lines, 'line_total_cents'));
 
             if ($grossTotalCents === 0) {
                 throw ValidationException::withMessages([
@@ -218,9 +301,16 @@ class SaleController extends Controller
                 default => null,
             };
 
-            ['subtotal_cents' => $subtotalCents, 'tax_cents' => $taxCents] = $vatCalculator->splitInclusiveAmount($grossTotalCents);
-            $tenderedCents = (int) round((float) $validated['amount_tendered'] * 100);
-            $isCashPayment = $validated['payment_method'] === 'cash';
+            $vatable = collect($lines)->where('vat_exempt', false)->sum('line_total_cents');
+            $taxCents = $vatCalculator->splitInclusiveAmount($vatable)['tax_cents'];
+            $subtotalCents = $grossTotalCents - $taxCents;
+            $cashTendered = (int) round((float) $validated['amount_tendered'] * 100);
+            $wallet = (int) round((float) ($validated['wallet_amount'] ?? 0) * 100);
+            $tenderedCents = $cashTendered + $wallet;
+            $isCashPayment = in_array($validated['payment_method'], ['cash', 'split'], true);
+            if ($validated['payment_method'] === 'split' && $wallet >= $grossTotalCents) {
+                throw ValidationException::withMessages(['wallet_amount' => 'The e-wallet portion must be less than the total due.']);
+            }
 
             if ($tenderedCents < $grossTotalCents) {
                 throw ValidationException::withMessages([
@@ -242,7 +332,10 @@ class SaleController extends Controller
                     'cashier_id' => $cashierId,
                     'status' => 'completed',
                     'subtotal' => $subtotalCents / 100,
-                    'discount_amount' => 0,
+                    'discount_amount' => array_sum(array_column($lines, 'discount_cents')) / 100,
+                    'discount_program' => $validated['discount_program'] ?? null,
+                    'discount_credential' => $validated['discount_id'] ?? null,
+                    'approved_by' => $cashierId,
                     'tax_amount' => $taxCents / 100,
                     'total' => $grossTotalCents / 100,
                     'tendered_amount' => $tenderedCents / 100,
@@ -273,7 +366,8 @@ class SaleController extends Controller
                     'quantity' => $quantity,
                     'unit_price' => $line['unit_price_cents'] / 100,
                     'unit_cost' => $product->purchase_price,
-                    'discount_amount' => 0,
+                    'discount_amount' => $line['discount_cents'] / 100,
+                    'vat_exempt' => $line['vat_exempt'],
                     'line_total' => $lineTotal,
                 ]);
 
@@ -294,15 +388,23 @@ class SaleController extends Controller
 
             Payment::query()->create([
                 'sale_id' => $sale->id,
-                'method' => $validated['payment_method'],
-                'amount' => $grossTotalCents / 100,
-                'tendered_amount' => $tenderedCents / 100,
+                'method' => $wallet ? 'cash' : $validated['payment_method'],
+                'amount' => ($grossTotalCents - $wallet) / 100,
+                'tendered_amount' => $cashTendered / 100,
                 'change_amount' => ($isCashPayment ? $tenderedCents - $grossTotalCents : 0) / 100,
-                'reference_number' => $validated['reference_number'] ?? null,
+                'reference_number' => $isCashPayment ? null : ($validated['reference_number'] ?? null),
                 'status' => 'completed',
                 'received_by' => $request->user()->id,
                 'paid_at' => now(),
             ]);
+            if ($wallet > 0) {
+                Payment::query()->create([
+                    'sale_id' => $sale->id, 'method' => 'mobile_wallet', 'amount' => $wallet / 100,
+                    'tendered_amount' => $wallet / 100, 'change_amount' => 0,
+                    'reference_number' => $validated['reference_number'], 'status' => 'completed',
+                    'received_by' => $cashierId, 'paid_at' => now(),
+                ]);
+            }
 
             ActivityLog::query()->create([
                 'user_id' => $request->user()->id,
@@ -320,6 +422,10 @@ class SaleController extends Controller
 
             return $sale;
         });
+
+        if ($request->expectsJson()) {
+            return response()->json(['receipt_url' => route('sales.show', $sale)]);
+        }
 
         return redirect()
             ->route('sales.show', $sale)
@@ -357,7 +463,8 @@ class SaleController extends Controller
         $amountPaidCents = (int) round((float) $sale->payments
             ->where('status', 'completed')
             ->sum(fn (Payment $payment): float => (float) $payment->amount) * 100);
-        $balanceDue = max(0, (int) round((float) $sale->total * 100) - $amountPaidCents) / 100;
+        $balanceDue = in_array($sale->status, ['voided', 'refunded'], true) ? 0
+            : max(0, (int) round((float) $sale->total * 100) - $amountPaidCents) / 100;
 
         return view('sales.show', [
             'sale' => $sale,
@@ -365,5 +472,45 @@ class SaleController extends Controller
             'balanceDue' => $balanceDue,
             'paymentToken' => (string) Str::uuid(),
         ]);
+    }
+
+    public function reverse(Request $request, Sale $sale, StockLedger $ledger): RedirectResponse
+    {
+        abort_unless($request->user()->hasRole('administrator'), 403);
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'action' => ['required', Rule::in(['void', 'refund'])],
+        ]);
+
+        DB::transaction(function () use ($request, $sale, $ledger, $data): void {
+            $sale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
+            if ($sale->status !== 'completed' || $sale->checkout_token === null || $sale->service_job_id !== null) {
+                throw ValidationException::withMessages(['reason' => 'Only a completed POS sale can be reversed here.']);
+            }
+            $movements = InventoryMovement::query()->where('reference_type', Sale::class)
+                ->where('reference_id', $sale->id)->where('movement_type', 'sale')->where('quantity', '<', 0)
+                ->orderBy('product_id')->get();
+            $products = Product::query()->whereKey($movements->pluck('product_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $store = WarehouseLocation::query()->where('location_type', WarehouseLocation::TYPE_STORE)->lockForUpdate()->firstOrFail();
+            foreach ($movements as $movement) {
+                $ledger->change($products->get($movement->product_id), $store, (int) round(abs((float) $movement->quantity) * 1000),
+                    'sale_return', $request->user(), 'Reversed '.$sale->sale_number, Sale::class, $sale->id, toLocation: $store);
+            }
+            $status = $data['action'] === 'refund' ? 'refunded' : 'voided';
+            foreach ($sale->payments()->where('status', 'completed')->get() as $payment) {
+                $payment->update(['status' => $status]);
+            }
+            $sale->update([
+                'status' => $status, 'payment_status' => $status,
+                'voided_by' => $request->user()->id, 'voided_at' => now(),
+            ]);
+            ActivityLog::query()->create([
+                'user_id' => $request->user()->id, 'action' => 'sales.'.$status,
+                'subject_type' => Sale::class, 'subject_id' => $sale->id,
+                'details' => ['reason' => $data['reason'], 'total' => $sale->total],
+            ]);
+        }, 3);
+
+        return redirect()->route('sales.show', $sale)->with('status', 'Sale reversed and stock restored.');
     }
 }

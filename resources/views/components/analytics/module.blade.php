@@ -33,7 +33,7 @@
         @elseif ($module === 'customers')
             <p class="panel-footnote">Risk compares invoice age with this customer’s past settlement time. UBMS does not record contractual due dates.</p>
         @elseif ($module === 'refunds')
-            <p class="panel-footnote">UBMS does not record refund transactions. Voided sales are excluded from refund reporting.</p>
+            <p class="panel-footnote">Rates use recorded full POS refunds. Voids and service orders are excluded.</p>
         @endif
         <div class="table-scroll">
             <table class="data-table">

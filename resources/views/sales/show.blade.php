@@ -27,6 +27,20 @@
         <div class="notice notice-error no-print" role="alert">{{ $errors->first() }}</div>
     @endif
 
+    @if ($sale->status === 'completed' && $sale->checkout_token && ! $sale->service_job_id && auth()->user()->hasRole('administrator'))
+        <button class="button button-secondary no-print" type="button" data-panel-open="pos-reversal">Void or refund</button>
+        <dialog class="panel panel-dialog no-print" id="pos-reversal" aria-label="Reverse sale">
+            <form method="POST" action="{{ route('sales.reverse', $sale) }}">
+                @csrf
+                <label>Action<select name="action"><option value="void">Void sale</option><option value="refund">Record full refund</option></select></label>
+                <label>Reason<textarea name="reason" maxlength="500" required></textarea></label>
+                <p>Complete any e-wallet, card, or bank reversal with the provider before recording the refund.</p>
+                <button class="button button-primary" type="submit">Confirm reversal</button>
+                <button class="button button-secondary" type="button" data-panel-close>Cancel</button>
+            </form>
+        </dialog>
+    @endif
+
     <section class="panel receipt-panel">
         <div class="receipt-heading">
             <p class="eyebrow">{{ $companyProfile['company_name'] }}</p>
@@ -62,7 +76,11 @@
             </table>
         </div>
         <div class="receipt-totals">
-            <div><span>{{ (float) $sale->tax_amount > 0 ? 'VATable sales (excl. VAT)' : 'Subtotal' }}</span><strong>₱{{ number_format((float) $sale->subtotal, 2) }}</strong></div>
+            @php($exemptSales = $sale->items->where('vat_exempt', true)->sum('line_total'))
+            @if ($exemptSales > 0)
+                <div><span>VAT-exempt sales</span><strong>₱{{ number_format($exemptSales, 2) }}</strong></div>
+            @endif
+            <div><span>{{ (float) $sale->tax_amount > 0 || $exemptSales > 0 ? 'VATable sales (excl. VAT)' : 'Subtotal' }}</span><strong>₱{{ number_format((float) $sale->subtotal - $exemptSales, 2) }}</strong></div>
             <div><span>{{ (float) $sale->tax_amount > 0 ? 'VAT (12% included)' : 'Tax' }}</span><strong>₱{{ number_format((float) $sale->tax_amount, 2) }}</strong></div>
             @if ((float) $sale->discount_amount > 0)
                 <div><span>Discount applied (already reflected in total)</span><strong>₱{{ number_format((float) $sale->discount_amount, 2) }}</strong></div>

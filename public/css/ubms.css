@@ -485,6 +485,24 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .pos-line-total { padding-bottom: 11px; color: #243650; font-size: 11px; text-align: right; white-space: nowrap; }
 .pos-remove-item { padding: 0 0 10px; border: 0; background: transparent; cursor: pointer; text-align: right; }
 .pos-payment { display: flex; flex-direction: column; gap: 13px; }
+.pos-workspace { display: grid; gap: 14px; min-width: 0; }
+.pos-payment { position: sticky; top: 78px; }
+.pos-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 8px; }
+.pos-actions .button, .pos-quantity .button { min-height: 34px; padding: 5px 10px; }
+.pos-actions [aria-pressed="true"] { border-color: var(--blue); color: var(--blue); }
+.pos-products { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 8px; max-height: 300px; overflow: auto; }
+.pos-products .button { justify-content: center; align-items: flex-start; flex-direction: column; text-align: left; padding: 8px; gap: 4px; }
+.pos-products small { display: block; font-weight: normal; }
+.pos-products .button:disabled { opacity: .55; cursor: not-allowed; }
+.pos-quantity { white-space: nowrap; }
+.pos-quantity input, [data-cart] input { width: 65px; }
+.pos-layout [hidden] { display: none; }
+@media (max-width: 760px) { .pos-payment { position: static; } }
+@media print {
+    body:has(.pos-print-dialog[open]) { visibility: hidden; }
+    .pos-print-dialog[open] { visibility: visible; position: absolute; inset: 0; width: 100%; max-width: none; max-height: none; overflow: visible; border: 0; }
+    .pos-print-dialog::backdrop { display: none; }
+}
 .pos-payment .form-field { margin: 0; }
 .form-field small { color: #929fb1; font-weight: 500; }
 .pos-total-line { display: flex; justify-content: space-between; gap: 12px; color: #6d7c92; font-size: 11px; }

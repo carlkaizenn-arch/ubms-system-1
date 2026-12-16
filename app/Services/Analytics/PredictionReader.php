@@ -133,6 +133,10 @@ class PredictionReader
 
     public static function source(object $record): ?string
     {
+        if ($record->entity_type === 'product' && ! auth()->user()?->hasPermission('inventory.view')) {
+            return null;
+        }
+
         return match ($record->entity_type) {
             'product' => route('inventory.products.show', $record->entity_id),
             'supplier' => route('purchasing.suppliers.index', ['supplier' => $record->entity_id]),

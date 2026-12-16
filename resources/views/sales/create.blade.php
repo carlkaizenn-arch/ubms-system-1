@@ -1,244 +1,93 @@
 @extends('layouts.app')
-
 @section('title', 'New sale')
-
 @section('content')
-    <section class="page-heading">
-        <div>
-            <p class="eyebrow">POINT OF SALE</p>
-            <h1>New sale</h1>
-            <p>Choose products, confirm payment, then complete checkout.</p>
-        </div>
-        <a class="button button-secondary" href="{{ route('sales.index') }}">Back to sales</a>
-    </section>
-
-    @if ($errors->any())
-        <div class="notice notice-error" role="alert">
-            <span class="notice-title">Checkout could not be completed.</span>
-            <span>{{ $errors->first() }}</span>
-        </div>
-    @endif
-
-    @if ($products->isEmpty())
-        <section class="panel empty-state">
-            <h2>No active products</h2>
-            <p>Add an active catalog product before starting a checkout.</p>
-            @if (auth()->user()->hasPermission('inventory.manage'))
-                <a class="button button-primary" href="{{ route('inventory.products.create') }}">Add product</a>
-            @endif
-        </section>
-    @else
-        <form method="POST" action="{{ route('sales.store') }}" class="pos-layout">
-            @csrf
-            <input type="hidden" name="checkout_token" value="{{ old('checkout_token', $checkoutToken) }}">
+    <section class="page-heading"><div><h1>New sale</h1><p>Store checkout</p></div><a class="button button-secondary" href="{{ route('sales.index') }}">Sales history</a></section>
+    <form class="pos-layout" method="POST" action="{{ route('sales.store') }}" data-pos
+        data-products-url="{{ route('sales.pos.products') }}" data-customers-url="{{ route('sales.pos.customers') }}"
+        data-cashier="{{ auth()->id() }}">
+        @csrf
+        <input type="hidden" name="checkout_token" value="{{ $checkoutToken }}">
+        <div class="pos-workspace">
             <section class="panel pos-panel">
-                <div class="panel-heading">
-                    <div><h2>Items</h2><p>Add products to this checkout.</p></div>
-                    <button class="button button-secondary" type="button" id="add-sale-item">＋ Add item</button>
-                </div>
-
-                @php($oldItems = old('items') ?: [['product_id' => '', 'quantity' => '1']])
-                <div class="pos-item-list" id="sale-items">
-                    @foreach ($oldItems as $index => $item)
-                        <div class="pos-item-row" data-item-row>
-                            <label>
-                                Product
-                                <select name="items[{{ $index }}][product_id]" data-product-select required>
-                                    <option value="">Choose product</option>
-                                    @foreach ($products as $product)
-                                        <option value="{{ $product->id }}" data-price="{{ $product->selling_price }}" @selected((string) ($item['product_id'] ?? '') === (string) $product->id)>
-                                            {{ $product->name }} · {{ $product->sku }} · ₱{{ number_format((float) $product->selling_price, 2) }}{{ $product->tracks_inventory ? ' · Store stock '.number_format((float) ($product->inventoryBalances->first()?->quantity ?? 0), 3) : '' }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                            </label>
-                            <label>
-                                Quantity
-                                <input name="items[{{ $index }}][quantity]" type="number" min="0.001" step="0.001" value="{{ $item['quantity'] ?? '1' }}" data-quantity-input required>
-                            </label>
-                            <strong class="pos-line-total" data-line-total>₱0.00</strong>
-                            <button class="table-action pos-remove-item" type="button" data-remove-item aria-label="Remove item">Remove</button>
-                        </div>
+                <label class="form-field">Find product <input autofocus type="search" id="pos-search" placeholder="Name, SKU or barcode · F2"></label>
+                <div class="pos-actions" aria-label="Categories">
+                    <button class="button button-secondary" type="button" data-category="" aria-pressed="true">All</button>
+                    @foreach ($categories as $category)
+                        <button class="button button-secondary" type="button" data-category="{{ $category->id }}" aria-pressed="false">{{ $category->name }}</button>
                     @endforeach
                 </div>
-
-                <template id="sale-item-template">
-                    <div class="pos-item-row" data-item-row>
-                        <label>
-                            Product
-                            <select name="items[__INDEX__][product_id]" data-product-select required>
-                                <option value="">Choose product</option>
-                                @foreach ($products as $product)
-                                    <option value="{{ $product->id }}" data-price="{{ $product->selling_price }}">
-                                        {{ $product->name }} · {{ $product->sku }} · ₱{{ number_format((float) $product->selling_price, 2) }}{{ $product->tracks_inventory ? ' · Store stock '.number_format((float) ($product->inventoryBalances->first()?->quantity ?? 0), 3) : '' }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label>
-                            Quantity
-                            <input name="items[__INDEX__][quantity]" type="number" min="0.001" step="0.001" value="1" data-quantity-input required>
-                        </label>
-                        <strong class="pos-line-total" data-line-total>₱0.00</strong>
-                        <button class="table-action pos-remove-item" type="button" data-remove-item aria-label="Remove item">Remove</button>
-                    </div>
-                </template>
+                <div data-product-results class="pos-products" role="region" aria-label="Product results"></div>
             </section>
-
-            <section class="panel pos-panel pos-payment">
-                <h2>Payment</h2>
-                <label class="form-field">
-                    <span>Customer</span>
-                    <select name="customer_mode" id="pos-customer-mode" required>
-                        <option value="walk_in" @selected(old('customer_mode', old('customer_id') ? 'existing' : 'walk_in') === 'walk_in')>Walk-in customer</option>
-                        <option value="existing" @selected(old('customer_mode', old('customer_id') ? 'existing' : 'walk_in') === 'existing')>Existing customer</option>
-                        <option value="new" @selected(old('customer_mode') === 'new')>Register new customer</option>
-                    </select>
-                </label>
-                <div class="form-field" id="pos-existing-customer-fields" hidden>
-                    <label for="pos-customer-search">Find existing customer</label>
-                    <input type="search" id="pos-customer-search" placeholder="Search name or phone">
-                    <label for="pos-customer-id">Customer</label>
-                    <select name="customer_id" id="pos-customer-id">
-                        <option value="">Choose customer</option>
-                        @foreach ($customers as $customer)
-                            <option
-                                value="{{ $customer->id }}"
-                                data-search="{{ strtolower($customer->name.' '.$customer->phone.' '.$customer->email) }}"
-                                @selected((string) old('customer_id') === (string) $customer->id)
-                            >{{ $customer->name }}{{ $customer->phone ? ' · '.$customer->phone : '' }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="pos-customer-registration" id="pos-new-customer-fields" hidden>
-                    <label class="form-field">Customer name
-                        <input name="customer_name" value="{{ old('customer_name') }}" maxlength="255">
-                    </label>
-                    <label class="form-field">Email
-                        <input name="customer_email" type="email" value="{{ old('customer_email') }}" maxlength="254">
-                    </label>
-                    <label class="form-field">Phone
-                        <input name="customer_phone" value="{{ old('customer_phone') }}" maxlength="40">
-                    </label>
-                    <label class="form-field">Address
-                        <input name="customer_address" value="{{ old('customer_address') }}" maxlength="5000">
-                    </label>
-                    <p class="muted-copy">Matching email or phone details reuse the existing customer record.</p>
-                </div>
-                <label class="form-field">
-                    <span>Payment method</span>
-                    <select name="payment_method" id="payment-method" required>
-                        @foreach (['cash' => 'Cash', 'card' => 'Card', 'bank_transfer' => 'Bank transfer', 'mobile_wallet' => 'Mobile wallet'] as $value => $label)
-                            <option value="{{ $value }}" @selected(old('payment_method', 'cash') === $value)>{{ $label }}</option>
+            <section class="panel pos-panel">
+                <div class="panel-heading"><h2>Cart</h2><div class="pos-actions">
+                    <button class="button button-secondary" type="button" data-hold>Hold sale</button>
+                    <button class="button button-secondary" type="button" data-resume>Resume sale</button>
+                    <button class="button button-secondary" type="button" data-open="pos-clear">Clear cart</button>
+                </div></div>
+                <div class="table-scroll"><table class="data-table"><thead><tr><th>Item</th><th>Unit</th><th>Price</th><th>Quantity</th><th>Discount</th><th>Total</th><th></th></tr></thead><tbody data-cart></tbody></table></div>
+            </section>
+        </div>
+        <section class="panel pos-panel pos-payment">
+            <h2>Payment</h2>
+            <label class="form-field">Customer <input type="search" id="pos-customer" placeholder="Walk-in customer" autocomplete="off"></label>
+            <div data-customer-results class="pos-actions" aria-label="Customer matches"></div>
+            <button class="button button-secondary" type="button" data-open="pos-new-customer">＋ New customer</button>
+            @if (auth()->user()->hasRole('administrator'))
+                <div class="pos-actions"><label class="form-field">Sale discount
+                    <select name="discount_type"><option value="">None</option><option value="percent">Percent</option><option value="fixed">Fixed amount</option></select>
+                </label><label class="form-field">Discount value<input name="discount_value" type="number" min="0" step=".01"></label></div>
+            @elseif (config('pos.cashier_discount_percents'))
+                <label class="form-field">Sale discount
+                    <select name="preset_percent"><option value="">None</option>
+                        @foreach (config('pos.cashier_discount_percents') as $percent)
+                            <option value="{{ $percent }}">{{ $percent }}%</option>
                         @endforeach
                     </select>
                 </label>
-                <label class="form-field" id="reference-field" hidden>
-                    <span>Payment reference</span>
-                    <input type="text" name="reference_number" value="{{ old('reference_number') }}" maxlength="120">
-                </label>
-                <div class="pos-total-line"><span>VATable sales (excl. VAT)</span><strong id="sale-subtotal">₱0.00</strong></div>
-                <div class="pos-total-line"><span>VAT ({{ $vatRatePercent }}% included)</span><strong id="sale-vat">₱0.00</strong></div>
-                <div class="pos-total-line pos-grand-total"><span>Total due (VAT inclusive)</span><strong id="sale-total">₱0.00</strong></div>
-                <label class="form-field">
-                    <span>Amount tendered</span>
-                    <input type="number" name="amount_tendered" min="0.01" step="0.01" value="{{ old('amount_tendered') }}" id="amount-tendered" required>
-                </label>
-                <div class="pos-total-line"><span>Change</span><strong id="sale-change">₱0.00</strong></div>
-                <p class="pos-payment-note">Listed prices include {{ $vatRatePercent }}% VAT. Non-cash payments must match the total exactly.</p>
-                <button class="button button-primary button-wide" type="submit">Complete sale</button>
-            </section>
+            @endif
+            <label class="form-field">Discount program
+                <select name="discount_program"><option value="">None</option><option value="senior">Senior Citizen</option><option value="pwd">PWD</option></select>
+            </label>
+            <label class="form-field" data-statutory-id hidden>Program ID number<input name="discount_id" maxlength="80" autocomplete="off"></label>
+            <div>
+                @foreach (['subtotal' => 'Subtotal', 'discount' => 'Discount', 'vatable' => 'VATable sales (excl. VAT)', 'exempt' => 'VAT-exempt sales', 'vat' => 'VAT 12%', 'total' => 'Total due', 'change' => 'Change'] as $key => $label)
+                    <div @class(['pos-total-line','pos-grand-total' => $key === 'total'])><span>{{ $label }}</span><strong data-total="{{ $key }}">₱0.00</strong></div>
+                @endforeach
+            </div>
+            <label class="form-field">Payment method
+                <select name="payment_method"><option value="cash">Cash</option><option value="mobile_wallet">GCash / E-wallet</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="split">Cash + E-wallet</option></select>
+            </label>
+            <label class="form-field" data-wallet hidden>E-wallet amount<input name="wallet_amount" type="number" min=".01" step=".01"></label>
+            <label class="form-field" data-reference hidden>Payment reference<input name="reference_number" maxlength="120" autocomplete="off"></label>
+            <label class="form-field" data-tendered>Amount tendered<input name="amount_tendered" type="number" min="0" step=".01" value="0" required></label>
+            <div class="pos-actions" data-quick>
+                @foreach (['exact' => 'Exact', '100' => '₱100', '500' => '₱500', '1000' => '₱1,000'] as $value => $label)
+                    <button class="button button-secondary" type="button" data-cash="{{ $value }}">{{ $label }}</button>
+                @endforeach
+            </div>
+            <p data-pos-status role="status"></p>
+            <button class="button button-primary" type="submit" disabled>Complete sale · F4</button>
+        </section>
+    </form>
+
+    <dialog id="pos-new-customer" class="panel panel-dialog" aria-label="New customer">
+        <form data-new-customer>
+            <h2>New customer</h2>
+            <label class="form-field">Name<input name="name" maxlength="255" required></label>
+            <label class="form-field">Phone<input name="phone" type="tel" maxlength="40"></label>
+            <button class="button button-primary" type="submit">Select customer</button>
+            <button class="button button-secondary" type="button" data-pos-close>Cancel</button>
         </form>
-
-        <script>
-            const saleItems = document.querySelector('#sale-items');
-            const itemTemplate = document.querySelector('#sale-item-template');
-            const amountTendered = document.querySelector('#amount-tendered');
-            const paymentMethod = document.querySelector('#payment-method');
-            const referenceField = document.querySelector('#reference-field');
-            const customerMode = document.querySelector('#pos-customer-mode');
-            const existingCustomerFields = document.querySelector('#pos-existing-customer-fields');
-            const existingCustomerSelect = document.querySelector('#pos-customer-id');
-            const existingCustomerSearch = document.querySelector('#pos-customer-search');
-            const newCustomerFields = document.querySelector('#pos-new-customer-fields');
-            const vatRatePercent = {{ $vatRatePercent }};
-            let nextSaleItemIndex = {{ max(array_map('intval', array_keys($oldItems))) + 1 }};
-
-            function formatCurrency(amount) {
-                return '₱' + (amount / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            }
-
-            function updateSaleTotals() {
-                let subtotalCents = 0;
-                saleItems.querySelectorAll('[data-item-row]').forEach((row) => {
-                    const selectedProduct = row.querySelector('[data-product-select]').selectedOptions[0];
-                    const priceCents = Math.round(Number(selectedProduct.dataset.price || 0) * 100);
-                    const quantityMilliUnits = Math.round(Number(row.querySelector('[data-quantity-input]').value || 0) * 1000);
-                    const lineCents = Math.round(priceCents * quantityMilliUnits / 1000);
-                    subtotalCents += lineCents;
-                    row.querySelector('[data-line-total]').textContent = formatCurrency(lineCents);
-                });
-                const vatCents = Math.round(subtotalCents * vatRatePercent / (100 + vatRatePercent));
-                document.querySelector('#sale-subtotal').textContent = formatCurrency(subtotalCents - vatCents);
-                document.querySelector('#sale-vat').textContent = formatCurrency(vatCents);
-                document.querySelector('#sale-total').textContent = formatCurrency(subtotalCents);
-                document.querySelector('#sale-change').textContent = formatCurrency(
-                    paymentMethod.value === 'cash'
-                        ? Math.max(0, Math.round(Number(amountTendered.value || 0) * 100) - subtotalCents)
-                        : 0
-                );
-            }
-
-            function updateCustomerFields() {
-                const useExisting = customerMode.value === 'existing';
-                const registerNew = customerMode.value === 'new';
-                existingCustomerFields.hidden = !useExisting;
-                existingCustomerSelect.disabled = !useExisting;
-                existingCustomerSelect.required = useExisting;
-                newCustomerFields.hidden = !registerNew;
-                newCustomerFields.querySelectorAll('input').forEach((input) => {
-                    input.disabled = !registerNew;
-                    input.required = registerNew && input.name === 'customer_name';
-                });
-            }
-
-            existingCustomerSearch.addEventListener('input', () => {
-                const query = existingCustomerSearch.value.trim().toLowerCase();
-                Array.from(existingCustomerSelect.options).forEach((option) => {
-                    option.hidden = option.value !== '' && !option.dataset.search.includes(query);
-                });
-            });
-            customerMode.addEventListener('change', updateCustomerFields);
-            updateCustomerFields();
-
-            document.querySelector('#add-sale-item').addEventListener('click', () => {
-                const row = itemTemplate.content.firstElementChild.cloneNode(true);
-                row.querySelectorAll('[name]').forEach((input) => {
-                    input.name = input.name.replaceAll('__INDEX__', String(nextSaleItemIndex));
-                });
-                nextSaleItemIndex += 1;
-                saleItems.appendChild(row);
-                updateSaleTotals();
-            });
-
-            saleItems.addEventListener('input', updateSaleTotals);
-            saleItems.addEventListener('change', updateSaleTotals);
-            saleItems.addEventListener('click', (event) => {
-                if (event.target.matches('[data-remove-item]') && saleItems.querySelectorAll('[data-item-row]').length > 1) {
-                    event.target.closest('[data-item-row]').remove();
-                    updateSaleTotals();
-                }
-            });
-            amountTendered.addEventListener('input', updateSaleTotals);
-            paymentMethod.addEventListener('change', () => {
-                const requiresReference = paymentMethod.value !== 'cash';
-                referenceField.hidden = !requiresReference;
-                referenceField.querySelector('input').required = requiresReference;
-                updateSaleTotals();
-            });
-
-            paymentMethod.dispatchEvent(new Event('change'));
-            updateSaleTotals();
-        </script>
-    @endif
+    </dialog>
+    <dialog id="pos-clear" class="panel panel-dialog" aria-label="Clear cart">
+        <h2>Clear cart?</h2>
+        <button class="button button-primary" type="button" data-clear>Clear cart</button>
+        <button class="button button-secondary" type="button" data-pos-close>Cancel</button>
+    </dialog>
+    <dialog id="pos-receipt" class="panel panel-dialog pos-print-dialog" aria-label="Completed sale">
+        <h2>Sale completed</h2><div data-receipt></div>
+        <div class="pos-actions no-print"><button class="button button-primary" type="button" data-print>Print</button>
+            <a class="button button-secondary" href="{{ route('sales.create') }}">New sale</a></div>
+    </dialog>
+    <script defer src="{{ asset('js/pos.js').'?v='.filemtime(public_path('js/pos.js')) }}"></script>
 @endsection

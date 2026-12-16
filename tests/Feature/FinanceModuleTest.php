@@ -115,7 +115,7 @@ class FinanceModuleTest extends TestCase
 
         $this->get(route('finance.refunds'))
             ->assertOk()
-            ->assertSee('Refund tracking is coming soon');
+            ->assertSee('No POS refunds have been recorded.');
 
         $this->get(route('finance.payments'))
             ->assertOk()

@@ -16,6 +16,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Models\WarehouseLocation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class PointOfSaleCheckoutTest extends TestCase
@@ -163,16 +164,17 @@ class PointOfSaleCheckoutTest extends TestCase
 
         $response = $this->actingAs($cashier)->get(route('sales.create'))
             ->assertOk()
-            ->assertSee($product->name)
-            ->assertSee('VAT (12% included)')
+            ->assertDontSee($product->name)
+            ->assertSee('VAT 12%')
             ->assertSee('Complete sale');
 
         $this->assertMatchesRegularExpression(
             '/name="checkout_token" value="[a-f0-9-]{36}"/',
             $response->getContent(),
         );
-        $response->assertSee('Register new customer')
-            ->assertSee('Existing customer');
+        $response->assertSee('Walk-in customer');
+        $this->getJson(route('sales.pos.products', ['q' => $product->sku]))
+            ->assertOk()->assertJsonPath('0.id', $product->id)->assertJsonPath('0.stock', 5);
     }
 
     public function test_cashier_can_register_or_reuse_a_customer_during_pos_checkout(): void
@@ -350,6 +352,69 @@ class PointOfSaleCheckoutTest extends TestCase
 
         $this->assertSame(0, Sale::query()->count());
         $this->assertSame('5.000', $product->fresh()->stock_on_hand);
+    }
+
+    public function test_admin_can_combine_discount_types_and_record_a_split_payment_then_refund(): void
+    {
+        $admin = $this->userWithRole('administrator');
+        $first = $this->productWithStock(5);
+        $second = $this->productWithStock(4, 'POS-SECOND');
+
+        $this->actingAs($admin)->postJson(route('sales.store'), [
+            'checkout_token' => (string) Str::uuid(),
+            'payment_method' => 'split', 'reference_number' => 'GC-101',
+            'amount_tendered' => '200.00', 'wallet_amount' => '100.00',
+            'discount_type' => 'fixed', 'discount_value' => '10',
+            'items' => [
+                ['product_id' => $first->id, 'quantity' => 1, 'discount_type' => 'percent', 'discount_value' => '10'],
+                ['product_id' => $second->id, 'quantity' => 1],
+            ],
+        ])->assertOk()->assertJsonStructure(['receipt_url']);
+        $sale = Sale::query()->sole();
+        $this->assertSame('275.00', $sale->total);
+        $this->assertSame('25.00', $sale->discount_amount);
+        $this->assertSame('25.00', $sale->change_amount);
+        $this->assertDatabaseHas('payments', ['sale_id' => $sale->id, 'method' => 'cash', 'amount' => 175]);
+        $this->assertDatabaseHas('payments', ['sale_id' => $sale->id, 'method' => 'mobile_wallet', 'amount' => 100, 'reference_number' => 'GC-101']);
+        $this->assertSame('4.000', $first->fresh()->stock_on_hand);
+        $this->assertSame('3.000', $second->fresh()->stock_on_hand);
+
+        $this->actingAs($this->userWithRole('cashier'))->post(route('sales.reverse', $sale), ['action' => 'refund', 'reason' => 'Returned'])->assertForbidden();
+        $this->actingAs($admin)->post(route('sales.reverse', $sale), ['action' => 'refund', 'reason' => 'Returned'])
+            ->assertRedirect(route('sales.show', $sale));
+        $this->assertSame('refunded', $sale->fresh()->status);
+        $this->assertSame('5.000', $first->fresh()->stock_on_hand);
+        $this->assertSame('4.000', $second->fresh()->stock_on_hand);
+        $this->assertDatabaseMissing('payments', ['sale_id' => $sale->id, 'status' => 'completed']);
+        $this->get(route('finance.refunds'))->assertOk()->assertSee($sale->sale_number);
+        $this->getJson(route('reports.sales.data'))->assertOk()->assertJsonPath('salesTotal', 0);
+        $this->getJson(route('finance.overview.data'))->assertOk()->assertJsonPath('revenue', 0)
+            ->assertJsonPath('cogs', 0);
+    }
+
+    public function test_cashier_cannot_issue_custom_discounts_and_pwd_applies_only_to_eligible_items(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $eligible = $this->productWithStock(5);
+        $ordinary = $this->productWithStock(4, 'ORDINARY');
+        config(['pos.statutory_eligible_skus' => [$eligible->sku]]);
+        $eligible->update(['selling_price' => 112]);
+        $payload = [
+            'checkout_token' => (string) Str::uuid(),
+            'payment_method' => 'cash', 'amount_tendered' => '250.00',
+            'items' => [['product_id' => $eligible->id, 'quantity' => 1], ['product_id' => $ordinary->id, 'quantity' => 1]],
+        ];
+        $this->actingAs($cashier)->postJson(route('sales.store'), $payload + ['discount_type' => 'fixed', 'discount_value' => 5])
+            ->assertForbidden();
+        $this->postJson(route('sales.store'), $payload + ['discount_program' => 'pwd'])->assertUnprocessable()->assertJsonValidationErrors('discount_id');
+        $this->postJson(route('sales.store'), $payload + ['discount_program' => 'pwd', 'discount_id' => 'DEMO-ID-123'])
+            ->assertOk();
+        $sale = Sale::query()->sole();
+        $this->assertSame('230.00', $sale->total);
+        $this->assertSame('16.07', $sale->tax_amount);
+        $this->assertSame('20.00', $sale->discount_amount);
+        $this->assertSame(1, $sale->items()->where('vat_exempt', true)->count());
+        $this->assertStringNotContainsString('DEMO-ID-123', $sale->getRawOriginal('discount_credential'));
     }
 
     public function test_hr_staff_cannot_access_pos_checkout(): void

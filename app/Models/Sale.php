@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'status',
     'subtotal',
     'discount_amount',
+    'discount_program',
+    'discount_credential',
+    'approved_by',
     'tax_amount',
     'total',
     'tendered_amount',
@@ -28,11 +31,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class Sale extends Model
 {
+    protected $hidden = ['discount_credential'];
+
     protected function casts(): array
     {
         return [
             'subtotal' => 'decimal:2',
             'discount_amount' => 'decimal:2',
+            'discount_credential' => 'encrypted',
             'tax_amount' => 'decimal:2',
             'total' => 'decimal:2',
             'tendered_amount' => 'decimal:2',

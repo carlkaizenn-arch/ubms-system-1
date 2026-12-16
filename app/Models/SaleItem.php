@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'unit_price',
     'unit_cost',
     'discount_amount',
+    'vat_exempt',
     'line_total',
 ])]
 class SaleItem extends Model
