@@ -109,7 +109,7 @@ class AuthenticationTest extends TestCase
         ])->assertRedirect(route('dashboard'));
 
         $this->assertAuthenticatedAs($user);
-        $this->get(route('dashboard'))->assertOk()->assertSee('Sales activity');
+        $this->get(route('dashboard'))->assertOk()->assertSee('Welcome back')->assertDontSee('Sales activity');
 
         $this->post(route('logout'))->assertRedirect(route('login'));
         $this->assertGuest();

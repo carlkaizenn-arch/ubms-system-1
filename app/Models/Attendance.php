@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 
 #[Fillable([
     'employee_id',
@@ -21,6 +22,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Attendance extends Model
 {
     protected $table = 'attendance';
+
+    public static function statusCountsForDate(string $date): Collection
+    {
+        return static::query()->whereDate('attendance_date', $date)->toBase()
+            ->select('status')->selectRaw('COUNT(*) as attendance_count')
+            ->groupBy('status')->pluck('attendance_count', 'status');
+    }
 
     protected function casts(): array
     {

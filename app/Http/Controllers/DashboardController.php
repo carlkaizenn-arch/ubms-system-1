@@ -3,13 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
-use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\ServiceJob;
+use App\Services\DashboardMetrics;
 use App\Support\AnalyticsSummaryCache;
+use App\Support\FinancePeriod;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -18,99 +20,113 @@ class DashboardController extends Controller
 {
     public function __construct(private readonly AnalyticsSummaryCache $cache) {}
 
-    public function __invoke(): View
+    public function __invoke(Request $request, DashboardMetrics $metrics): View
     {
         $businessTimezone = (string) config('app.business_timezone');
         $now = now($businessTimezone);
         $today = $now->toDateString();
+        $user = $request->user();
+        $admin = $user->hasRole('administrator');
+        $canSeeSales = ($admin || $user->hasRole('cashier')) && $user->hasPermission('sales.view');
+        $canSeeAttendance = ($admin || $user->hasRole('hr_staff')) && $user->hasPermission('attendance.view');
+        $selected = $request->validate(['period' => ['nullable', 'in:today,week,month']]);
+        $period = FinancePeriod::resolve(['period' => $selected['period'] ?? 'today'], $businessTimezone);
         $driver = DB::connection()->getDriverName();
         $dashboardData = $this->cache->remember(
-            'dashboard-overview:v2',
-            implode('|', [$today, $businessTimezone, $driver]),
-            function () use ($now, $today, $driver): array {
-                $weekStart = $now->copy()->subDays(6)->startOfDay();
-                $weekEnd = $now->copy()->endOfDay();
-                $salesByDate = $this->salesByDate(
-                    $weekStart->toImmutable(),
-                    $weekEnd->toImmutable(),
-                    $driver,
-                );
-
-                $weeklySales = collect(range(0, 6))->map(function (int $offset) use ($weekStart, $salesByDate): array {
-                    $date = $weekStart->copy()->addDays($offset);
-                    $total = (float) ($salesByDate->get($date->toDateString(), 0));
-
-                    return [
-                        'label' => $date->format('D'),
-                        'date' => $date->toDateString(),
-                        'total' => $total,
+            'dashboard-overview:v3',
+            implode('|', [$today, $businessTimezone, $driver, $admin, $canSeeSales, $canSeeAttendance, $period->preset]),
+            function () use ($today, $driver, $admin, $canSeeSales, $canSeeAttendance, $period, $metrics): array {
+                $data = [];
+                if ($admin) {
+                    $data += $this->adminOverview() + ['pendingTasks' => $metrics->pendingTasks()];
+                }
+                if ($canSeeSales) {
+                    $salesByDate = $this->salesByDate($period->from, $period->to, $driver);
+                    $dailySales = [];
+                    for ($day = $period->from; $day <= $period->to; $day = $day->addDay()) {
+                        $date = $day->toDateString();
+                        $dailySales[] = [
+                            'label' => $period->preset === 'month' ? $day->format('j') : $day->format('D'),
+                            'date' => $date,
+                            'total' => (float) $salesByDate->get($date, 0),
+                        ];
+                    }
+                    $data += [
+                        'salesTotal' => $salesByDate->sum(),
+                        'hasSales' => $salesByDate->isNotEmpty(),
+                        'dailySales' => $dailySales,
+                        'maxDailySales' => max(1, (float) $salesByDate->max()),
+                        'payments' => $metrics->payments($period),
+                        'topProducts' => $metrics->topProducts($period),
                     ];
-                });
+                }
+                if ($canSeeAttendance) {
+                    $data['attendance'] = $metrics->attendance($today);
+                }
+                if ($admin) {
+                    $data['profit'] = $metrics->profit($period);
+                }
 
-                $stats = DB::query()
-                    ->selectSub(
-                        Product::query()->where('is_active', true)->selectRaw('COUNT(*)'),
-                        'total_products',
-                    )
-                    ->selectSub(
-                        Product::query()
-                            ->where('is_active', true)
-                            ->where('tracks_inventory', true)
-                            ->whereColumn('stock_on_hand', '<=', 'reorder_level')
-                            ->selectRaw('COUNT(*)'),
-                        'low_stock_count',
-                    )
-                    ->selectSub(Employee::query()->where('status', 'active')->selectRaw('COUNT(*)'), 'active_employees')
-                    ->selectSub(Customer::query()->selectRaw('COUNT(*)'), 'customer_count')
-                    ->selectSub(
-                        ServiceJob::query()
-                            ->whereNotIn('status', ['completed', 'released', 'cancelled'])
-                            ->selectRaw('COUNT(*)'),
-                        'open_jobs',
-                    )
-                    ->first();
-
-                $maxDailySales = max(1, (float) $weeklySales->max('total'));
-
-                return [
-                    'todaySales' => (float) ($salesByDate->get($today, 0)),
-                    'totalProducts' => (int) $stats->total_products,
-                    'lowStockProducts' => Product::query()
-                        ->where('is_active', true)
-                        ->where('tracks_inventory', true)
-                        ->whereColumn('stock_on_hand', '<=', 'reorder_level')
-                        ->orderBy('stock_on_hand')
-                        ->limit(5)
-                        ->get(['id', 'name', 'sku', 'stock_on_hand'])->toArray(),
-                    'lowStockCount' => (int) $stats->low_stock_count,
-                    'activeEmployees' => (int) $stats->active_employees,
-                    'customerCount' => (int) $stats->customer_count,
-                    'openJobs' => (int) $stats->open_jobs,
-                    'recentJobs' => ServiceJob::query()
-                        ->select(['id', 'customer_id', 'job_number', 'device_brand', 'device_model', 'status', 'created_at'])
-                        ->with('customer:id,name')
-                        ->whereNotIn('status', ['released', 'cancelled'])
-                        ->latest()
-                        ->limit(5)
-                        ->get()->map(fn (ServiceJob $job): array => $job->toArray() + [
-                            'display_date' => $job->created_at?->format('M j'),
-                        ])->all(),
-                    'recentActivity' => ActivityLog::query()
-                        ->select(['id', 'user_id', 'action', 'created_at'])
-                        ->with('user:id,name')
-                        ->latest()
-                        ->limit(5)
-                        ->get()->map(fn (ActivityLog $entry): array => $entry->toArray() + [
-                            'display_date' => $entry->created_at?->diffForHumans(),
-                        ])->all(),
-                    'weeklySales' => $weeklySales->all(),
-                    'maxDailySales' => $maxDailySales,
-                ];
+                return $data;
             });
 
-        $dashboardData['weeklySales'] = collect($dashboardData['weeklySales']);
+        return view('dashboard', $dashboardData + compact('admin', 'canSeeSales', 'canSeeAttendance', 'period', 'today'));
+    }
 
-        return view('dashboard', $dashboardData);
+    private function adminOverview(): array
+    {
+        $stats = DB::query()
+            ->selectSub(
+                Product::query()->where('is_active', true)->selectRaw('COUNT(*)'),
+                'total_products',
+            )
+            ->selectSub(
+                Product::query()
+                    ->where('is_active', true)
+                    ->where('tracks_inventory', true)
+                    ->whereColumn('stock_on_hand', '<=', 'reorder_level')
+                    ->selectRaw('COUNT(*)'),
+                'low_stock_count',
+            )
+            ->selectSub(Employee::query()->where('status', 'active')->selectRaw('COUNT(*)'), 'active_employees')
+            ->selectSub(
+                ServiceJob::query()
+                    ->whereNotIn('status', ['completed', 'released', 'cancelled'])
+                    ->selectRaw('COUNT(*)'),
+                'open_jobs',
+            )
+            ->first();
+
+        return [
+            'totalProducts' => (int) $stats->total_products,
+            'lowStockProducts' => Product::query()
+                ->where('is_active', true)
+                ->where('tracks_inventory', true)
+                ->whereColumn('stock_on_hand', '<=', 'reorder_level')
+                ->orderBy('stock_on_hand')
+                ->limit(5)
+                ->get(['id', 'name', 'sku', 'stock_on_hand'])->toArray(),
+            'lowStockCount' => (int) $stats->low_stock_count,
+            'activeEmployees' => (int) $stats->active_employees,
+            'openJobs' => (int) $stats->open_jobs,
+            'recentJobs' => ServiceJob::query()
+                ->select(['id', 'customer_id', 'job_number', 'device_brand', 'device_model', 'status', 'created_at'])
+                ->with('customer:id,name')
+                ->whereNotIn('status', ['released', 'cancelled'])
+                ->latest()
+                ->limit(5)
+                ->get()->map(fn (ServiceJob $job): array => $job->toArray() + [
+                    'display_date' => $job->created_at?->format('M j'),
+                ])->all(),
+            'recentActivity' => ActivityLog::query()
+                ->select(['id', 'user_id', 'action', 'created_at'])
+                ->with('user:id,name')
+                ->latest()
+                ->limit(5)
+                ->get()->map(fn (ActivityLog $entry): array => $entry->toArray() + [
+                    'display_date' => $entry->created_at?->diffForHumans(),
+                ])->all(),
+        ];
     }
 
     private function salesByDate(CarbonImmutable $from, CarbonImmutable $to, string $driver): Collection

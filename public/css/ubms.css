@@ -224,6 +224,9 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .welcome-banner h1 { margin: 0; font-size: clamp(21px, 2.4vw, 29px); letter-spacing: -.7px; }
 .welcome-banner p:not(.eyebrow) { margin: 8px 0 0; color: #d0e4ff; font-size: 12px; }
 .welcome-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 9px; }
+.dashboard-period { margin-bottom: 16px; }
+.dashboard-period-chart { overflow-x: auto; }
+.dashboard-period-chart .bar-group { min-width: 1.6rem; }
 .button-light { color: #124a96; background: #fff; box-shadow: 0 5px 16px rgba(3,28,69,.15); }
 .button-light:hover { background: #f2f7ff; }
 .button-glass { color: #fff; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.1); }

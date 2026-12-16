@@ -52,7 +52,13 @@ class ProductionCacheTest extends TestCase
                 ->assertOk()->assertJsonPath('dailySales.0.sales_total', 1234);
         }
 
-        $this->assertTrue(DB::table('cache')->where('key', 'like', '%dashboard-overview:v2:%')->exists());
+        $this->assertTrue(DB::table('cache')->where('key', 'like', '%dashboard-overview:v3:%')->exists());
         $this->assertTrue(DB::table('cache')->where('key', 'like', '%sales-report-margin:v2:%')->exists());
+
+        $hr = User::factory()->create();
+        $hr->roles()->attach(Role::query()->where('name', 'hr_staff')->sole());
+        $this->actingAs($hr)->get(route('dashboard'))->assertOk()
+            ->assertViewMissing('payments')->assertViewMissing('salesTotal')->assertViewMissing('profit')
+            ->assertDontSee('₱1,234.00');
     }
 }

@@ -73,11 +73,7 @@ class AttendanceController extends Controller
             return [$employee->id => ['hours' => $minutes / 60, 'undertime' => $undertime]];
         });
 
-        $counts = Attendance::query()->whereDate('attendance_date', $date)->toBase()
-            ->select('status')
-            ->selectRaw('COUNT(*) as attendance_count')
-            ->groupBy('status')
-            ->pluck('attendance_count', 'status');
+        $counts = Attendance::statusCountsForDate($date);
 
         return view('attendance.index', [
             'employees' => $employees,

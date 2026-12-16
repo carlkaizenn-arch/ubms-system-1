@@ -36,8 +36,10 @@ class DashboardForecastTest extends TestCase
 
         $this->actingAs($administrator)->get(route('dashboard'))
             ->assertOk()
-            ->assertViewHas('todaySales', 24.19)
-            ->assertViewHas('weeklySales', fn ($days): bool => $days->slice(-2)->pluck('total')->all() === [25.5, 24.19]);
+            ->assertViewHas('salesTotal', 24.19);
+        $this->get(route('dashboard', ['period' => 'week']))
+            ->assertOk()
+            ->assertViewHas('dailySales', fn (array $days): bool => array_column($days, 'total') === [25.5, 24.19]);
     }
 
     public function test_dashboard_labels_active_employee_supporting_text_correctly(): void
