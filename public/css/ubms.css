@@ -494,8 +494,30 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .pos-products .button { justify-content: center; align-items: flex-start; flex-direction: column; text-align: left; padding: 8px; gap: 4px; }
 .pos-products small { display: block; font-weight: normal; }
 .pos-products .button:disabled { opacity: .55; cursor: not-allowed; }
-.pos-quantity { white-space: nowrap; }
-.pos-quantity input, [data-cart] input { width: 65px; }
+.pos-cart-table { min-width: 620px; }
+.pos-cart-table :is(th, td) { padding: 10px 8px; vertical-align: middle; }
+.pos-cart-table :is(th, td):nth-child(6) { text-align: right; }
+.pos-cart-table [data-line] { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos-cart-table td:last-child { text-align: right; }
+.pos-stepper, .pos-line-discount { display: inline-flex; align-items: center; gap: 4px; }
+.pos-cart-table input, .pos-cart-table select {
+    box-sizing: border-box;
+    height: 34px;
+    padding: 0 6px;
+    border: 1px solid #dbe3ee;
+    border-radius: 8px;
+    background: #fff;
+    color: #243650;
+    font: inherit;
+}
+.pos-stepper input { width: 4.25rem; text-align: center; appearance: textfield; }
+.pos-stepper input::-webkit-inner-spin-button,
+.pos-stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.pos-stepper .button { width: 30px; padding: 0; }
+.pos-line-discount input { width: 4.5rem; }
+.pos-line-discount select { width: 4.75rem; }
+.pos-cart-table .pos-cart-remove { min-height: 34px; padding: 0 9px; font-size: 12px; }
+.pos-cart-table :is(input, select):focus-visible { outline: 2px solid #75a8f3; outline-offset: 1px; }
 .pos-layout [hidden] { display: none; }
 @media (max-width: 760px) { .pos-payment { position: static; } }
 @media print {

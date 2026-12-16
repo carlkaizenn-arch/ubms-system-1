@@ -222,7 +222,14 @@
                 }
             };
             quantityCell.className = 'pos-quantity';
-            quantityCell.append(button('−', () => step(-1)), input, button('+', () => step(1)));
+            const stepper = document.createElement('div');
+            stepper.className = 'pos-stepper';
+            const decrease = button('−', () => step(-1));
+            const increase = button('+', () => step(1));
+            decrease.setAttribute('aria-label', 'Decrease quantity for ' + item.product.name);
+            increase.setAttribute('aria-label', 'Increase quantity for ' + item.product.name);
+            stepper.append(decrease, input, increase);
+            quantityCell.append(stepper);
             const discountCell = row.insertCell();
             if (fields.discount_type) {
                 const type = document.createElement('select');
@@ -237,10 +244,16 @@
                 amount.setAttribute('aria-label', 'Discount amount for ' + item.product.name);
                 type.onchange = () => { item.discountType = type.value; calculate(); };
                 amount.oninput = () => { item.discountValue = amount.value; calculate(); };
-                discountCell.append(type, amount);
+                const discountControls = document.createElement('div');
+                discountControls.className = 'pos-line-discount';
+                discountControls.append(type, amount);
+                discountCell.append(discountControls);
             } else discountCell.textContent = '—';
             row.insertCell().dataset.line = id;
-            row.insertCell().append(button('Remove', () => { cart.delete(id); drawCart(); }));
+            const remove = button('Remove', () => { cart.delete(id); drawCart(); });
+            remove.classList.add('pos-cart-remove');
+            remove.setAttribute('aria-label', 'Remove ' + item.product.name);
+            row.insertCell().append(remove);
         }
         calculate();
     }

@@ -24,7 +24,7 @@
                     <button class="button button-secondary" type="button" data-resume>Resume sale</button>
                     <button class="button button-secondary" type="button" data-open="pos-clear">Clear cart</button>
                 </div></div>
-                <div class="table-scroll"><table class="data-table"><thead><tr><th>Item</th><th>Unit</th><th>Price</th><th>Quantity</th><th>Discount</th><th>Total</th><th></th></tr></thead><tbody data-cart></tbody></table></div>
+                <div class="table-scroll"><table class="data-table pos-cart-table"><thead><tr><th scope="col">Item</th><th scope="col">Unit</th><th scope="col">Price</th><th scope="col">Quantity</th><th scope="col">Discount</th><th scope="col">Total</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody data-cart></tbody></table></div>
             </section>
         </div>
         <section class="panel pos-panel pos-payment">
