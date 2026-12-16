@@ -19,7 +19,7 @@ class FinancePeriod
     public static function validationRules(): array
     {
         return [
-            'period' => ['nullable', 'in:today,week,month,custom'],
+            'period' => ['nullable', 'in:today,week,month,year,custom'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
         ];
@@ -36,6 +36,7 @@ class FinancePeriod
         [$from, $to] = match ($preset) {
             'today' => [$today, $today],
             'week' => [$today->startOfWeek(CarbonImmutable::MONDAY), $today],
+            'year' => [$today->startOfYear(), $today],
             'custom' => self::customRange($filters, $timezone),
             default => [$today->startOfMonth(), $today],
         };

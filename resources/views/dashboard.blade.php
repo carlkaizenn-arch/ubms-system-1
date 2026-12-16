@@ -19,41 +19,26 @@
     </section>
 
     @if ($canSeeSales || $admin)
-        <nav class="welcome-actions dashboard-period" aria-label="Dashboard date range">
-            @foreach (['today' => 'Today', 'week' => 'This week', 'month' => 'This month'] as $value => $label)
-                <a class="button {{ $period->preset === $value ? 'button-primary' : 'button-glass' }}"
-                    href="{{ route('dashboard', ['period' => $value]) }}"
-                    @if ($period->preset === $value) aria-current="page" @endif>{{ $label }}</a>
-            @endforeach
-        </nav>
-    @endif
-
-    @if ($canSeeSales || $admin)
     <section class="stat-grid" aria-label="Business key figures">
         @if ($canSeeSales)
-        <article class="stat-card stat-blue">
+        <button type="button" class="stat-card stat-blue dashboard-card-button" data-dashboard-card="{{ route('dashboard.quick-view', 'sales') }}" aria-haspopup="dialog">
             <span class="stat-icon" aria-hidden="true">₱</span>
-            <div><p>Sales {{ ['today' => 'today', 'week' => 'this week', 'month' => 'this month'][$period->preset] }}</p><strong>₱{{ number_format((float) $salesTotal, 2) }}</strong><small>{{ $hasSales ? 'Completed transactions' : 'No completed sales' }}</small></div>
-            <div class="sales-mini-chart" aria-hidden="true">
-                @foreach (array_slice($dailySales, -7) as $day)
-                    <span style="--sales-share: {{ (int) round($day['total'] / $maxDailySales * 100) }}%"></span>
-                @endforeach
-            </div>
-        </article>
+            <span><span class="dashboard-card-label">Today's sales</span><strong>₱{{ number_format((float) $todaySales, 2) }}</strong><small>Completed transactions</small></span>
+        </button>
         @endif
         @if ($admin)
-        <article class="stat-card stat-green">
+        <button type="button" class="stat-card stat-green dashboard-card-button" data-dashboard-card="{{ route('dashboard.quick-view', 'products') }}" aria-haspopup="dialog">
             <span class="stat-icon" aria-hidden="true">⬡</span>
-            <div><p>Active products</p><strong>{{ number_format($totalProducts) }}</strong><small>Catalog items</small></div>
-        </article>
-        <article class="stat-card stat-orange">
+            <span><span class="dashboard-card-label">Active products</span><strong>{{ number_format($totalProducts) }}</strong><small>Catalog items</small></span>
+        </button>
+        <button type="button" class="stat-card stat-orange dashboard-card-button" data-dashboard-card="{{ route('dashboard.quick-view', 'low-stock') }}" aria-haspopup="dialog">
             <span class="stat-icon" aria-hidden="true">!</span>
-            <div><p>Low stock items</p><strong>{{ number_format($lowStockCount) }}</strong><small>At or below reorder level</small></div>
-        </article>
-        <article class="stat-card stat-purple">
+            <span><span class="dashboard-card-label">Low stock items</span><strong>{{ number_format($lowStockCount) }}</strong><small>At or below reorder level</small></span>
+        </button>
+        <button type="button" class="stat-card stat-purple dashboard-card-button" data-dashboard-card="{{ route('dashboard.quick-view', 'employees') }}" aria-haspopup="dialog">
             <span class="stat-icon" aria-hidden="true">♙</span>
-            <div><p>Active employees</p><strong>{{ number_format($activeEmployees) }}</strong><small>On the active employee roster</small></div>
-        </article>
+            <span><span class="dashboard-card-label">Active employees</span><strong>{{ number_format($activeEmployees) }}</strong><small>On the active employee roster</small></span>
+        </button>
         @endif
     </section>
     @endif
@@ -62,16 +47,35 @@
         <x-analytics.cards />
     @endif
 
-    <section class="dashboard-grid">
+    @if ($canSeeSales || $admin)
+        <section class="panel dashboard-performance-heading" aria-labelledby="dashboard-performance-title">
+            <h2 id="dashboard-performance-title">Business Performance Overview</h2>
+            <form method="GET" action="{{ route('dashboard') }}" class="inventory-filters" data-dashboard-period>
+                <label class="form-field"><span>Period</span>
+                    <select name="period" aria-label="Reporting period">
+                        @foreach (['today' => 'Daily', 'week' => 'Weekly', 'month' => 'Monthly', 'year' => 'Yearly', 'custom' => 'Custom date range'] as $value => $label)
+                            <option value="{{ $value }}" @selected($period->preset === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label class="form-field" data-dashboard-custom><span>From</span><input type="date" name="from" value="{{ $period->from->toDateString() }}"></label>
+                <label class="form-field" data-dashboard-custom><span>To</span><input type="date" name="to" value="{{ $period->to->toDateString() }}"></label>
+                <button class="button button-secondary" type="submit">Apply</button>
+            </form>
+            <p class="panel-footnote" role="status" data-dashboard-status>{{ $errors->first() }}</p>
+        </section>
+    @endif
+
+    <section class="dashboard-grid" data-dashboard-figures>
         @if ($admin)
             <article class="panel sales-panel">
                 <div class="panel-heading"><h2>Pending tasks</h2></div>
                 <p class="panel-footnote">Up to five recent records per group.</p>
-                @php($taskPages = [
+                @php $taskPages = [
                     'Completed jobs without a sales order' => ['services.index', [], 'All service jobs'],
                     'Purchase orders awaiting delivery' => ['purchasing.orders.index', [], 'All purchase orders'],
                     'Unpaid balances' => ['sales.index', [], 'All sales'],
-                ])
+                ]; @endphp
                 @foreach ($pendingTasks as $heading => $items)
                     <div class="panel-heading">
                         <h3>{{ $heading }}</h3>
@@ -94,7 +98,7 @@
         @if ($canSeeSales)
             <article class="panel">
                 <div class="panel-heading"><h2>Payments by method</h2></div>
-                @php($paymentLabels = ['cash' => 'Cash', 'card' => 'Card', 'bank_transfer' => 'Bank transfer', 'mobile_wallet' => 'Mobile wallet'])
+                @php $paymentLabels = ['cash' => 'Cash', 'card' => 'Card', 'bank_transfer' => 'Bank transfer', 'mobile_wallet' => 'Mobile wallet']; @endphp
                 @forelse ($payments as $method => $amount)
                     <div class="list-row">
                         <span class="list-main">{{ $paymentLabels[$method] ?? str($method)->replace('_', ' ')->headline() }}</span>
@@ -147,6 +151,19 @@
                     @else
                         <div class="list-row"><span class="list-main">Net profit</span><strong>₱{{ number_format($profit['net'], 2) }}</strong></div>
                     @endif
+                    @php
+                        $financeSeries = ['Sales without VAT' => $profit['revenue'], 'Approved expenses' => $profit['expenses'], 'Net profit' => $profit['net']];
+                        $financeScale = max(1, ...array_values(array_map(fn ($amount) => abs((float) $amount), $financeSeries)));
+                    @endphp
+                    <div class="dashboard-finance-chart" role="img" aria-label="Sales, expenses, and net profit for the selected period">
+                        @foreach ($financeSeries as $label => $amount)
+                            @continue($amount === null)
+                            <div @class(['dashboard-finance-row', 'is-negative' => $amount < 0]) title="{{ $label }} · ₱{{ number_format($amount, 2) }}">
+                                <span>{{ $label }}</span>
+                                <div aria-hidden="true"><span style="width: {{ abs($amount) / $financeScale * 100 }}%"></span></div>
+                            </div>
+                        @endforeach
+                    </div>
                 @else
                     <div class="empty-state compact">No completed sales or approved expenses for this period.</div>
                 @endif
@@ -162,10 +179,10 @@
                 @endif
             </div>
             @if ($hasSales)
-            <div class="chart-summary"><strong>₱{{ number_format((float) $salesTotal, 2) }}</strong><span>Recorded sales</span></div>
-            <div class="bar-chart dashboard-period-chart" role="img" aria-label="Daily completed sales for the selected period">
+            <div class="chart-summary"><strong>₱{{ number_format((float) $salesTotal, 2) }}</strong><span>{{ number_format($completedTransactions) }} completed transactions</span></div>
+            <div class="bar-chart dashboard-period-chart" role="img" aria-label="{{ $salesBucketLabel }} completed sales for the selected period">
                 @foreach ($dailySales as $day)
-                    @php($height = $maxDailySales > 0 ? (int) round(($day['total'] / $maxDailySales) * 100) : 0)
+                    @php $height = $maxDailySales > 0 ? (int) round(($day['total'] / $maxDailySales) * 100) : 0; @endphp
                     <div class="bar-group" title="{{ $day['date'] }}: ₱{{ number_format($day['total'], 2) }}">
                         <span class="bar-value">{{ $day['total'] > 0 ? number_format($day['total'] / 1000, 1).'k' : '' }}</span>
                         <div class="bar-track"><span class="bar-fill" style="height: {{ $height }}%"></span></div>
@@ -237,4 +254,13 @@
         @endif
     </section>
 
+    @if ($canSeeSales || $admin)
+        <dialog class="panel panel-dialog dashboard-quick-dialog" data-dashboard-dialog aria-labelledby="dashboard-dialog-title">
+            <div class="panel-heading">
+                <h2 id="dashboard-dialog-title">Dashboard details</h2>
+                <button class="button button-secondary" type="button" data-panel-close>Close</button>
+            </div>
+            <div data-dashboard-dialog-content aria-live="polite"></div>
+        </dialog>
+    @endif
 @endsection

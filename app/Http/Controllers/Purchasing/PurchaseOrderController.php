@@ -57,9 +57,10 @@ class PurchaseOrderController extends Controller
         ]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
         return view('purchasing.orders.create', [
+            'requestedProductId' => filter_var($request->query('product'), FILTER_VALIDATE_INT) ?: null,
             'suppliers' => Supplier::query()->where('is_active', true)->orderBy('name')->get(),
             'products' => Product::query()
                 ->where('is_active', true)

@@ -109,6 +109,101 @@
         schedule();
     };
 
+    const dashboardDialog = document.querySelector('[data-dashboard-dialog]');
+    const dashboardPeriod = document.querySelector('[data-dashboard-period]');
+    if (dashboardDialog) {
+        const content = dashboardDialog.querySelector('[data-dashboard-dialog-content]');
+        let currentRequest;
+        const loadCard = async (url) => {
+            currentRequest?.abort();
+            const request = new AbortController();
+            currentRequest = request;
+            content.textContent = 'Loading dashboard details…';
+            try {
+                const response = await fetch(url, { signal: request.signal, headers: { Accept: 'application/json' } });
+                const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const result = page.querySelector('[data-dashboard-quick-view]');
+                if (!response.ok || !result) throw new Error('Dashboard details could not be loaded.');
+                if (!request.signal.aborted) content.replaceChildren(result);
+            } catch (error) {
+                if (!request.signal.aborted) content.textContent = error.message;
+            }
+        };
+
+        document.addEventListener('click', (event) => {
+            const card = event.target.closest('[data-dashboard-card]');
+            if (card) {
+                if (!dashboardDialog.open) dashboardDialog.showModal();
+                loadCard(card.dataset.dashboardCard);
+            }
+            const page = event.target.closest('[data-dashboard-quick-page]');
+            if (page && dashboardDialog.contains(page)) {
+                event.preventDefault();
+                loadCard(page.href);
+            }
+        });
+        dashboardDialog.addEventListener('submit', (event) => {
+            if (!event.target.matches('[data-dashboard-quick-filter]')) return;
+            event.preventDefault();
+            const url = new URL(event.target.action);
+            url.search = new URLSearchParams(new FormData(event.target));
+            loadCard(url);
+        });
+        dashboardDialog.addEventListener('close', () => currentRequest?.abort());
+    }
+
+    if (dashboardPeriod) {
+        const status = document.querySelector('[data-dashboard-status]');
+        const dates = [...dashboardPeriod.querySelectorAll('[data-dashboard-custom]')];
+        let currentRequest;
+        const updateDateFields = () => {
+            const custom = dashboardPeriod.elements.period.value === 'custom';
+            for (const field of dates) {
+                const input = field.querySelector('input');
+                field.hidden = !custom;
+                input.disabled = !custom;
+                input.required = custom;
+            }
+        };
+        updateDateFields();
+
+        dashboardPeriod.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            currentRequest?.abort();
+            const request = new AbortController();
+            currentRequest = request;
+            const url = new URL(dashboardPeriod.action);
+            url.search = new URLSearchParams(new FormData(dashboardPeriod));
+            dashboardPeriod.setAttribute('aria-busy', 'true');
+            status.textContent = 'Updating business performance…';
+            try {
+                const response = await fetch(url, { signal: request.signal, headers: { Accept: 'application/json' } });
+                if (response.status === 422) {
+                    const result = await response.json();
+                    throw new Error(Object.values(result.errors ?? {}).flat().join(' ') || 'Check the date range.');
+                }
+                const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const figures = page.querySelector('[data-dashboard-figures]');
+                if (!response.ok || !figures) throw new Error('The selected period could not be loaded.');
+                if (request.signal.aborted) return;
+                document.querySelector('[data-dashboard-figures]').replaceWith(figures);
+                for (const name of ['from', 'to']) {
+                    dashboardPeriod.elements[name].value = page.querySelector(`[data-dashboard-period] [name="${name}"]`).value;
+                }
+                history.replaceState(null, '', url);
+                status.textContent = 'Business performance updated.';
+            } catch (error) {
+                if (!request.signal.aborted) status.textContent = error.message;
+            } finally {
+                if (!request.signal.aborted) dashboardPeriod.removeAttribute('aria-busy');
+            }
+        });
+        dashboardPeriod.addEventListener('change', () => {
+            updateDateFields();
+            dashboardPeriod.requestSubmit();
+        });
+    }
+
     const pendingForms = new WeakSet();
     document.addEventListener('click', async (event) => {
         const open = event.target.closest('[data-panel-open]');

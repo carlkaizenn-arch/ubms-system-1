@@ -41,7 +41,7 @@
                     <div><h2>Order items</h2><p>Purchase costs are captured per order line.</p></div>
                     <button class="button button-secondary" type="button" id="add-order-item">＋ Add item</button>
                 </div>
-                @php($oldItems = old('items') ?: [['product_id' => '', 'quantity' => '1', 'unit_cost' => '']])
+                @php($oldItems = old('items') ?: [['product_id' => $requestedProductId, 'quantity' => '1', 'unit_cost' => '']])
                 <div class="pos-item-list" id="order-items">
                     @foreach ($oldItems as $index => $item)
                         <div class="pos-item-row" data-order-row>

@@ -251,6 +251,22 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .dashboard-period { margin-bottom: 16px; }
 .dashboard-period-chart { overflow-x: auto; }
 .dashboard-period-chart .bar-group { min-width: 1.6rem; }
+.dashboard-card-button { appearance: none; text-align: left; font: inherit; cursor: pointer; }
+.dashboard-card-button:hover { outline: 2px solid var(--workspace-accent, var(--purple)); outline-offset: -2px; }
+.dashboard-card-label { display: block; font-weight: 650; }
+.dashboard-performance-heading { margin-top: 16px; }
+.dashboard-performance-heading h2 { margin-top: 0; }
+.dashboard-performance-heading [hidden] { display: none; }
+.dashboard-quick-dialog { width: min(960px, calc(100% - 24px)); }
+.dashboard-quick-dialog .table-scroll { margin: 12px 0; }
+.dashboard-quick-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; }
+.dashboard-quick-totals > div { padding: 10px; background: var(--canvas); border-radius: 10px; }
+.dashboard-quick-totals dd { margin: 4px 0 0; font-size: 17px; font-weight: 750; }
+.dashboard-finance-chart { display: grid; gap: 10px; margin-top: 14px; }
+.dashboard-finance-row { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); align-items: center; gap: 8px; }
+.dashboard-finance-row > div { background: var(--canvas); border-radius: 8px; overflow: hidden; }
+.dashboard-finance-row > div > span { display: block; height: 8px; background: var(--workspace-accent, var(--purple)); border-radius: inherit; }
+.dashboard-finance-row.is-negative > div > span { background: #b42332; }
 .button-light { color: #124a96; background: #fff; box-shadow: 0 5px 16px rgba(3,28,69,.15); }
 .button-light:hover { background: #f2f7ff; }
 .button-glass { color: #fff; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.1); }

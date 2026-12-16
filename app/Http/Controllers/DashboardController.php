@@ -14,6 +14,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -29,33 +30,47 @@ class DashboardController extends Controller
         $admin = $user->hasRole('administrator');
         $canSeeSales = ($admin || $user->hasRole('cashier')) && $user->hasPermission('sales.view');
         $canSeeAttendance = ($admin || $user->hasRole('hr_staff')) && $user->hasPermission('attendance.view');
-        $selected = $request->validate(['period' => ['nullable', 'in:today,week,month']]);
-        $period = FinancePeriod::resolve(['period' => $selected['period'] ?? 'today'], $businessTimezone);
+        $selected = $request->validate(FinancePeriod::validationRules());
+        $selected['period'] ??= 'today';
+        $period = FinancePeriod::resolve($selected, $businessTimezone);
+        if ($period->from->addYears(5)->lt($period->to->startOfDay())) {
+            throw ValidationException::withMessages(['to' => 'Choose a range of five years or less.']);
+        }
+        $todayPeriod = FinancePeriod::resolve(['period' => 'today'], $businessTimezone);
         $driver = DB::connection()->getDriverName();
         $dashboardData = $this->cache->remember(
-            'dashboard-overview:v3',
-            implode('|', [$today, $businessTimezone, $driver, $admin, $canSeeSales, $canSeeAttendance, $period->preset]),
-            function () use ($today, $driver, $admin, $canSeeSales, $canSeeAttendance, $period, $metrics): array {
+            'dashboard-overview:v4',
+            implode('|', [$today, $businessTimezone, $driver, $admin, $canSeeSales, $canSeeAttendance, $period->preset, $period->from->toDateString(), $period->to->toDateString()]),
+            function () use ($today, $todayPeriod, $driver, $admin, $canSeeSales, $canSeeAttendance, $period, $metrics): array {
                 $data = [];
                 if ($admin) {
                     $data += $this->adminOverview() + ['pendingTasks' => $metrics->pendingTasks()];
                 }
                 if ($canSeeSales) {
                     $salesByDate = $this->salesByDate($period->from, $period->to, $driver);
-                    $dailySales = [];
+                    $buckets = [];
+                    $monthly = $period->from->diffInDays($period->to) > 62;
                     for ($day = $period->from; $day <= $period->to; $day = $day->addDay()) {
                         $date = $day->toDateString();
-                        $dailySales[] = [
-                            'label' => $period->preset === 'month' ? $day->format('j') : $day->format('D'),
-                            'date' => $date,
-                            'total' => (float) $salesByDate->get($date, 0),
+                        $key = $monthly ? $day->format('Y-m') : $date;
+                        $buckets[$key] ??= [
+                            'label' => $monthly ? $day->format('M y') : $day->format('M j'),
+                            'date' => $key,
+                            'total' => 0.0,
                         ];
+                        $buckets[$key]['total'] += (float) $salesByDate->get($date, 0);
                     }
+                    $todaySales = $period->preset === 'today' ? $salesByDate->sum() : (float) Sale::query()
+                        ->where('status', 'completed')->whereBetween('completed_at', [$todayPeriod->fromUtc(), $todayPeriod->toUtc()])->sum('total');
                     $data += [
+                        'todaySales' => $todaySales,
                         'salesTotal' => $salesByDate->sum(),
                         'hasSales' => $salesByDate->isNotEmpty(),
-                        'dailySales' => $dailySales,
-                        'maxDailySales' => max(1, (float) $salesByDate->max()),
+                        'completedTransactions' => Sale::query()->where('status', 'completed')
+                            ->whereBetween('completed_at', [$period->fromUtc(), $period->toUtc()])->count(),
+                        'dailySales' => array_values($buckets),
+                        'salesBucketLabel' => $monthly ? 'Monthly' : 'Daily',
+                        'maxDailySales' => max(1, ...array_column($buckets, 'total')),
                         'payments' => $metrics->payments($period),
                         'topProducts' => $metrics->topProducts($period),
                     ];

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Attendance;
+use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Expense;
@@ -39,7 +40,7 @@ class DashboardBusinessOverviewTest extends TestCase
             ->assertSee('No attendance recorded today.')
             ->assertSee('No completed sales or approved expenses for this period.')
             ->assertSee('No completed sales for this period.');
-        $this->getJson(route('dashboard', ['period' => 'year']))->assertUnprocessable()->assertJsonValidationErrors('period');
+        $this->getJson(route('dashboard', ['period' => 'quarter']))->assertUnprocessable()->assertJsonValidationErrors('period');
     }
 
     public function test_admin_pending_tasks_link_to_outstanding_records(): void
@@ -116,6 +117,11 @@ class DashboardBusinessOverviewTest extends TestCase
             ->assertViewHas('salesTotal', 1680.0)->assertViewHas('profit.net', 845.0)
             ->assertViewHas('payments', fn (array $rows): bool => (float) $rows['bank_transfer'] === 336.0)
             ->assertViewHas('topProducts.0.name', 'Part 2');
+        $this->get(route('dashboard', ['period' => 'year']))->assertOk()
+            ->assertViewHas('salesTotal', 1680.0)->assertViewHas('salesBucketLabel', 'Monthly');
+        $this->get(route('dashboard', ['period' => 'custom', 'from' => '2026-06-08', 'to' => '2026-06-08']))->assertOk()
+            ->assertViewHas('salesTotal', 336.0)->assertViewHas('todaySales', 1120.0)
+            ->assertViewHas('profit.net', 100.0)->assertViewHas('topProducts.0.name', 'Part 2');
     }
 
     public function test_missing_product_cost_prevents_a_profit_figure(): void
@@ -128,6 +134,42 @@ class DashboardBusinessOverviewTest extends TestCase
         $this->actingAs($admin)->get(route('dashboard'))->assertOk()
             ->assertSee('Profit unavailable')->assertDontSee('Net profit')
             ->assertViewHas('profit', fn (array $profit): bool => $profit['net'] === null && $profit['missing_costs'] === 1);
+    }
+
+    public function test_dashboard_quick_views_show_records_and_enforce_role_access(): void
+    {
+        $admin = $this->userWithRole('administrator');
+        $cashier = $this->userWithRole('cashier');
+        $this->recordSale($cashier, 'QUICK-SALE-101', '2026-06-17 02:00:00', 100, 112, 'mobile_wallet', 112);
+        $category = Category::query()->create(['name' => 'Adapters']);
+        $unit = Unit::query()->firstOrFail();
+        $product = Product::query()->create([
+            'unit_id' => $unit->id, 'category_id' => $category->id, 'sku' => 'QUICK-OUT',
+            'name' => 'USB-C adapter', 'stock_on_hand' => 0, 'reorder_level' => 3, 'tracks_inventory' => true,
+        ]);
+        $employee = Employee::query()->create([
+            'employee_number' => 'QUICK-EMP', 'first_name' => 'Jamie', 'last_name' => 'Rivera', 'status' => 'active',
+        ]);
+        Attendance::query()->create([
+            'employee_id' => $employee->id, 'attendance_date' => '2026-06-17', 'status' => 'late',
+            'time_in' => '2026-06-17 08:15:00',
+        ]);
+
+        $this->actingAs($cashier)->get(route('dashboard.quick-view', 'sales'))->assertOk()
+            ->assertSee('QUICK-SALE-101')->assertSee('Mobile Wallet')->assertSee('₱112.00');
+        foreach (['employees', 'products', 'low-stock'] as $card) {
+            $this->get(route('dashboard.quick-view', $card))->assertForbidden();
+        }
+
+        $this->actingAs($admin)->get(route('dashboard.quick-view', 'employees'))->assertOk()
+            ->assertSee('Jamie Rivera')->assertSee('8:15 AM')->assertSee('Recorded absent today');
+        $this->get(route('dashboard.quick-view', 'low-stock'))->assertOk()
+            ->assertSee('Out of stock')->assertSee('stock-out', false)
+            ->assertSee(route('purchasing.orders.create', ['product' => $product->id]), false);
+        $this->get(route('dashboard.quick-view', ['card' => 'products', 'search' => 'QUICK-OUT', 'category' => $category->id]))
+            ->assertOk()->assertSee('USB-C adapter');
+        $this->get(route('dashboard.quick-view', ['card' => 'products', 'search' => 'no-such-sku']))
+            ->assertOk()->assertSee('No active products match these filters.');
     }
 
     public function test_hr_attendance_matches_recorded_hr_counts_and_dashboard_data_is_role_limited(): void

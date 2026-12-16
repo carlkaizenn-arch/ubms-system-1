@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ForgotPasswordLinkController;
 use App\Http\Controllers\Auth\ResetPasswordController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DashboardQuickViewController;
 use App\Http\Controllers\Finance\CashAdvanceController;
 use App\Http\Controllers\Finance\ExpenseController;
 use App\Http\Controllers\Finance\OverviewController as FinanceOverviewController;
@@ -69,6 +70,8 @@ Route::middleware('auth')->group(function (): void {
 
 Route::middleware(['auth', 'permission:dashboard.view'])->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::get('/dashboard/quick-view/{card}', DashboardQuickViewController::class)
+        ->whereIn('card', ['sales', 'employees', 'low-stock', 'products'])->name('dashboard.quick-view');
 });
 
 Route::middleware(['auth', 'can:administer-ubms', 'permission:users.manage'])
