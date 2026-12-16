@@ -1,3 +1,4 @@
+@props(['compact' => false])
 @inject('reader', 'App\Services\Analytics\PredictionReader')
 @php
     $user = auth()->user();
@@ -18,7 +19,7 @@
         @if ($reader->canSee($user, $module))
             <a class="panel analytics-card" href="{{ $user->hasPermission($permission) ? route($route) : route('analytics.index') }}">
                 <span>{{ $title }}</span>
-                <strong>{{ $value ?? 'Not enough data yet' }}</strong>
+                <strong>{{ $value ?? ($compact ? '—' : 'Not enough data yet') }}</strong>
             </a>
         @endif
     @endforeach

@@ -30,6 +30,21 @@ button, input { font: inherit; }
 .analytics-card:hover { border-color: var(--blue); }
 .analytics-module { margin-block: 16px; }
 .analytics-chart { position: relative; height: 240px; margin-block: 14px; }
+.analytics-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.analytics-tabs .button { min-height: 44px; justify-content: center; text-align: center; }
+.analytics-tab-panel { min-width: 0; }
+.analytics-tab-group + .analytics-tab-group { margin-top: 20px; }
+.analytics-record { display: block; color: var(--muted); margin-top: 3px; }
+.analytics-page-heading p,
+.analytics-module .panel-footnote,
+.analytics-record { font-size: 14px; line-height: 1.55; color: var(--muted); }
+.analytics-advanced summary { cursor: pointer; font-size: 15px; font-weight: 700; }
+.analytics-advanced[open] summary { margin-bottom: 12px; }
+@media (max-width: 600px) {
+    .analytics-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .analytics-tab-panel .analytics-chart { height: 210px; }
+    .analytics-tab-panel .data-table { min-width: 0; }
+}
 a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 :where(a, button, input, select, textarea):focus-visible { outline: 3px solid rgba(23,105,232,.4); outline-offset: 3px; }
 

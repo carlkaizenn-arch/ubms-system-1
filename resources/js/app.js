@@ -29,7 +29,13 @@ if (canvases.length > 0) {
             new Chart(canvas, {
                 type: sales ? 'line' : 'bar',
                 data: { labels: points.map(point => point.label), datasets },
-                options: { responsive: true, maintainAspectRatio: false, animation: false },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    plugins: { legend: { labels: { font: { size: 13 } } } },
+                    scales: { x: { ticks: { maxTicksLimit: 6, font: { size: 13 } } }, y: { ticks: { font: { size: 13 } } } },
+                },
             });
         }
     }).catch(error => console.error('Unable to load analytics charts.', error));

@@ -1,4 +1,4 @@
-@props(['module'])
+@props(['module', 'only' => null, 'predictions' => null, 'compact' => false])
 @inject('reader', 'App\Services\Analytics\PredictionReader')
 @php
     $user = auth()->user();
@@ -17,17 +17,21 @@
     if ($module === 'technicians' && ! $user->hasPermission('services.assign')) {
         unset($sections['scheduled_jobs'], $sections['forecast_workload']);
     }
+    if ($only !== null) {
+        $sections = array_intersect_key($sections, array_flip($only));
+    }
 @endphp
 @if ($reader->canSee($user, $module))
-    @php($predictions = $reader->sectionRows($user, $module, array_keys($sections)))
-    <section class="panel analytics-module" id="analytics-{{ $module }}">
+    @php($predictions ??= $reader->sectionRows($user, $module, array_keys($sections)))
+    @if (! $compact || $predictions->isNotEmpty())
+    <section class="{{ $compact ? 'analytics-tab-group' : 'panel analytics-module' }}" id="analytics-{{ $module }}">
         <div class="panel-heading"><h2>{{ \App\Services\Analytics\PredictionReader::LABELS[$module] }} predictions</h2></div>
-        @if ($module === 'sales')
+        @if ($module === 'sales' && ! $compact)
             <x-analytics.chart :rows="$reader->rows($user, 'sales', ['actual_daily', 'forecast_daily'], 118)->sortBy('period_start')" type="sales" title="Actual completed sales and forecast" />
-        @elseif ($module === 'inventory')
+        @elseif ($module === 'inventory' && ! $compact && $only === null)
             <x-analytics.chart :rows="$reader->rows($user, 'inventory', ['stockout_days'], 10)" type="stockout" title="Days until stockout" />
         @elseif ($module === 'finance')
-            <p class="panel-footnote">Completed payments less recorded goods costs, approved expenses and supplier obligations. Refunds and actual supplier payments are unavailable in UBMS.</p>
+            <p class="panel-footnote">Cash flow uses completed payments, recorded goods costs, approved expenses and supplier obligations. Recorded POS refunds appear in Finance → Refunds. The cash-flow estimate excludes reversed sales and does not model refund payouts or actual supplier payments.</p>
         @elseif ($module === 'purchasing')
             <p class="panel-footnote">Open order commitments are order values. Supplier payment records are unavailable in UBMS.</p>
         @elseif ($module === 'customers')
@@ -37,17 +41,23 @@
         @endif
         <div class="table-scroll">
             <table class="data-table">
-                <thead><tr><th>Metric</th><th>Source</th><th>Value</th></tr></thead>
+                <thead><tr><th>Metric</th><th>Value</th></tr></thead>
                 <tbody>
                     @foreach ($sections as $metric => $label)
                         @forelse ($predictions->get($metric, []) as $row)
                             <tr>
-                                <td>{{ $label }}</td>
                                 <td>
-                                    @if ($source = \App\Services\Analytics\PredictionReader::source($row))
-                                        <a class="table-action" href="{{ $source }}">{{ $row->label }}</a>
-                                    @else
-                                        {{ $row->label ?? (in_array($metric, ['forecast_weekly', 'forecast_monthly']) ? $row->period_start.' – '.$row->period_end : '—') }}
+                                    {{ $label }}
+                                    @if ($row->label)
+                                        <span class="analytics-record">
+                                            @if ($source = \App\Services\Analytics\PredictionReader::source($row))
+                                                <a class="table-action" href="{{ $source }}">{{ $row->label }}</a>
+                                            @else
+                                                {{ $row->label }}
+                                            @endif
+                                        </span>
+                                    @elseif (in_array($metric, ['forecast_weekly', 'forecast_monthly']))
+                                        <span class="analytics-record">{{ $row->period_start }} – {{ $row->period_end }}</span>
                                     @endif
                                 </td>
                                 <td>
@@ -81,11 +91,14 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td>{{ $label }}</td><td colspan="2">Not enough data yet</td></tr>
+                            @unless ($compact)
+                                <tr><td>{{ $label }}</td><td>Not enough data yet</td></tr>
+                            @endunless
                         @endforelse
                     @endforeach
                 </tbody>
             </table>
         </div>
     </section>
+    @endif
 @endif

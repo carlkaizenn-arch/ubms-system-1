@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\GenerateAnalytics;
+use App\Models\Permission;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\Unit;
@@ -50,7 +51,10 @@ class PredictiveAnalyticsTest extends TestCase
         $this->get(route('dashboard'))->assertOk()->assertSee('₱2,800.00');
         $this->get(route('reports.sales'))->assertOk()->assertSee('Actual completed sales and forecast');
         $this->get(route('inventory.products.index'))->assertOk()->assertSee('Days until stockout')->assertSee('Suggested reorder');
-        $this->get(route('analytics.index'))->assertOk()->assertSee('Analytics test item')->assertSee('Forecast accuracy');
+        $this->get(route('analytics.index'))->assertOk()->assertSee('Forecast accuracy')
+            ->assertSee('Next 7 days')->assertSee('Next 30 days')->assertSee('Actual completed sales and 30-day forecast')
+            ->assertDontSee('Next 90 days');
+        $this->get(route('analytics.index', ['tab' => 'inventory']))->assertOk()->assertSee('Analytics test item');
     }
 
     public function test_demo_snapshot_connects_the_remaining_modules(): void
@@ -77,6 +81,13 @@ class PredictiveAnalyticsTest extends TestCase
         $this->assertDatabaseHas('predictions', ['module' => 'technicians', 'metric' => 'forecast_workload', 'predicted_value' => 7]);
 
         $this->actingAs($this->administrator());
+        $this->get(route('analytics.index', ['tab' => 'inventory']))->assertOk()
+            ->assertSee('Suggested reorder')->assertDontSee('Late delivery rate');
+        $this->get(route('analytics.index', ['tab' => 'money']))->assertOk()
+            ->assertSee('30-day operating cash-flow estimate')->assertSee('Late-payment risk')
+            ->assertSee('does not model refund payouts')->assertDontSee('Refund rate per product');
+        $this->get(route('analytics.index', ['tab' => 'service-jobs']))->assertOk()
+            ->assertSee('Predicted jobs next week')->assertDontSee('Expected completion hours by job type');
         foreach ([
             'purchasing.suppliers.index' => 'Usually late',
             'purchasing.orders.index' => 'Purchasing predictions',
@@ -102,12 +113,31 @@ class PredictiveAnalyticsTest extends TestCase
         $cashier->roles()->attach(Role::query()->where('name', 'cashier')->sole());
 
         $this->actingAs($cashier)->get(route('analytics.index'))->assertOk()->assertDontSee('Finance predictions');
+        $this->get(route('analytics.index', ['tab' => 'money']))->assertOk()->assertDontSee('Finance predictions');
         $this->getJson(route('analytics.alerts'))->assertOk()->assertJsonMissing(['message' => 'Confidential finance alert']);
         $this->post(route('analytics.refresh'))->assertForbidden();
         Queue::assertNothingPushed();
         $this->actingAs($this->administrator())->from(route('analytics.index'))
             ->post(route('analytics.refresh'))->assertRedirect(route('analytics.index'))->assertSessionHas('status');
         Queue::assertPushedOn('analytics', GenerateAnalytics::class);
+    }
+
+    public function test_empty_tabs_explain_their_data_requirements_once(): void
+    {
+        $this->seed();
+        $this->actingAs($this->administrator());
+
+        foreach ([
+            'sales' => 'completed sales on at least 14 distinct days',
+            'inventory' => 'stock usage on at least 14 days per active product',
+            'money' => 'paid-invoice history on at least 14 days per customer',
+            'service-jobs' => 'at least 14 days of past scheduled assignments per active technician',
+        ] as $tab => $requirement) {
+            $response = $this->get(route('analytics.index', ['tab' => $tab]))->assertOk()
+                ->assertSee('Not generated yet')->assertSee($requirement)->assertSee('Advanced')
+                ->assertDontSee('Last generated Not enough data yet')->assertDontSee('<th>Source</th>', false);
+            $this->assertSame(1, substr_count($response->getContent(), 'analytics-availability'));
+        }
     }
 
     public function test_alerts_without_source_ids_still_render(): void
@@ -124,6 +154,19 @@ class PredictiveAnalyticsTest extends TestCase
         $this->getJson(route('analytics.alerts'))->assertOk()
             ->assertJsonFragment(['message' => 'Product stock alert', 'url' => null])
             ->assertJsonFragment(['message' => 'Technician workload alert', 'url' => null]);
+    }
+
+    public function test_service_viewers_without_assignment_permission_keep_access_to_the_analytics_page(): void
+    {
+        $this->seed();
+        $role = Role::query()->create(['name' => 'service_viewer', 'label' => 'Service viewer']);
+        $role->permissions()->attach(Permission::query()->where('name', 'services.view')->sole());
+        $user = User::factory()->create();
+        $user->roles()->attach($role);
+
+        $this->actingAs($user)->get(route('analytics.index'))->assertOk()
+            ->assertSee('requires technician assignment permission')->assertSee('View service job history')
+            ->assertDontSee('Predicted jobs next week');
     }
 
     private function administrator(): User

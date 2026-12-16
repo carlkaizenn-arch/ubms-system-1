@@ -163,4 +163,5 @@
             </nav>
         @endif
     </section>
+    <x-analytics.module module="inventory" :only="['daily_usage']" />
 @endsection
