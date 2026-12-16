@@ -1226,6 +1226,22 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .dashboard-grid .bar-fill { background: repeating-linear-gradient(to top, #6457d8 0 5px, #ece9ff 5px 7px); }
 }
 
+/* Dashboard sales graph styling: light dotted guides and segmented violet bars. */
+.dashboard-grid .dashboard-period-chart {
+    position: relative;
+    gap: 10px;
+    border-bottom-color: #e6e7ee;
+    background: repeating-linear-gradient(to top, transparent 0 39px, #e9eaf0 39px 40px) 0 0 / 100% calc(100% - 27px) no-repeat;
+}
+.dashboard-grid .dashboard-period-chart .bar-track {
+    width: min(28px, 76%);
+    background: transparent;
+}
+.dashboard-grid .dashboard-period-chart .bar-fill {
+    border-radius: 2px 2px 0 0;
+    background: repeating-linear-gradient(to top, #6558ee 0 5px, #fff 5px 7px);
+}
+
 @media screen and (min-width: 761px) {
     .sidebar:not(.is-open) { width: 82px; flex-basis: 82px; }
     .sidebar:not(.is-open) .sidebar-brand { justify-content: center; }
