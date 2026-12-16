@@ -27,6 +27,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Observers\AnalyticsSummaryObserver;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\View as ViewInstance;
@@ -46,6 +47,23 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        foreach ([
+            'attachment', 'cashAdvance', 'category', 'document', 'employee', 'expense',
+            'leaveHoliday', 'leaveRequest', 'leaveType', 'payroll', 'period', 'product',
+            'purchaseOrder', 'sale', 'service', 'serviceJob', 'servicePartUsed',
+            'transfer', 'unit', 'user', 'warehouse',
+        ] as $parameter) {
+            Route::bind($parameter, static function (string $value): string {
+                // PostgreSQL rejects malformed and out-of-range bigint values before it can return an empty result.
+                abort_unless(ctype_digit($value), 404);
+
+                $id = ltrim($value, '0');
+                abort_if(filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false, 404);
+
+                return $id;
+            });
+        }
+
         ResetPassword::createUrlUsing(fn (User $user, string $token): string => rtrim(
             (string) config('app.url'),
             '/',

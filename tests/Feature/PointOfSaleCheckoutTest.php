@@ -334,6 +334,24 @@ class PointOfSaleCheckoutTest extends TestCase
         $this->assertSame(2, InventoryMovement::query()->count());
     }
 
+    public function test_insufficient_cash_does_not_save_a_sale_or_deduct_stock(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $product = $this->productWithStock(5);
+
+        $this->actingAs($cashier)->postJson(route('sales.store'), [
+            'checkout_token' => '59ec653e-8eb9-41b8-8ea4-6f51f68a0104',
+            'payment_method' => 'cash',
+            'amount_tendered' => '149.99',
+            'items' => [['product_id' => $product->id, 'quantity' => '1']],
+        ])->assertUnprocessable()->assertJsonValidationErrors('amount_tendered');
+
+        $this->assertDatabaseEmpty('sales');
+        $this->assertDatabaseEmpty('sale_items');
+        $this->assertDatabaseEmpty('payments');
+        $this->assertSame('5.000', $product->fresh()->stock_on_hand);
+    }
+
     public function test_non_cash_payment_cannot_record_more_than_the_sale_total(): void
     {
         $cashier = $this->userWithRole('cashier');

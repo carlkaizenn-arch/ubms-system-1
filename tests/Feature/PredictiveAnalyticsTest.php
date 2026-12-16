@@ -110,6 +110,22 @@ class PredictiveAnalyticsTest extends TestCase
         Queue::assertPushedOn('analytics', GenerateAnalytics::class);
     }
 
+    public function test_alerts_without_source_ids_still_render(): void
+    {
+        $this->seed();
+        $this->withoutVite();
+        DB::table('analytics_alerts')->insert([
+            ['module' => 'inventory', 'entity_type' => 'product', 'message' => 'Product stock alert', 'priority' => 100, 'generated_at' => now()],
+            ['module' => 'technicians', 'entity_type' => 'job', 'message' => 'Technician workload alert', 'priority' => 100, 'generated_at' => now()],
+        ]);
+
+        $this->actingAs($this->administrator())->get(route('analytics.index'))
+            ->assertOk()->assertSee('Product stock alert')->assertSee('Technician workload alert');
+        $this->getJson(route('analytics.alerts'))->assertOk()
+            ->assertJsonFragment(['message' => 'Product stock alert', 'url' => null])
+            ->assertJsonFragment(['message' => 'Technician workload alert', 'url' => null]);
+    }
+
     private function administrator(): User
     {
         $user = User::factory()->create();
