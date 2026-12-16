@@ -25,7 +25,7 @@ class DashboardController extends Controller
         $today = $now->toDateString();
         $driver = DB::connection()->getDriverName();
         $dashboardData = $this->cache->remember(
-            'dashboard-overview',
+            'dashboard-overview:v2',
             implode('|', [$today, $businessTimezone, $driver]),
             function () use ($now, $today, $driver): array {
                 $weekStart = $now->copy()->subDays(6)->startOfDay();
@@ -81,7 +81,7 @@ class DashboardController extends Controller
                         ->whereColumn('stock_on_hand', '<=', 'reorder_level')
                         ->orderBy('stock_on_hand')
                         ->limit(5)
-                        ->get(['id', 'name', 'sku', 'stock_on_hand']),
+                        ->get(['id', 'name', 'sku', 'stock_on_hand'])->toArray(),
                     'lowStockCount' => (int) $stats->low_stock_count,
                     'activeEmployees' => (int) $stats->active_employees,
                     'customerCount' => (int) $stats->customer_count,
@@ -92,17 +92,23 @@ class DashboardController extends Controller
                         ->whereNotIn('status', ['released', 'cancelled'])
                         ->latest()
                         ->limit(5)
-                        ->get(),
+                        ->get()->map(fn (ServiceJob $job): array => $job->toArray() + [
+                            'display_date' => $job->created_at?->format('M j'),
+                        ])->all(),
                     'recentActivity' => ActivityLog::query()
                         ->select(['id', 'user_id', 'action', 'created_at'])
                         ->with('user:id,name')
                         ->latest()
                         ->limit(5)
-                        ->get(),
-                    'weeklySales' => $weeklySales,
+                        ->get()->map(fn (ActivityLog $entry): array => $entry->toArray() + [
+                            'display_date' => $entry->created_at?->diffForHumans(),
+                        ])->all(),
+                    'weeklySales' => $weeklySales->all(),
                     'maxDailySales' => $maxDailySales,
                 ];
             });
+
+        $dashboardData['weeklySales'] = collect($dashboardData['weeklySales']);
 
         return view('dashboard', $dashboardData);
     }

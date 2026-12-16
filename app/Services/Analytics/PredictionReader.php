@@ -3,6 +3,7 @@
 namespace App\Services\Analytics;
 
 use App\Models\User;
+use Closure;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -52,8 +53,8 @@ class PredictionReader
         ];
         $modules = array_intersect_key($metrics, array_flip($this->modules($user)));
 
-        return Cache::remember('analytics:cards:'.implode(',', array_keys($modules)), 10, fn () => DB::table('predictions')
-            ->whereIn('module', array_keys($modules))->whereIn('metric', array_values($modules))->get()->keyBy('metric'));
+        return $this->cachedRows('cards:'.implode(',', array_keys($modules)), fn () => DB::table('predictions')
+            ->whereIn('module', array_keys($modules))->whereIn('metric', array_values($modules))->get())->keyBy('metric');
     }
 
     public function rows(User $user, string $module, array $metrics, int $limit = 25, ?array $ids = null): Collection
@@ -65,9 +66,9 @@ class PredictionReader
             return collect();
         }
 
-        $key = 'analytics:rows:'.hash('sha256', serialize([$module, $metrics, $limit, $ids]));
+        $key = 'rows:'.hash('sha256', serialize([$module, $metrics, $limit, $ids]));
 
-        return Cache::remember($key, 10, fn () => DB::table('predictions')
+        return $this->cachedRows($key, fn () => DB::table('predictions')
             ->where('module', $module)->whereIn('metric', $metrics)
             ->when($ids !== null, fn ($query) => $query->whereIntegerInRaw('entity_id', $ids))
             ->orderBy('metric')
@@ -84,21 +85,21 @@ class PredictionReader
             $metrics = array_diff($metrics, ['scheduled_jobs', 'forecast_workload']);
         }
 
-        return Cache::remember('analytics:sections:'.$module.':'.implode(',', $metrics), 10, function () use ($module, $metrics) {
+        return $this->cachedRows('sections:'.$module.':'.implode(',', $metrics), function () use ($module, $metrics) {
             $ranked = DB::table('predictions')->where('module', $module)->whereIn('metric', $metrics)
                 ->select('predictions.*')
                 ->selectRaw("ROW_NUMBER() OVER (PARTITION BY metric ORDER BY CASE WHEN metric = 'stockout_days' THEN predicted_value END, id) as metric_rank");
 
             return DB::query()->fromSub($ranked, 'section_predictions')->where('metric_rank', '<=', 20)
-                ->orderBy('metric_rank')->get()->groupBy('metric');
-        });
+                ->orderBy('metric_rank')->get();
+        })->groupBy('metric');
     }
 
     public function alerts(User $user, int $limit = 100): Collection
     {
         $modules = $this->modules($user);
 
-        return Cache::remember('analytics:alerts:'.implode(',', $modules).':'.$limit, 10, fn () => DB::table('analytics_alerts')
+        return $this->cachedRows('alerts:'.implode(',', $modules).':'.$limit, fn () => DB::table('analytics_alerts')
             ->whereIn('module', $modules)->orderByDesc('priority')->orderBy('id')->limit($limit)->get());
     }
 
@@ -114,15 +115,22 @@ class PredictionReader
 
         $assign = $user->hasPermission('services.assign');
 
-        return Cache::remember('analytics:accuracy:'.implode(',', $modules).':'.(int) $assign, 10, function () use ($modules, $assign) {
+        return $this->cachedRows('accuracy:'.implode(',', $modules).':'.(int) $assign, function () use ($modules, $assign) {
             $ranked = DB::table('prediction_accuracy')->whereIn('module', $modules)
                 ->when(! $assign, fn ($query) => $query->where('series', 'not like', 'forecast_workload:%'))
                 ->select('prediction_accuracy.*')
                 ->selectRaw('ROW_NUMBER() OVER (PARTITION BY module ORDER BY series, id) as series_rank');
 
             return DB::query()->fromSub($ranked, 'module_accuracy')->where('series_rank', '<=', 20)
-                ->orderBy('series_rank')->get()->groupBy('module');
-        });
+                ->orderBy('series_rank')->get();
+        })->groupBy('module');
+    }
+
+    private function cachedRows(string $key, Closure $load): Collection
+    {
+        $rows = Cache::remember('analytics:v2:'.$key, 10, fn (): array => $load()->map(fn (object $row): array => (array) $row)->all());
+
+        return collect($rows)->map(fn (array $row): object => (object) $row);
     }
 
     public function generatedAt(): ?string

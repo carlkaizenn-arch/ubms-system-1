@@ -108,7 +108,7 @@ class SalesReportController extends Controller
 
         $cacheKey = implode('|', [$fromDate, $toDate, $businessTimezone, $driver]);
 
-        return $this->cache->remember('sales-report-margin', $cacheKey, function () use (
+        $report = $this->cache->remember('sales-report-margin:v2', $cacheKey, function () use (
             $from,
             $to,
             $fromDate,
@@ -143,6 +143,7 @@ class SalesReportController extends Controller
                 ->select('payments.method', DB::raw('COUNT(*) as payment_count'), DB::raw('SUM(payments.amount) as payment_total'))
                 ->groupBy('payments.method')
                 ->orderByDesc('payment_total')
+                ->toBase()
                 ->get();
 
             $topProducts = DB::table('sale_items')
@@ -169,10 +170,16 @@ class SalesReportController extends Controller
                 'averageSale' => $saleCount > 0 ? $salesTotal / $saleCount : 0.0,
                 'grossProfit' => round((float) $dailySales->sum('gross_profit'), 2),
                 'collectedIncome' => round((float) $paymentBreakdown->sum('payment_total'), 2),
-                'dailySales' => $dailySales,
-                'paymentBreakdown' => $paymentBreakdown,
-                'topProducts' => $topProducts,
+                'dailySales' => $dailySales->map(fn (object $row): array => (array) $row)->all(),
+                'paymentBreakdown' => $paymentBreakdown->map(fn (object $row): array => (array) $row)->all(),
+                'topProducts' => $topProducts->map(fn (object $row): array => (array) $row)->all(),
             ];
         });
+
+        foreach (['dailySales', 'paymentBreakdown', 'topProducts'] as $key) {
+            $report[$key] = collect($report[$key])->map(fn (array $row): object => (object) $row);
+        }
+
+        return $report;
     }
 }

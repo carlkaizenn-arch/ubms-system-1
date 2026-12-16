@@ -80,8 +80,8 @@
             @forelse ($lowStockProducts as $product)
                 <div class="list-row">
                     <span class="product-glyph">⬡</span>
-                    <span class="list-main"><strong>{{ $product->name }}</strong><small>SKU {{ $product->sku }}</small></span>
-                    <span class="stock-qty">{{ number_format((float) $product->stock_on_hand, 0) }}<small>on hand</small></span>
+                    <span class="list-main"><strong>{{ $product['name'] }}</strong><small>SKU {{ $product['sku'] }}</small></span>
+                    <span class="stock-qty">{{ number_format((float) $product['stock_on_hand'], 0) }}<small>on hand</small></span>
                 </div>
             @empty
                 <div class="empty-state"><span>✓</span><strong>No low-stock alerts</strong><p>Items at or below reorder level will appear here.</p></div>
@@ -100,8 +100,8 @@
             @forelse ($recentJobs as $job)
                 <div class="list-row">
                     <span class="job-glyph">⌕</span>
-                    <span class="list-main"><strong>{{ $job->job_number }} · {{ $job->customer->name }}</strong><small>{{ $job->device_brand }} {{ $job->device_model }} · {{ str_replace('_', ' ', ucfirst($job->status)) }}</small></span>
-                    <span class="job-date">{{ $job->created_at->format('M j') }}</span>
+                    <span class="list-main"><strong>{{ $job['job_number'] }} · {{ $job['customer']['name'] ?? '—' }}</strong><small>{{ $job['device_brand'] }} {{ $job['device_model'] }} · {{ str_replace('_', ' ', ucfirst($job['status'])) }}</small></span>
+                    <span class="job-date">{{ $job['display_date'] }}</span>
                 </div>
             @empty
                 <div class="empty-state"><span>⌕</span><strong>No service jobs yet</strong><p>New repair and technical service jobs will show up here.</p></div>
@@ -116,7 +116,7 @@
             @forelse ($recentActivity as $entry)
                 <div class="activity-row">
                     <span class="activity-dot"></span>
-                    <div><strong>{{ str($entry->action)->replace('.', ' ')->headline() }}</strong><small>{{ $entry->user?->name ?? 'System' }} · {{ $entry->created_at->diffForHumans() }}</small></div>
+                    <div><strong>{{ str($entry['action'])->replace('.', ' ')->headline() }}</strong><small>{{ $entry['user']['name'] ?? 'System' }} · {{ $entry['display_date'] }}</small></div>
                 </div>
             @empty
                 <div class="empty-state compact"><span>◷</span><strong>Activity will appear here</strong><p>Sign-ins and system changes are recorded for review.</p></div>
