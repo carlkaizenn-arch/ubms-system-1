@@ -903,6 +903,33 @@ class ServiceJobWorkflowTest extends TestCase
             ]);
     }
 
+    public function test_cashier_can_edit_and_print_an_open_job_and_preview_a_future_schedule(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $job = $this->serviceJob($this->customer(), 'JOB-RECOVERY');
+        $tech = $this->technicianEmployee();
+        $date = now(config('app.business_timezone'))->addDays(2)->setTime(10, 0);
+
+        $this->actingAs($cashier)->get(route('services.show', $job))->assertOk()
+            ->assertSee('Print job order')->assertSee('Edit job order')->assertSee(route('services.availability', $job));
+        $this->patch(route('services.intake.update', $job), [
+            'customer_contact' => '09171234567', 'reported_problem' => 'Power connector needs inspection.',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Power connector needs inspection.', $job->fresh()->reported_problem);
+        $this->getJson(route('services.availability', [$job, 'scheduled_at' => $date->toDateTimeString()]))
+            ->assertOk()->assertJsonPath('employees.0', $tech->fullName());
+
+        $tech->workSchedules()->where('weekday', $date->isoWeekday())->update(['ends_at' => '23:45:00']);
+        $this->getJson(route('services.availability', [$job, 'scheduled_at' => $date->copy()->setTime(23, 30)->toDateTimeString()]))
+            ->assertOk()->assertJsonCount(0, 'employees');
+
+        $this->actingAs($this->userWithRole('hr_staff'))
+            ->getJson(route('services.availability', [$job, 'scheduled_at' => $date->toDateTimeString()]))
+            ->assertForbidden();
+        $this->patchJson(route('services.intake.update', $job), ['reported_problem' => 'Unauthorized edit'])
+            ->assertForbidden();
+    }
+
     public function test_service_now_availability_accepts_the_current_minute_and_distinguishes_overlapping_work(): void
     {
         $cashier = $this->userWithRole('cashier');

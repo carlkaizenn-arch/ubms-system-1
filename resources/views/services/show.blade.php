@@ -32,14 +32,52 @@
     @endphp
 
     <div class="service-job-page service-page" data-service-job>
-        <section class="page-heading">
+        <section class="page-heading no-print">
             <div>
                 <p class="eyebrow">{{ $job->job_type === 'installation' ? 'INSTALLATION SERVICE' : 'REPAIR SERVICE' }}</p>
                 <h1>{{ $job->job_number }}</h1>
                 <p>{{ $job->customer->name }} · {{ $job->service?->name ?? $job->device_type }} · {{ str($job->status)->replace('_', ' ')->title() }}</p>
             </div>
-            <a class="button button-secondary" href="{{ route('services.index') }}">Back to jobs</a>
+            <div class="page-heading-actions">
+                @if (auth()->user()->hasPermission('services.update') && ! $isClosed)
+                    <button class="button button-secondary" type="button" data-panel-open="edit-job-intake">Edit job order</button>
+                @endif
+                <button class="button button-secondary" type="button" data-panel-open="print-job-order">Print job order</button>
+                <a class="button button-secondary" href="{{ route('services.index') }}">Back to jobs</a>
+            </div>
         </section>
+        @if (auth()->user()->hasPermission('services.update') && ! $isClosed)
+            <dialog class="panel panel-dialog" id="edit-job-intake" aria-label="Edit job order">
+                <h2>Edit job order</h2>
+                <form method="POST" action="{{ route('services.intake.update', $job) }}">
+                    @csrf
+                    @method('PATCH')
+                    <label class="form-field"><span>Contact number</span><input name="customer_contact" value="{{ old('customer_contact', $job->customer_contact) }}" maxlength="40"></label>
+                    <label class="form-field"><span>Reported problem or installation details</span><textarea name="reported_problem" maxlength="5000" required>{{ old('reported_problem', $job->reported_problem) }}</textarea></label>
+                    <div class="page-heading-actions">
+                        <button class="button button-primary" type="submit">Save details</button>
+                        <button class="button button-secondary" type="button" data-panel-close>Cancel</button>
+                    </div>
+                </form>
+            </dialog>
+        @endif
+        <dialog class="panel panel-dialog pos-print-dialog" id="print-job-order" aria-label="Printable job order">
+            <h2>Service job order {{ $job->job_number }}</h2>
+            <dl>
+                <dt>Customer</dt><dd>{{ $job->customer->name }}</dd>
+                <dt>Contact</dt><dd>{{ $job->customer_contact ?: '—' }}</dd>
+                <dt>Service</dt><dd>{{ $job->service?->name ?? $job->device_type }}</dd>
+                <dt>Schedule</dt><dd>{{ $job->scheduled_at?->setTimezone($businessTimezone)->format('M j, Y g:i A') ?? 'Pending schedule' }}</dd>
+                <dt>Status</dt><dd>{{ str($job->status)->headline() }}</dd>
+                <dt>Reported problem or installation details</dt><dd>{{ $job->reported_problem }}</dd>
+                <dt>Assigned personnel</dt>
+                <dd>{{ $activeAssignments->map(fn ($assignment) => $assignment->employee?->fullName() ?? $assignment->technician?->name)->filter()->join(', ') ?: 'Unassigned' }}</dd>
+            </dl>
+            <div class="page-heading-actions no-print">
+                <button class="button button-primary" type="button" onclick="window.print()">Print</button>
+                <button class="button button-secondary" type="button" data-panel-close>Close</button>
+            </div>
+        </dialog>
 
         @if (session('status'))
             <div class="notice notice-success" role="status">{{ session('status') }}</div>
@@ -205,7 +243,7 @@
                     <div class="service-panel-heading">
                         <div><h2>Service schedule</h2><p>Use Asia/Manila time. Pending Schedule leaves the job open until a date is confirmed.</p></div>
                     </div>
-                    <form method="POST" action="{{ route('services.schedule', $job) }}" class="service-schedule-form" data-schedule-form>
+                    <form method="POST" action="{{ route('services.schedule', $job) }}" class="service-schedule-form" data-schedule-form data-availability-url="{{ route('services.availability', $job) }}">
                         @csrf
                         @method('PUT')
                         <label class="form-field"><span>Scheduling option</span>
@@ -218,6 +256,7 @@
                         <label class="form-field" data-schedule-date-field><span>Scheduled date and time</span><input name="scheduled_at" type="datetime-local" min="{{ now($businessTimezone)->format('Y-m-d\TH:i') }}" value="{{ old('scheduled_at', $job->scheduled_at?->setTimezone($businessTimezone)->format('Y-m-d\TH:i')) }}"></label>
                         <label class="form-field"><span>Scheduling note <small>(optional)</small></span><input name="notes" maxlength="2000"></label>
                         <button class="button button-secondary" type="submit">Save schedule</button>
+                        <p class="muted-copy" role="status" data-schedule-preview></p>
                     </form>
                 </section>
             @endif
@@ -561,13 +600,45 @@
         const scheduleDateField = document.querySelector('[data-schedule-date-field]');
         const scheduleDateInput = scheduleDateField?.querySelector('input[name="scheduled_at"]');
         if (scheduleOption && scheduleDateField && scheduleDateInput) {
+            const form = scheduleOption.closest('form');
+            const preview = form.querySelector('[data-schedule-preview]');
+            let pendingPreview;
+            const previewAvailability = async () => {
+                pendingPreview?.abort();
+                const date = scheduleOption.value === 'service_now' ? 'now' : scheduleDateInput.value;
+                if (scheduleOption.value === 'pending_schedule' || !date) {
+                    preview.textContent = 'Choose an appointment to preview available personnel.';
+                    return;
+                }
+                const request = new AbortController();
+                pendingPreview = request;
+                const url = new URL(form.dataset.availabilityUrl);
+                url.searchParams.set('scheduled_at', date);
+                preview.textContent = 'Checking availability…';
+                try {
+                    const response = await fetch(url, { signal: request.signal, headers: { Accept: 'application/json' } });
+                    const result = await response.json();
+                    if (request.signal.aborted) return;
+                    if (!response.ok) {
+                        preview.textContent = result.errors?.scheduled_at?.[0] ?? 'Availability could not be loaded.';
+                        return;
+                    }
+                    preview.textContent = result.employees.length
+                        ? 'Available for this time: ' + result.employees.join(', ') + '. Save the schedule to update the assignment picker.'
+                        : 'No qualified personnel are available at this time.';
+                } catch {
+                    if (!request.signal.aborted) preview.textContent = 'Availability could not be loaded.';
+                }
+            };
             const updateScheduleFields = () => {
                 const requiresDate = scheduleOption.value === 'schedule_later';
                 scheduleDateField.hidden = !requiresDate;
                 scheduleDateInput.disabled = !requiresDate;
                 scheduleDateInput.required = requiresDate;
+                previewAvailability();
             };
             scheduleOption.addEventListener('change', updateScheduleFields);
+            scheduleDateInput.addEventListener('change', previewAvailability);
             updateScheduleFields();
         }
 

@@ -13,7 +13,7 @@ return [
         'label' => 'Sales & Customers', 'roles' => ['cashier'],
         'items' => [
             $item('Sales & POS', '▰', 'sales.index', 'sales.view', 'sales.*'),
-            $item('Service jobs', '⚙︎', 'services.index', 'services.view', 'services.*'),
+            $item('Service Job Orders', '⚙︎', 'services.index', 'services.view', 'services.*'),
             $item('Customers', '♧', 'customers.index', 'customers.manage', 'customers.*'),
         ],
     ],

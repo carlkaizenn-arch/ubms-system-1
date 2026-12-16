@@ -425,6 +425,11 @@ Route::get('/services/{serviceJob}', [ServiceJobController::class, 'show'])
     ->middleware('auth')
     ->name('services.show');
 
+Route::get('/services/{serviceJob}/availability', [ServiceJobController::class, 'scheduledAvailability'])
+    ->middleware(['auth', 'permission:services.assign'])->name('services.availability');
+Route::patch('/services/{serviceJob}', [ServiceJobController::class, 'updateIntake'])
+    ->middleware(['auth', 'permission:services.update'])->name('services.intake.update');
+
 Route::post('/services/{serviceJob}/assignments', [ServiceJobController::class, 'assign'])
     ->middleware(['auth', 'permission:services.assign'])
     ->name('services.assignments.store');

@@ -6,12 +6,12 @@
     <section class="page-heading">
         <div>
             <p class="eyebrow">REPAIR &amp; INSTALLATION SERVICE</p>
-            <h1>Service jobs</h1>
+            <h1>Service Job Orders</h1>
             <p>Track repairs and installations from intake through completion.</p>
         </div>
         <div class="page-heading-actions">
             @if (auth()->user()->hasPermission('services.create'))
-                <a class="button button-primary" href="{{ route('services.create') }}">＋ New job</a>
+                <a class="button button-primary" href="{{ route('services.create') }}">＋ Create job order</a>
             @endif
             @if (auth()->user()->hasPermission('services.manage'))
                 <a class="button button-secondary" href="{{ route('services.catalog.index') }}">Manage service rates</a>

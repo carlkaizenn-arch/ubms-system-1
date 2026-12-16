@@ -20,6 +20,7 @@ use App\Models\ServiceJobUpdate;
 use App\Models\ServicePartUsed;
 use App\Models\User;
 use App\Models\WarehouseLocation;
+use App\Models\WorkSchedule;
 use App\Services\Hr\EmployeeServiceFeeAccrual;
 use App\Services\Inventory\QuantityPrecision;
 use App\Services\Inventory\StockLedger;
@@ -777,10 +778,7 @@ class ServiceJobController extends Controller
                     ]);
                 }
 
-                if ($matchingSchedule !== null && (
-                    $scheduleDate->format('H:i:s') < $matchingSchedule->starts_at
-                    || $jobEndTime->format('H:i:s') > $matchingSchedule->ends_at
-                )) {
+                if (! $this->fitsShift($matchingSchedule, $scheduleDate, $jobEndTime)) {
                     throw ValidationException::withMessages([
                         $assignmentErrorKey => $employee->fullName().' is outside their work schedule at the scheduled service time.',
                     ]);
@@ -859,6 +857,51 @@ class ServiceJobController extends Controller
         return back()->with('status', 'Service employee assignments updated.');
     }
 
+    public function scheduledAvailability(Request $request, ServiceJob $serviceJob): JsonResponse
+    {
+        $validated = $request->validate([
+            'scheduled_at' => ['required', Rule::anyOf([['date'], [Rule::in(['now'])]])],
+        ]);
+        $timezone = (string) config('app.business_timezone');
+        $date = Carbon::parse($validated['scheduled_at'], $timezone);
+        if ($date->copy()->startOfMinute()->lt(now($timezone)->startOfMinute())) {
+            throw ValidationException::withMessages(['scheduled_at' => 'Choose the current or a future service minute.']);
+        }
+
+        $employees = $this->serviceEmployeeRoster(
+            $serviceJob->job_type === 'installation' ? 'INSTALLER' : 'TECHNICIAN',
+            $serviceJob,
+            $date,
+        )->where('is_available', true)->map(fn (Employee $employee): string => $employee->fullName())->values();
+
+        return response()->json(['employees' => $employees])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function updateIntake(Request $request, ServiceJob $serviceJob): RedirectResponse
+    {
+        $validated = $request->validate([
+            'customer_contact' => ['nullable', 'string', 'max:40'],
+            'reported_problem' => ['required', 'string', 'max:5000'],
+        ]);
+
+        DB::transaction(function () use ($validated, $serviceJob, $request): void {
+            $job = ServiceJob::query()->lockForUpdate()->findOrFail($serviceJob->id);
+            if (! in_array($job->status, ['pending', 'assigned', 'scheduled', 'diagnosed', 'in_progress', 'waiting_for_parts'], true)) {
+                throw ValidationException::withMessages(['reported_problem' => 'Intake details can only be edited while the job is open.']);
+            }
+
+            $job->update($validated);
+            ActivityLog::query()->create([
+                'user_id' => $request->user()->id,
+                'action' => 'service_job.intake_updated',
+                'subject_type' => ServiceJob::class,
+                'subject_id' => $job->id,
+            ]);
+        });
+
+        return back()->with('status', 'Job order details updated.');
+    }
+
     public function schedule(Request $request, ServiceJob $serviceJob): RedirectResponse
     {
         $request->mergeIfMissing([
@@ -903,6 +946,8 @@ class ServiceJobController extends Controller
 
             $job->loadMissing('service');
             $jobDuration = max(1, (int) ($job->service?->estimated_minutes ?? 60));
+            Employee::query()->whereKey($assignments->pluck('employee_id')->filter()->unique()->values())
+                ->orderBy('id')->lockForUpdate()->get(['id']);
             foreach ($assignments as $assignment) {
                 $employee = $assignment->employee;
                 if ($employee === null) {
@@ -961,10 +1006,7 @@ class ServiceJobController extends Controller
                         'scheduled_at' => $employee->fullName().' is not scheduled to work on that date.',
                     ]);
                 }
-                if ($workSchedule !== null && (
-                    $day->format('H:i:s') < $workSchedule->starts_at
-                    || $day->copy()->addMinutes($jobDuration)->format('H:i:s') > $workSchedule->ends_at
-                )) {
+                if (! $this->fitsShift($workSchedule, $day, $day->copy()->addMinutes($jobDuration))) {
                     throw ValidationException::withMessages([
                         'scheduled_at' => $employee->fullName().' is outside their work schedule at that time.',
                     ]);
@@ -1739,10 +1781,10 @@ class ServiceJobController extends Controller
     /**
      * @return Collection<int, Employee>
      */
-    private function serviceEmployeeRoster(string $positionCode, ?ServiceJob $currentJob = null): Collection
+    private function serviceEmployeeRoster(string $positionCode, ?ServiceJob $currentJob = null, ?Carbon $appointment = null): Collection
     {
         $currentJob?->loadMissing('service');
-        $scheduleDate = ($currentJob?->scheduled_at ?? now())
+        $scheduleDate = ($appointment ?? $currentJob?->scheduled_at ?? now())
             ->copy()
             ->setTimezone((string) config('app.business_timezone'));
         $jobEndTime = $scheduleDate->copy()->addMinutes(
@@ -1803,10 +1845,8 @@ class ServiceJobController extends Controller
                 $activeJobCount = (int) $employee->active_service_job_count;
                 $workSchedule = $employee->workSchedules->firstWhere('weekday', $scheduleDate->dayOfWeekIso);
                 $hasScheduleConfiguration = $employee->workSchedules->isNotEmpty();
-                $isWithinWorkSchedule = $hasScheduleConfiguration
-                    && $workSchedule !== null
-                    && $scheduleDate->format('H:i:s') >= $workSchedule->starts_at
-                    && $jobEndTime->format('H:i:s') <= $workSchedule->ends_at;
+                $isWithinWorkSchedule = $workSchedule !== null
+                    && $this->fitsShift($workSchedule, $scheduleDate, $jobEndTime);
                 $hasApprovedLeave = $employee->leaveRequests->isNotEmpty();
                 $matchesSpecialization = $currentJob === null
                     || $this->employeeMatchesSpecialization($employee, $currentJob);
@@ -1854,6 +1894,17 @@ class ServiceJobController extends Controller
                 $employee->setAttribute('availability_reason', $availabilityReason);
                 $employee->setAttribute('is_available', $isAvailable);
             });
+    }
+
+    private function fitsShift(WorkSchedule $shift, Carbon $start, Carbon $end): bool
+    {
+        $shiftStart = $start->copy()->setTimeFromTimeString($shift->starts_at);
+        $shiftEnd = $start->copy()->setTimeFromTimeString($shift->ends_at);
+        if ($shiftEnd->lte($shiftStart)) {
+            $shiftEnd->addDay();
+        }
+
+        return $start->gte($shiftStart) && $end->lte($shiftEnd);
     }
 
     private function conflictingServiceAssignment(
