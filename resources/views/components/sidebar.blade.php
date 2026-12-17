@@ -15,6 +15,7 @@
         </span>
         <span><strong>{{ $companyProfile['company_name'] }}</strong><small>UBMS · v1.0</small></span>
     </a>
+    <button class="sidebar-close" type="button" data-sidebar-close aria-label="Close navigation">×</button>
     <nav class="side-nav" aria-label="Main navigation" data-sidebar-user="{{ $user->getKey() }}">
         @foreach ($sections as $key => $section)
             <details class="sidebar-section" data-sidebar-section="{{ $key }}" @if ($section['active']) data-sidebar-active @endif open>
@@ -27,7 +28,7 @@
                         @if ($item['visibleChildren'] !== [])
                             @php($isActive = ($activeGroup['key'] ?? null) === $item['key'])
                             <details class="finance-nav-group" name="sidebar-submenus" data-sidebar-group="{{ $item['key'] }}" @if ($isActive) data-sidebar-active open @endif>
-                                <summary @class(['side-link', 'is-active' => $isActive])>
+                                <summary @class(['side-link', 'is-active' => $isActive]) title="{{ $item['label'] }}">
                                     <x-sidebar-icon :icon="$item['icon']" class="nav-icon" />
                                     <span class="side-link-label">{{ $item['label'] }}</span>
                                     <span class="finance-nav-chevron" aria-hidden="true"></span>
@@ -54,7 +55,7 @@
         </div>
         <form method="POST" action="{{ route('logout') }}">
             @csrf
-            <button class="side-link logout-link" type="submit"><span class="nav-icon" aria-hidden="true">↪</span><span class="side-link-label">Sign out</span></button>
+            <button class="side-link logout-link" type="submit" title="Sign out"><span class="nav-icon" aria-hidden="true">↪</span><span class="side-link-label">Sign out</span></button>
         </form>
         <small class="sidebar-version">High-End Retail © {{ now()->year }}</small>
     </div>

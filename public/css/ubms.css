@@ -1420,3 +1420,116 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .stat-grid .stat-card:nth-child(3) { border-right: 1px solid #e7ebf2; }
     .stat-grid .stat-card:nth-child(2n) { border-right: 0; }
 }
+
+/* Material-inspired navigation skin, preserving the UBMS menu and route structure. */
+.app-page { background: #f6f9fc; }
+.app-page .sidebar {
+    z-index: 20;
+    width: 242px;
+    flex-basis: 242px;
+    padding: 18px 12px 12px;
+    overflow-y: auto;
+    color: #2a3547;
+    border-right: 1px solid #e5e7eb;
+    background: #fff;
+    box-shadow: 2px 0 10px rgba(42, 53, 71, .035);
+    transition: width .2s ease, flex-basis .2s ease;
+    scrollbar-color: #cbd5e1 transparent;
+}
+.app-page .sidebar-brand { padding: 0 8px 17px; }
+.app-page .sidebar-brand .brand-mark { color: #fff; background: #2a3547; }
+.app-page .sidebar-brand strong { color: #2a3547; }
+.app-page .sidebar-brand small, .app-page .sidebar-version { color: #64748b; }
+.app-page .side-nav { flex: 1 1 auto; gap: 3px; padding: 0 2px; overflow-y: auto; }
+.app-page .sidebar-section { margin: 0 0 7px; padding: 0 0 8px; border-bottom: 1px solid #e5e7eb; }
+.app-page .sidebar-section:last-child { border-bottom: 0; }
+.app-page .sidebar-caption { padding: 10px 10px 7px; color: #64748b; font-size: 10px; letter-spacing: 1.05px; }
+.app-page .sidebar-section-chevron { width: 5px; height: 5px; color: #94a3b8; transition: transform .18s ease; }
+.app-page .sidebar-section-items { gap: 3px; }
+.app-page .side-link {
+    min-height: 40px;
+    gap: 10px;
+    padding: 7px 10px;
+    color: #475569;
+    border-radius: 11px;
+    font-size: 12px;
+    font-weight: 600;
+    transition: color .16s ease, background-color .16s ease, box-shadow .16s ease;
+}
+.app-page .nav-icon, .app-page .finance-subnav-icon { color: #64748b; }
+.app-page .nav-icon { width: 20px; flex-basis: 20px; font-size: 17px; }
+.app-page .sidebar :is(.nav-icon, .finance-subnav-icon) svg { width: 19px; height: 19px; }
+.app-page .side-nav > a.side-link:not(.is-active):hover,
+.app-page .finance-nav-group > summary:not(.is-active):hover,
+.app-page .logout-link:hover { color: #2a3547; background: #f1f7fc; }
+.app-page .side-link.is-active {
+    color: #009ee9;
+    background: #e0f3ff;
+    border-radius: 999px;
+    box-shadow: inset 3px 0 #009ee9;
+}
+.app-page .side-link.is-active .nav-icon { color: #009ee9; }
+.app-page .finance-nav-chevron { color: #94a3b8; }
+.app-page .finance-subnav { margin: 3px 0 5px 11px; padding: 4px 0 4px 8px; border-color: #e5e7eb; }
+.app-page .side-sublink { min-height: 36px; color: #64748b; border-radius: 9px; font-size: 11px; }
+.app-page .side-sublink:hover { color: #2a3547; background: #f1f7fc; transform: none; }
+.app-page .side-sublink.is-active { color: #008bcf; background: #e0f3ff; box-shadow: inset 3px 0 #009ee9; }
+.app-page .side-sublink.is-active .finance-subnav-icon { color: #009ee9; }
+.app-page .account-chip { margin: 0 1px 8px; padding: 9px 8px; border-color: #e5e7eb; border-radius: 11px; background: #fff; }
+.app-page .account-meta strong { color: #2a3547; }
+.app-page .account-meta small { color: #64748b; }
+.app-page .avatar { color: #008bcf; background: #e0f3ff; }
+.app-page .logout-link { border: 0; background: transparent; }
+.app-page .sidebar-version { padding: 12px 9px 0; }
+.app-page .mobile-menu { flex: 0 0 38px; color: #2a3547; }
+.app-page .sidebar-close { display: none; }
+.app-page .mobile-menu:focus-visible,
+.app-page .sidebar a:focus-visible,
+.app-page .sidebar summary:focus-visible,
+.app-page .sidebar button:focus-visible { outline: 2px solid #009ee9; outline-offset: 2px; }
+.app-page .sidebar [data-sidebar-group][open] > .finance-subnav { animation: sidebar-subnav-in .16s ease-out; }
+@keyframes sidebar-subnav-in { from { opacity: .5; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
+@media (min-width: 761px) {
+    .app-page .sidebar:not(.is-open) { width: 70px; flex-basis: 70px; padding-inline: 9px; overflow: visible; }
+    .app-page .sidebar:not(.is-open) .sidebar-brand { justify-content: center; padding-inline: 0; }
+    .app-page .sidebar:not(.is-open) .side-nav { overflow: visible; }
+    .app-page .sidebar:not(.is-open) .sidebar-caption { display: none; }
+    .app-page .sidebar:not(.is-open) .sidebar-section { padding: 0 0 7px; }
+    .app-page .sidebar:not(.is-open) .sidebar-section-items { gap: 3px; }
+    .app-page .sidebar:not(.is-open) .side-link { justify-content: center; gap: 0; padding-inline: 0; }
+    .app-page .sidebar:not(.is-open) .nav-icon { width: 20px; flex-basis: 20px; }
+    .app-page .sidebar:not(.is-open) :is(.sidebar-brand > span + span, .side-link-label, .finance-nav-chevron, .sidebar-section-chevron, .account-meta, .online-dot, .sidebar-version) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+    .app-page .sidebar:not(.is-open) .account-chip { justify-content: center; padding: 6px 0; border: 0; background: transparent; }
+    .app-page .sidebar:not(.is-open) .finance-nav-group[open] > .finance-subnav {
+        position: fixed;
+        z-index: 50;
+        top: var(--sidebar-flyout-top, 80px);
+        left: 70px;
+        width: 238px;
+        max-height: calc(100dvh - 24px);
+        display: flex;
+        overflow-y: auto;
+        margin: 0;
+        padding: 9px;
+        border: 1px solid #e5e7eb;
+        border-radius: 0 12px 12px 12px;
+        background: #fff;
+        box-shadow: 0 12px 28px rgba(42, 53, 71, .16);
+    }
+}
+@media (max-width: 900px) {
+    body.sidebar-drawer-open { overflow: hidden; }
+    .app-page .sidebar, .app-page .sidebar:not(.is-open) { position: fixed; z-index: 40; inset: 0 auto 0 0; width: min(280px, 86vw); height: 100dvh; min-height: 0; flex: 0 0 min(280px, 86vw); padding: 18px 12px 12px; overflow-y: auto; transform: translateX(-105%); box-shadow: 12px 0 32px rgba(42, 53, 71, .16); }
+    .app-page .sidebar.is-open { transform: translateX(0); }
+    .app-page .sidebar-close { position: absolute; top: 18px; right: 13px; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid #e5e7eb; border-radius: 10px; color: #475569; background: #fff; font-size: 21px; cursor: pointer; }
+    .app-page .sidebar-backdrop { position: fixed; z-index: 39; inset: 0; display: none; width: 100%; height: 100%; border: 0; background: rgba(15, 23, 42, .32); backdrop-filter: blur(3px); }
+    .app-page .sidebar.is-open + .sidebar-backdrop { display: block; }
+    .app-page .mobile-menu { position: relative; z-index: 41; }
+}

@@ -49,6 +49,17 @@ class SidebarNavigationTest extends TestCase
         $this->assertMatchesRegularExpression('/data-sidebar-group="inventory"\s+data-sidebar-active\s+open/', $this->get(route('purchasing.orders.index', ['status' => 'awaiting_delivery']))->getContent());
     }
 
+    public function test_sidebar_exposes_accessible_desktop_and_mobile_toggle_controls(): void
+    {
+        $this->seed();
+        $response = $this->actingAs($this->userWithRole('administrator'))->get(route('dashboard'))->assertOk();
+
+        $response->assertSee('aria-controls="sidebar"', false)
+            ->assertSee('data-sidebar-close', false)
+            ->assertSee('title="Dashboard"', false)
+            ->assertSee('title="Inventory"', false);
+    }
+
     public function test_admin_routes_require_the_admin_role_even_with_individual_permissions(): void
     {
         $this->seed();

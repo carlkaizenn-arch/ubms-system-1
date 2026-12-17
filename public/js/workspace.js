@@ -4,32 +4,51 @@
     const menuButton = document.querySelector('.mobile-menu');
     const backdrop = document.querySelector('.sidebar-backdrop');
     if (navigation && menuButton && backdrop) {
-        const mobile = window.matchMedia('(max-width: 760px)');
-        const setDrawer = (open) => {
+        const mobile = window.matchMedia('(max-width: 900px)');
+        const key = `ubms.sidebar.${navigation.dataset.sidebarUser}`;
+        let saved = {};
+        try {
+            saved = JSON.parse(localStorage.getItem(key) || '{}') || {};
+        } catch {}
+        const persist = () => {
+            try {
+                localStorage.setItem(key, JSON.stringify(saved));
+            } catch {}
+        };
+        const setDrawer = (open, persistPreference = true) => {
             sidebar.classList.toggle('is-open', open);
             menuButton.setAttribute('aria-expanded', String(open));
-            menuButton.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+            menuButton.setAttribute('aria-label', mobile.matches
+                ? (open ? 'Close navigation' : 'Open navigation')
+                : (open ? 'Collapse sidebar' : 'Expand sidebar'));
+            menuButton.textContent = open ? (mobile.matches ? '×' : '‹') : '☰';
+            document.body.classList.toggle('sidebar-drawer-open', mobile.matches && open);
+            if (!mobile.matches && persistPreference) {
+                saved.collapsed = !open;
+                persist();
+            }
         };
-        setDrawer(!mobile.matches);
-        mobile.addEventListener('change', () => setDrawer(!mobile.matches));
+        setDrawer(!mobile.matches && saved.collapsed !== true, false);
+        mobile.addEventListener('change', () => setDrawer(!mobile.matches && saved.collapsed !== true, false));
         menuButton.addEventListener('click', () => setDrawer(!sidebar.classList.contains('is-open')));
         const closeDrawer = () => {
-            setDrawer(false);
+            setDrawer(false, false);
             menuButton.focus();
         };
         backdrop.addEventListener('click', closeDrawer);
+        sidebar.querySelector('[data-sidebar-close]')?.addEventListener('click', closeDrawer);
         document.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && mobile.matches && sidebar.classList.contains('is-open')) {
                 closeDrawer();
             }
         });
-        const key = `ubms.sidebar.${navigation.dataset.sidebarUser}`;
+        navigation.addEventListener('click', (event) => {
+            if (mobile.matches && event.target.closest('a.side-link, a.side-sublink')) {
+                setDrawer(false, false);
+            }
+        });
         const sections = [...navigation.querySelectorAll('[data-sidebar-section]')];
         const groups = [...navigation.querySelectorAll('[data-sidebar-group]')];
-        let saved = {};
-        try {
-            saved = JSON.parse(localStorage.getItem(key) || '{}') || {};
-        } catch {}
         for (const section of sections) {
             section.open = section.hasAttribute('data-sidebar-active')
                 || saved.sections?.[section.dataset.sidebarSection] !== false;
@@ -43,6 +62,10 @@
                 for (const other of groups) {
                     if (other !== event.target) other.open = false;
                 }
+                if (!sidebar.classList.contains('is-open')) {
+                    const summary = event.target.querySelector(':scope > summary');
+                    event.target.style.setProperty('--sidebar-flyout-top', `${summary.getBoundingClientRect().top}px`);
+                }
             }
         }, true);
         navigation.addEventListener('click', (event) => {
@@ -54,9 +77,7 @@
             } else {
                 saved.group = willOpen ? disclosure.dataset.sidebarGroup : null;
             }
-            try {
-                localStorage.setItem(key, JSON.stringify(saved));
-            } catch {}
+            persist();
         });
     }
 
