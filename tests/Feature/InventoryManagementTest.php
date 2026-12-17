@@ -199,14 +199,17 @@ class InventoryManagementTest extends TestCase
         $user = $this->userWithRole('administrator');
         $product = $this->productWithStock(2);
 
-        $this->actingAs($user)->from(route('inventory.products.edit', $product))
-            ->post(route('inventory.products.adjustments.store', $product), [
-                'direction' => 'decrease',
-                'quantity' => '3',
+        $location = WarehouseLocation::query()->where('location_type', WarehouseLocation::TYPE_STORE)->firstOrFail();
+        $this->actingAs($user)->from(route('inventory.adjustments.create'))
+            ->post(route('inventory.adjustments.store'), [
+                'location_id' => $location->id,
+                'product_id' => $product->id,
+                'physical_quantity' => '-1',
+                'reason' => 'damaged',
                 'notes' => 'Damaged stock',
             ])
-            ->assertRedirect(route('inventory.products.edit', $product))
-            ->assertSessionHasErrors('quantity');
+            ->assertRedirect(route('inventory.adjustments.create'))
+            ->assertSessionHasErrors('physical_quantity');
 
         $this->assertSame('2.000', $product->fresh()->stock_on_hand);
         $this->assertSame(1, InventoryMovement::query()->count());
@@ -217,9 +220,12 @@ class InventoryManagementTest extends TestCase
         $user = $this->userWithRole('administrator');
         $product = $this->productWithStock(2);
 
-        $this->actingAs($user)->post(route('inventory.products.adjustments.store', $product), [
-            'direction' => 'increase',
-            'quantity' => '1',
+        $location = WarehouseLocation::query()->where('location_type', WarehouseLocation::TYPE_STORE)->firstOrFail();
+        $this->actingAs($user)->post(route('inventory.adjustments.store'), [
+            'product_id' => $product->id,
+            'location_id' => $location->id,
+            'physical_quantity' => '3',
+            'reason' => 'physical_count',
             'notes' => 'Cycle count correction',
         ])->assertRedirect();
 
@@ -228,6 +234,8 @@ class InventoryManagementTest extends TestCase
             'product_id' => $product->id,
             'movement_type' => 'adjustment',
             'quantity' => 1,
+            'previous_quantity' => 2,
+            'resulting_quantity' => 3,
         ]);
     }
 
@@ -289,7 +297,7 @@ class InventoryManagementTest extends TestCase
         $this->actingAs($user)
             ->get(route('inventory.products.show', $outOfStockProduct))
             ->assertOk()
-            ->assertSee('Stock In / Out')
+            ->assertSee('Physical stock adjustment')
             ->assertSee('Out of Stock');
     }
 

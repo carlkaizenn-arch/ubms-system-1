@@ -122,27 +122,9 @@
                     <div><span class="panel-kicker">STOCK CONTROL</span><h2>Total stock across locations</h2></div>
                     <span class="stock-badge {{ (float) $product->stock_on_hand <= 0 ? 'stock-out' : ((float) $product->stock_on_hand <= (float) $product->reorder_level ? 'stock-low' : 'stock-ok') }}">{{ number_format((float) $product->stock_on_hand, 3) }}</span>
                 </div>
-                <p class="muted-copy">Stock is changed only through recorded movements. Adjustments are written to the inventory ledger.</p>
+                <p class="muted-copy">Reconcile a physical quantity from the stock adjustment workspace. The ledger records one correction with the selected reason.</p>
                 @if (auth()->user()->hasPermission('inventory.adjust') && $product->tracks_inventory)
-                    <form method="POST" action="{{ route('inventory.products.adjustments.store', $product) }}" class="product-form">
-                        @csrf
-                        <label>Location
-                            <select name="location_id" required>
-                                @foreach ($stockLocations as $location)
-                                    <option value="{{ $location->id }}">{{ $location->name }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label>Adjustment type
-                            <select name="direction" required>
-                                <option value="increase">Stock In</option>
-                                <option value="decrease">Stock Out</option>
-                            </select>
-                        </label>
-                        <label>Quantity<input name="quantity" type="number" step="0.001" min="0.001" required></label>
-                        <label>Reason<textarea name="notes" rows="3" maxlength="1000" required placeholder="Reason for stock change"></textarea></label>
-                        <button class="button button-secondary" type="submit">Record adjustment</button>
-                    </form>
+                    <a class="button button-secondary" href="{{ route('inventory.adjustments.create', ['product_id' => $product->id]) }}">Reconcile physical stock</a>
                 @elseif (! $product->tracks_inventory)
                     <div class="empty-state compact"><strong>Stock tracking is disabled</strong><p>Enable it in product details to record stock changes.</p></div>
                 @else

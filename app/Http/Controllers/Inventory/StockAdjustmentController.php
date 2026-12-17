@@ -9,6 +9,7 @@ use App\Models\WarehouseLocation;
 use App\Services\Inventory\StockAdjustmentService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -35,32 +36,50 @@ class StockAdjustmentController extends Controller
         ]);
     }
 
+    public function currentStock(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'product_id' => ['required', 'integer', 'exists:products,id'],
+            'location_id' => ['required', 'integer', 'exists:warehouse_locations,id'],
+        ]);
+        $product = Product::query()->where('tracks_inventory', true)->with('unit:id,abbreviation')->findOrFail($filters['product_id']);
+        $location = $this->adjustableLocations()->firstWhere('id', (int) $filters['location_id']);
+        abort_unless($location, 404);
+
+        return response()->json([
+            'quantity' => (float) $product->inventoryBalances()->where('location_id', $location->id)->value('quantity'),
+            'unit' => $product->unit->abbreviation,
+        ]);
+    }
+
     public function store(Request $request, StockAdjustmentService $stockAdjustmentService): RedirectResponse
     {
         $validated = $request->validate([
             'product_id' => ['required', 'integer', 'exists:products,id'],
             'location_id' => ['required', 'integer', 'exists:warehouse_locations,id'],
-            'direction' => ['required', Rule::in(['increase', 'decrease'])],
-            'quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
-            'notes' => ['required', 'string', 'max:1000'],
+            'physical_quantity' => ['required', 'numeric', 'min:0', 'decimal:0,3'],
+            'reason' => ['required', Rule::in(['physical_count', 'damaged', 'lost', 'found', 'data_correction', 'other'])],
+            'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $product = Product::query()->findOrFail($validated['product_id']);
         $location = WarehouseLocation::query()->findOrFail($validated['location_id']);
-        $stockAdjustmentService->adjust(
+        $movement = $stockAdjustmentService->reconcile(
             $product,
             $location,
-            $validated['direction'],
-            $validated['quantity'],
+            $validated['physical_quantity'],
+            $validated['reason'],
+            $validated['notes'] ?? null,
             $request->user(),
-            $validated['notes'],
             $request->ip(),
             $request->userAgent(),
         );
 
         return redirect()
             ->route('inventory.adjustments.index')
-            ->with('status', 'Stock adjustment saved.');
+            ->with('status', $movement
+                ? 'Physical stock confirmed. The inventory balance and movement history were updated.'
+                : 'No adjustment was needed because the physical quantity matches current stock.');
     }
 
     public function index(Request $request): View

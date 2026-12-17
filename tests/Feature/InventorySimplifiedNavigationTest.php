@@ -37,7 +37,9 @@ class InventorySimplifiedNavigationTest extends TestCase
 
         $this->actingAs($administrator)->get(route('inventory.stock-management.index'))
             ->assertSee('No products match these filters.')
-            ->assertSee('Stock counts');
+            ->assertSee('Current stock')
+            ->assertSee('Incoming stock')
+            ->assertDontSee('Stock counts');
         $this->actingAs($administrator)->get(route('inventory.movements.index'))
             ->assertSee('No stock movements match these filters.')
             ->assertSee('Before → after');

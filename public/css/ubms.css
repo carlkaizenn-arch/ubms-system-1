@@ -448,11 +448,6 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .product-detail-grid dd { margin: 0; color: #253852; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
 .product-detail-description { grid-column: 1 / -1; }
 .product-stock-panel { margin-top: 14px; }
-.product-stock-form { display: grid; grid-template-columns: minmax(140px, .8fr) minmax(120px, .6fr) minmax(180px, 1.4fr) auto; align-items: end; gap: 12px; }
-.product-stock-form label { display: flex; flex-direction: column; gap: 7px; color: #354760; font-size: 12px; font-weight: 700; }
-.product-stock-form input, .product-stock-form select, .product-stock-form textarea { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #dbe3ee; border-radius: 8px; color: #243650; background: #fff; font: inherit; font-size: 12px; }
-.product-stock-form textarea { resize: vertical; }
-.product-stock-form .button { min-height: 40px; }
 .attendance-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 12px; margin-bottom: 14px; }
 .attendance-summary > div { display: flex; flex-direction: column; gap: 5px; padding: 13px 15px; border: 1px solid #e6ecf4; border-radius: 11px; background: #fff; }
 .attendance-summary span { color: #7f8da3; font-size: 10px; }
@@ -829,7 +824,6 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .product-detail-panel { grid-template-columns: 1fr; padding: 15px; }
     .product-detail-photo, .product-detail-photo-placeholder { max-width: 160px; }
     .product-detail-grid { gap: 12px; }
-    .product-stock-form { grid-template-columns: 1fr; }
     .form-panel, .stock-adjust-panel { padding: 15px; }
     .pos-layout { grid-template-columns: 1fr; }
     .pos-item-row { grid-template-columns: minmax(0, 1fr) 100px; }
@@ -1122,8 +1116,8 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .stock-management-tabs a:hover { color: #244365; }
 .stock-management-tabs a[aria-current="page"] { border-color: #e1e7f0; color: #1f3150; background: #fff; box-shadow: 0 1px 3px rgba(15,35,70,.05); }
 .stock-management-tabs a span { min-width: 20px; padding: 2px 6px; border-radius: 10px; color: #51627c; background: #e9eef6; text-align: center; font-size: 9px; }
-.stock-current-panel, .stock-incoming-panel, .stock-counts-panel { min-width: 0; overflow: hidden; }
-.stock-current-panel > .panel-heading, .stock-incoming-panel > .panel-heading, .stock-counts-panel > .panel-heading { padding: 18px 18px 12px; }
+.stock-current-panel, .stock-incoming-panel { min-width: 0; overflow: hidden; }
+.stock-current-panel > .panel-heading, .stock-incoming-panel > .panel-heading { padding: 18px 18px 12px; }
 .stock-current-panel > .stock-filters { padding: 0 18px 14px; }
 .stock-management-table { min-width: 1020px; }
 .stock-management-table td { vertical-align: middle; }
@@ -1178,19 +1172,11 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .stock-drawer-movements article > span { white-space: nowrap; font-size: 10px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .stock-drawer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .stock-drawer-actions .button { min-height: 36px; padding-inline: 11px; font-size: 10px; }
-.stock-counts-list-heading, .stock-count-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.stock-count-list-table { min-width: 850px; }
-.stock-count-table { min-width: 680px; }
-.stock-count-table td { vertical-align: middle; }
-.stock-count-input { display: flex; min-width: 120px; align-items: center; gap: 6px; }
-.stock-count-input input { width: 100%; min-width: 0; min-height: 36px; padding: 0 8px; border: 1px solid #dbe3ee; border-radius: 7px; color: #354760; background: #fff; font-size: 11px; }
-.stock-count-input small { color: #8290a5; font-size: 9px; }
-.stock-count-entry-form { display: grid; gap: 12px; padding: 0 18px 18px; }
-.stock-count-entry-form > .button { justify-self: start; }
-.stock-count-approval { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 18px; }
-.stock-count-approval p { max-width: 650px; margin: 0; color: #718096; font-size: 10px; line-height: 1.5; }
-.stock-count-approval form { margin: 0; }
-.stock-count-approval form .button { min-height: 38px; }
+.stock-reconciliation-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.stock-reconciliation-summary > div { display: grid; min-width: 0; gap: 5px; padding: 12px; border: 1px solid #e3eaf3; border-radius: 9px; background: #f8fafd; }
+.stock-reconciliation-summary span { color: #77859a; font-size: 10px; }
+.stock-reconciliation-summary strong { color: #213958; font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stock-reconciliation-form[aria-busy="true"] { cursor: progress; }
 .sale-restock-select { display: grid; gap: 8px; margin: 0; padding: 12px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafd; }
 .sale-restock-select legend { padding: 0 5px; color: #273d5c; font-size: 11px; font-weight: 750; }
 .sale-restock-select > p { margin: 0 0 2px; color: #718096; font-size: 10px; line-height: 1.45; }
@@ -1204,7 +1190,6 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .stock-management-tabs a { flex: 0 0 auto; }
     .stock-drawer-header { padding-inline: 15px; }
     .stock-drawer-body { padding: 13px; }
-    .stock-counts-list-heading, .stock-count-detail-heading { align-items: flex-start; flex-direction: column; }
 }
 @media (max-width: 480px) {
     .stock-summary-grid { gap: 8px; }
@@ -1214,7 +1199,7 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .stock-detail-drawer { width: 100vw; border-radius: 0; }
     .stock-drawer-product-heading { flex-direction: column; }
     .stock-drawer-metrics { gap: 7px; }
-    .stock-count-entry-form { padding-inline: 12px; }
+    .stock-reconciliation-summary { grid-template-columns: 1fr; }
 }
 .transfer-status-grid > article { min-height: 104px; }
 .transfer-actions { display: flex; flex-direction: column; gap: 13px; }

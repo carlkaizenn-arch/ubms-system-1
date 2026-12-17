@@ -7,7 +7,6 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\ServicePartUsed;
-use App\Models\StockCount;
 use App\Models\WarehouseLocation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -24,8 +23,7 @@ class WarehouseInventoryController extends Controller
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
             'stock' => ['nullable', Rule::in(['all', 'in', 'low', 'out'])],
-            'tab' => ['nullable', Rule::in(['current', 'incoming', 'counts'])],
-            'count_id' => ['nullable', 'integer', 'exists:stock_counts,id'],
+            'tab' => ['nullable', Rule::in(['current', 'incoming'])],
         ]);
         $locations = WarehouseLocation::query()
             ->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
@@ -140,12 +138,6 @@ class WarehouseInventoryController extends Controller
                 ->orderBy('expected_at')->orderBy('id')
                 ->paginate(12, ['*'], 'incoming_page')->withQueryString()
             : collect();
-        $stockCounts = $tab === 'counts'
-            ? StockCount::query()->with(['location:id,code,name', 'createdBy:id,name', 'approvedBy:id,name'])->withCount('items')->latest('created_at')->paginate(12, ['*'], 'counts_page')->withQueryString()
-            : collect();
-        $selectedCount = $tab === 'counts' && isset($filters['count_id'])
-            ? StockCount::query()->with(['location:id,code,name', 'createdBy:id,name', 'approvedBy:id,name', 'items.product:id,name,sku,unit_id', 'items.product.unit:id,abbreviation'])->findOrFail($filters['count_id'])
-            : null;
 
         return view('inventory.stock-management.index', [
             'products' => $products,
@@ -166,8 +158,6 @@ class WarehouseInventoryController extends Controller
             'outOfStockCount' => $outOfStockCount,
             'tab' => $tab,
             'incomingOrders' => $incomingOrders,
-            'stockCounts' => $stockCounts,
-            'selectedCount' => $selectedCount,
         ]);
     }
 

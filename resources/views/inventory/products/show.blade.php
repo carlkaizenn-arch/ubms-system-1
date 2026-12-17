@@ -86,29 +86,11 @@
     @if (auth()->user()->hasPermission('inventory.adjust') && $product->tracks_inventory)
         <section class="panel stock-adjust-panel product-stock-panel" id="stock-adjustments">
             <div class="panel-heading">
-                <div><span class="panel-kicker">STOCK CONTROL</span><h2>Stock In / Out</h2></div>
+                <div><span class="panel-kicker">STOCK CONTROL</span><h2>Physical stock adjustment</h2></div>
                 <span class="stock-badge {{ (float) $product->stock_on_hand <= 0 ? 'stock-out' : ((float) $product->stock_on_hand <= (float) $product->reorder_level ? 'stock-low' : 'stock-ok') }}">{{ number_format((float) $product->stock_on_hand, 3) }} {{ $product->unit->abbreviation }}</span>
             </div>
-            <p class="muted-copy">Every stock change is recorded in the inventory ledger.</p>
-            <form method="POST" action="{{ route('inventory.products.adjustments.store', $product) }}" class="product-stock-form">
-                @csrf
-                <label>Location
-                    <select name="location_id" required>
-                        @foreach ($stockLocations as $location)
-                            <option value="{{ $location->id }}">{{ $location->name }}</option>
-                        @endforeach
-                    </select>
-                </label>
-                <label>Adjustment type
-                    <select name="direction" required>
-                        <option value="increase">Stock In</option>
-                        <option value="decrease">Stock Out</option>
-                    </select>
-                </label>
-                <label>Quantity<input name="quantity" type="number" step="0.001" min="0.001" required></label>
-                <label>Reason<textarea name="notes" rows="2" maxlength="1000" required placeholder="Reason for stock change"></textarea></label>
-                <button class="button button-secondary" type="submit">Record adjustment</button>
-            </form>
+            <p class="muted-copy">Enter the actual counted quantity at a selected warehouse or store. The system calculates and records the difference.</p>
+            <a class="button button-secondary" href="{{ route('inventory.adjustments.create', ['product_id' => $product->id]) }}">Reconcile physical stock</a>
         </section>
     @endif
 @endsection

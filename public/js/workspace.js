@@ -595,6 +595,69 @@
         });
     }
 
+    const initializeStockAdjustmentForm = (form) => {
+        if (!form?.matches('[data-stock-adjustment]') || form.dataset.stockAdjustmentInitialized) return;
+        form.dataset.stockAdjustmentInitialized = 'true';
+        const product = form.querySelector('[data-stock-product]');
+        const stockLocation = form.querySelector('[data-stock-location]');
+        const physicalQuantity = form.querySelector('[data-physical-quantity]');
+        const systemStock = form.querySelector('[data-system-stock]');
+        const difference = form.querySelector('[data-stock-difference]');
+        const error = form.querySelector('[data-stock-load-error]');
+        let current = null;
+        let unit = '';
+        let controller = null;
+        const formatQuantity = (value) => Number(value).toLocaleString('en-PH', { maximumFractionDigits: 3 });
+        const updateDifference = () => {
+            if (current === null || physicalQuantity.value === '') {
+                difference.textContent = current === null ? 'Enter the physical quantity' : 'Enter the physical quantity';
+                return;
+            }
+            const delta = Number(physicalQuantity.value) - current;
+            difference.textContent = delta === 0
+                ? 'No adjustment needed'
+                : `${delta > 0 ? '+' : ''}${formatQuantity(delta)} ${unit} ${delta > 0 ? 'increase' : 'decrease'}`;
+        };
+        const loadCurrentStock = async () => {
+            controller?.abort();
+            current = null;
+            error.hidden = true;
+            if (!product.value || !stockLocation.value) {
+                systemStock.textContent = 'Choose a product and location';
+                difference.textContent = 'Enter the physical quantity';
+                return;
+            }
+            controller = new AbortController();
+            form.setAttribute('aria-busy', 'true');
+            systemStock.textContent = 'Loading current quantity…';
+            try {
+                const url = new URL(form.dataset.currentStockUrl, window.location.href);
+                url.search = new URLSearchParams({ product_id: product.value, location_id: stockLocation.value });
+                const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+                if (!response.ok) throw new Error('The current stock could not be loaded. Please reselect the product and location.');
+                const result = await response.json();
+                current = Number(result.quantity);
+                unit = result.unit;
+                systemStock.textContent = `${formatQuantity(current)} ${unit}`;
+                updateDifference();
+            } catch (loadError) {
+                if (loadError.name !== 'AbortError') {
+                    systemStock.textContent = 'Unavailable';
+                    error.textContent = loadError.message;
+                    error.hidden = false;
+                }
+            } finally {
+                if (!controller.signal.aborted) form.removeAttribute('aria-busy');
+            }
+        };
+        product.addEventListener('change', loadCurrentStock);
+        stockLocation.addEventListener('change', loadCurrentStock);
+        physicalQuantity.addEventListener('input', updateDifference);
+        loadCurrentStock();
+    };
+
+    document.querySelectorAll('[data-stock-adjustment]').forEach(initializeStockAdjustmentForm);
+
     const pendingForms = new WeakSet();
     document.addEventListener('click', async (event) => {
         const stockSummary = event.target.closest('[data-stock-summary]');
@@ -677,6 +740,7 @@
             initializePurchaseOrderForm(form);
             initializeSupplierPaymentForm(form);
             initializeTransferForm(form);
+            initializeStockAdjustmentForm(form);
         } catch (error) {
             content.textContent = error.message;
         }

@@ -243,10 +243,11 @@ class InventoryWarehouseManagementTest extends TestCase
         $product = $this->product();
 
         $this->actingAs($administrator)
-            ->post(route('inventory.products.adjustments.store', $product), [
+            ->post(route('inventory.adjustments.store'), [
+                'product_id' => $product->id,
                 'location_id' => $warehouse->id,
-                'direction' => 'increase',
-                'quantity' => '1',
+                'physical_quantity' => '1',
+                'reason' => 'physical_count',
                 'notes' => 'Cycle count correction',
             ])
             ->assertRedirect();
@@ -261,7 +262,7 @@ class InventoryWarehouseManagementTest extends TestCase
             'quantity' => '1.000',
             'resulting_quantity' => '1.000',
             'performed_by' => $administrator->id,
-            'notes' => 'Cycle count correction',
+            'notes' => 'Physical count: Cycle count correction',
         ]);
 
         $this->actingAs($administrator)
@@ -281,7 +282,7 @@ class InventoryWarehouseManagementTest extends TestCase
         $this->actingAs($administrator)
             ->get(route('inventory.adjustments.index'))
             ->assertOk()
-            ->assertSee('Cycle count correction');
+            ->assertSee('Physical count: Cycle count correction');
     }
 
     public function test_stock_adjustments_can_be_created_from_the_adjustment_page_and_are_recorded(): void
@@ -296,15 +297,15 @@ class InventoryWarehouseManagementTest extends TestCase
                 'location_id' => $warehouse->id,
             ]))
             ->assertOk()
-            ->assertSee('New stock adjustment')
+            ->assertSee('Physical stock adjustment')
             ->assertSee($product->sku);
 
         $this->actingAs($administrator)
             ->post(route('inventory.adjustments.store'), [
                 'product_id' => $product->id,
                 'location_id' => $warehouse->id,
-                'direction' => 'increase',
-                'quantity' => '5',
+                'physical_quantity' => '5',
+                'reason' => 'physical_count',
                 'notes' => 'Counted five extra pieces.',
             ])
             ->assertRedirect(route('inventory.adjustments.index'));
@@ -318,7 +319,7 @@ class InventoryWarehouseManagementTest extends TestCase
             'quantity' => '5.000',
             'resulting_quantity' => '5.000',
             'performed_by' => $administrator->id,
-            'notes' => 'Counted five extra pieces.',
+            'notes' => 'Physical count: Counted five extra pieces.',
         ]);
 
         $this->actingAs($administrator)
@@ -326,12 +327,12 @@ class InventoryWarehouseManagementTest extends TestCase
             ->post(route('inventory.adjustments.store'), [
                 'product_id' => $product->id,
                 'location_id' => $warehouse->id,
-                'direction' => 'decrease',
-                'quantity' => '6',
+                'physical_quantity' => '-1',
+                'reason' => 'physical_count',
                 'notes' => 'Attempted to remove too much stock.',
             ])
             ->assertRedirect(route('inventory.adjustments.create'))
-            ->assertSessionHasErrors('quantity');
+            ->assertSessionHasErrors('physical_quantity');
         $this->assertSame('5.000', $this->balance($product, $warehouse));
         $this->assertSame(1, InventoryMovement::query()->where('movement_type', 'adjustment')->count());
 
@@ -339,16 +340,16 @@ class InventoryWarehouseManagementTest extends TestCase
             ->post(route('inventory.adjustments.store'), [
                 'product_id' => $product->id,
                 'location_id' => $warehouse->id,
-                'direction' => 'decrease',
-                'quantity' => '2',
-                'notes' => 'Damaged pieces removed.',
+                'physical_quantity' => '3',
+                'reason' => 'damaged',
+                'notes' => 'Two damaged pieces removed.',
             ])
             ->assertRedirect(route('inventory.adjustments.index'));
 
         $this->assertSame('3.000', $this->balance($product, $warehouse));
         $this->get(route('inventory.adjustments.index'))
             ->assertOk()
-            ->assertSee('Damaged pieces removed.');
+            ->assertSee('Damaged stock: Two damaged pieces removed.');
     }
 
     public function test_stock_adjustment_page_requires_adjust_permission(): void

@@ -15,14 +15,11 @@
         </dialog>
         <nav class="warehouse-breadcrumb" aria-label="Breadcrumb"><a href="{{ route('inventory.products.index') }}">Inventory</a><span aria-hidden="true">/</span><span>Stock Management</span></nav>
         <section class="page-heading">
-            <div><p class="eyebrow">INVENTORY · STOCK CONTROL</p><h1>Stock Management</h1><p>Monitor availability, receive approved purchases, and record every stock correction.</p></div>
+            <div><p class="eyebrow">INVENTORY · STOCK CONTROL</p><h1>Stock Management</h1><p>Monitor availability, receive purchases, reconcile physical counts, and transfer stock.</p></div>
             <div class="page-heading-actions">
                 @if (auth()->user()->hasPermission('purchasing.receive'))<a class="button button-secondary" href="{{ route('inventory.stock-management.index', ['tab' => 'incoming']) }}">Receive stock</a>@endif
-                @if (auth()->user()->hasPermission('inventory.adjust'))
-                    <a class="button button-secondary" data-panel-load href="{{ route('inventory.adjustments.create') }}">Stock adjustment</a>
-                    <a class="button button-secondary" data-panel-load href="{{ route('inventory.stock-management.counts.create') }}">Stock count</a>
-                @endif
-                @if (auth()->user()->hasPermission('inventory.manage'))<a class="button button-primary" data-panel-load data-panel-wide="true" href="{{ route('inventory.transfers.create') }}">Stock transfer</a>@endif
+                @if (auth()->user()->hasPermission('inventory.adjust'))<a class="button button-secondary" data-panel-load href="{{ route('inventory.adjustments.create') }}">Adjust stock</a>@endif
+                @if (auth()->user()->hasPermission('inventory.manage'))<a class="button button-primary" data-panel-load data-panel-wide="true" href="{{ route('inventory.transfers.create') }}">Transfer stock</a>@endif
             </div>
         </section>
 
@@ -39,7 +36,6 @@
         <nav class="stock-management-tabs" aria-label="Stock management sections">
             <a href="{{ route('inventory.stock-management.index') }}" @if ($tab === 'current') aria-current="page" @endif>Current stock</a>
             <a href="{{ route('inventory.stock-management.index', ['tab' => 'incoming']) }}" @if ($tab === 'incoming') aria-current="page" @endif>Incoming stock <span>{{ $awaitingCount }}</span></a>
-            <a href="{{ route('inventory.stock-management.index', ['tab' => 'counts']) }}" @if ($tab === 'counts') aria-current="page" @endif>Stock counts</a>
         </nav>
 
         @if ($tab === 'current')
@@ -96,48 +92,8 @@
                 </tbody></table></div>
                 @if ($incomingOrders instanceof \Illuminate\Contracts\Pagination\Paginator || $incomingOrders instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator)<div class="pagination-wrap">{{ $incomingOrders->links() }}</div>@endif
             </section>
-        @else
-            <section class="panel inventory-panel stock-counts-panel">
-                @if ($selectedCount)
-                    <div class="panel-heading stock-count-detail-heading"><div><span class="panel-kicker">PHYSICAL STOCK COUNT · {{ $selectedCount->count_number }}</span><h2>{{ $selectedCount->location->name }}</h2><p>{{ $selectedCount->reason }} · Started by {{ $selectedCount->createdBy->name }} on {{ $selectedCount->created_at->format('M j, Y g:i A') }}</p></div><a class="button button-secondary" href="{{ route('inventory.stock-management.index', ['tab' => 'counts']) }}">All counts</a></div>
-                    @if ($selectedCount->status === \App\Models\StockCount::STATUS_COUNTING)
-                        <form method="POST" action="{{ route('inventory.stock-management.counts.submit', $selectedCount) }}" class="stock-count-entry-form">
-                            @csrf
-                            <div class="table-scroll"><table class="data-table stock-count-table"><thead><tr><th>Product</th><th>SKU</th><th>Expected</th><th>Physical count</th><th>Difference</th></tr></thead><tbody>
-                                @foreach ($selectedCount->items as $index => $item)
-                                    <tr><td><strong>{{ $item->product->name }}</strong></td><td>{{ $item->product->sku }}</td><td>{{ $formatQuantity($item->expected_quantity) }} {{ $item->product->unit->abbreviation }}</td><td><label class="stock-count-input"><span class="visually-hidden">Counted quantity for {{ $item->product->name }}</span><input type="hidden" name="items[{{ $index }}][id]" value="{{ $item->id }}"><input type="number" name="items[{{ $index }}][counted_quantity]" min="0" step="0.001" required inputmode="decimal"><small>{{ $item->product->unit->abbreviation }}</small></label></td><td class="panel-footnote">Calculated on submit</td></tr>
-                                @endforeach
-                                @if ($selectedCount->items->isEmpty())<tr><td class="table-empty" colspan="5">No active tracked products were available when this count started.</td></tr>@endif
-                            </tbody></table></div>
-                            @if (auth()->user()->hasPermission('inventory.adjust'))<button class="button button-primary" type="submit" @disabled($selectedCount->items->isEmpty())>Submit count for approval</button>@endif
-                            <p class="panel-footnote">Submitting does not change inventory. An authorized user other than the count creator must approve corrections.</p>
-                        </form>
-                    @else
-                        <div class="table-scroll"><table class="data-table stock-count-table"><thead><tr><th>Product</th><th>Expected</th><th>Counted</th><th>Variance</th><th>Correction</th></tr></thead><tbody>
-                            @foreach ($selectedCount->items as $item)
-                                @php($variance = (float) $item->counted_quantity - (float) $item->expected_quantity)
-                                <tr><td><strong>{{ $item->product->name }}</strong><small>{{ $item->product->sku }}</small></td><td>{{ $formatQuantity($item->expected_quantity) }} {{ $item->product->unit->abbreviation }}</td><td>{{ $formatQuantity($item->counted_quantity) }} {{ $item->product->unit->abbreviation }}</td><td class="{{ $variance === 0.0 ? '' : ($variance > 0 ? 'is-positive' : 'is-negative') }}">{{ $variance > 0 ? '+' : '' }}{{ $formatQuantity($variance) }} {{ $item->product->unit->abbreviation }}</td><td>@if ($item->applied_movement_id)<a href="{{ route('inventory.movements.index', ['search' => $item->applied_movement_id]) }}">Movement #{{ $item->applied_movement_id }}</a>@else{{ $selectedCount->status === \App\Models\StockCount::STATUS_APPROVED ? 'No correction needed' : 'Awaiting approval' }}@endif</td></tr>
-                            @endforeach
-                            @if ($selectedCount->items->isEmpty())<tr><td class="table-empty" colspan="5">This count contains no products.</td></tr>@endif
-                        </tbody></table></div>
-                        @if ($selectedCount->status === \App\Models\StockCount::STATUS_PENDING_APPROVAL)
-                            <div class="stock-count-approval"><p>Inventory is unchanged until approval. A count is rejected automatically if a sale, receipt, transfer, or adjustment changed a balance after the count began.</p>@if (auth()->user()->hasPermission('inventory.adjust') && (int) $selectedCount->created_by !== (int) auth()->id())<form method="POST" action="{{ route('inventory.stock-management.counts.approve', $selectedCount) }}" onsubmit="return confirm('Approve this count and post the recorded stock corrections?')">@csrf<button class="button button-primary" type="submit">Approve corrections</button></form>@elseif ((int) $selectedCount->created_by === (int) auth()->id())<span class="panel-footnote">A different authorized user must approve this count.</span>@endif</div>
-                        @else
-                            <p class="panel-footnote">Approved by {{ $selectedCount->approvedBy?->name ?? 'Unknown' }} on {{ $selectedCount->approved_at?->format('M j, Y g:i A') ?? '—' }}. Corrections are recorded in stock movement history.</p>
-                        @endif
-                    @endif
-                @else
-                    <div class="panel-heading stock-counts-list-heading"><div><span class="panel-kicker">PHYSICAL COUNTS</span><h2>Stock count sessions</h2><p>Count physical quantities, submit differences, and post corrections after approval.</p></div>@if (auth()->user()->hasPermission('inventory.adjust'))<a class="button button-primary" data-panel-load href="{{ route('inventory.stock-management.counts.create') }}">＋ Start count</a>@endif</div>
-                    <div class="table-scroll"><table class="data-table stock-count-list-table"><thead><tr><th>Count number</th><th>Location</th><th>Products</th><th>Started by</th><th>Started</th><th>Status</th><th>Action</th></tr></thead><tbody>
-                        @forelse ($stockCounts as $count)
-                            <tr><td><strong>{{ $count->count_number }}</strong><small>{{ $count->reason }}</small></td><td>{{ $count->location->name }}</td><td>{{ number_format($count->items_count) }}</td><td>{{ $count->createdBy?->name ?? 'Unknown' }}</td><td>{{ $count->created_at->format('M j, Y g:i A') }}</td><td><span class="status-badge {{ $count->status === \App\Models\StockCount::STATUS_APPROVED ? 'status-active' : ($count->status === \App\Models\StockCount::STATUS_PENDING_APPROVAL ? 'status-warning' : 'status-pending') }}">{{ str($count->status)->replace('_', ' ')->title() }}</span></td><td><a class="button button-secondary" href="{{ route('inventory.stock-management.index', ['tab' => 'counts', 'count_id' => $count->id]) }}">{{ $count->status === \App\Models\StockCount::STATUS_COUNTING ? 'Enter count' : 'Review' }}</a></td></tr>
-                        @empty<tr><td class="table-empty" colspan="7">No stock counts have been started.</td></tr>@endforelse
-                    </tbody></table></div>
-                    @if ($stockCounts instanceof \Illuminate\Contracts\Pagination\Paginator || $stockCounts instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator)<div class="pagination-wrap">{{ $stockCounts->links() }}</div>@endif
-                @endif
-            </section>
         @endif
-        <p class="panel-footnote">Purchase orders do not add stock until goods are received. Sales and approved adjustments post through the inventory ledger. Stock quantities cannot be edited from the product catalog form.</p>
+        <p class="panel-footnote">Purchase orders do not add stock until goods are received. Sales and confirmed physical adjustments post through the inventory ledger. Stock quantities cannot be edited from the product catalog form.</p>
 
         <template data-stock-summary-template>
             <section data-stock-detail-fragment class="stock-drawer-content">

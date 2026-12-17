@@ -13,7 +13,6 @@ use App\Models\Unit;
 use App\Models\WarehouseLocation;
 use App\Services\Images\ProductImageOptimizer;
 use App\Services\Inventory\QuantityPrecision;
-use App\Services\Inventory\StockAdjustmentService;
 use App\Services\Inventory\StockLedger;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
@@ -374,38 +373,6 @@ class ProductController extends Controller
         return redirect()
             ->route('inventory.products.index')
             ->with('status', 'Product deleted.');
-    }
-
-    public function adjustStock(
-        Request $request,
-        Product $product,
-        StockAdjustmentService $stockAdjustmentService,
-    ): RedirectResponse {
-        $validated = $request->validate([
-            'location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
-            'direction' => ['required', Rule::in(['increase', 'decrease'])],
-            'quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
-            'notes' => ['required', 'string', 'max:1000'],
-        ]);
-
-        $location = isset($validated['location_id'])
-            ? WarehouseLocation::query()->findOrFail($validated['location_id'])
-            : WarehouseLocation::query()
-                ->where('location_type', WarehouseLocation::TYPE_STORE)
-                ->firstOrFail();
-
-        $stockAdjustmentService->adjust(
-            $product,
-            $location,
-            $validated['direction'],
-            $validated['quantity'],
-            $request->user(),
-            $validated['notes'],
-            $request->ip(),
-            $request->userAgent(),
-        );
-
-        return back()->with('status', 'Stock adjustment saved.');
     }
 
     private function validateProduct(Request $request, ?Product $product = null): array

@@ -28,7 +28,6 @@ use App\Http\Controllers\Inventory\InventoryMovementController;
 use App\Http\Controllers\Inventory\InventorySettingsController;
 use App\Http\Controllers\Inventory\ProductController;
 use App\Http\Controllers\Inventory\StockAdjustmentController;
-use App\Http\Controllers\Inventory\StockCountController;
 use App\Http\Controllers\Inventory\StockTransferController;
 use App\Http\Controllers\Inventory\UnitController;
 use App\Http\Controllers\Inventory\WarehouseController;
@@ -220,11 +219,8 @@ Route::middleware(['auth', 'permission:inventory.adjust'])
     ->prefix('/inventory')
     ->name('inventory.')
     ->group(function (): void {
-        Route::get('/stock-management/counts/create', [StockCountController::class, 'create'])->name('stock-management.counts.create');
-        Route::post('/stock-management/counts', [StockCountController::class, 'store'])->name('stock-management.counts.store');
-        Route::post('/stock-management/counts/{stockCount}/submit', [StockCountController::class, 'submit'])->whereNumber('stockCount')->name('stock-management.counts.submit');
-        Route::post('/stock-management/counts/{stockCount}/approve', [StockCountController::class, 'approve'])->whereNumber('stockCount')->name('stock-management.counts.approve');
         Route::get('/adjustments/create', [StockAdjustmentController::class, 'create'])->name('adjustments.create');
+        Route::get('/adjustments/current-stock', [StockAdjustmentController::class, 'currentStock'])->name('adjustments.current-stock');
         Route::post('/adjustments', [StockAdjustmentController::class, 'store'])->name('adjustments.store');
     });
 
@@ -249,10 +245,6 @@ Route::get('/inventory/products/{product}', [ProductController::class, 'show'])
 Route::get('/inventory/products/{product}/quick-view', [ProductController::class, 'quickView'])
     ->middleware(['auth', 'permission:inventory.view'])
     ->name('inventory.products.quick-view');
-
-Route::post('/inventory/products/{product}/adjustments', [ProductController::class, 'adjustStock'])
-    ->middleware(['auth', 'permission:inventory.adjust'])
-    ->name('inventory.products.adjustments.store');
 
 Route::middleware(['auth', 'permission:employees.view'])
     ->prefix('/employees')
