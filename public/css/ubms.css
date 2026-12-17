@@ -1319,6 +1319,17 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .dashboard-financial-change.is-positive { color: #0eaa75; background: #e7faf4; }
 .dashboard-financial-change.is-negative { color: #d86d5b; background: #fff0ec; }
 .dashboard-performance-layout.dashboard-sales-only { grid-template-columns: minmax(0, 1fr); }
+.stat-card { box-sizing: border-box; width: 100%; min-width: 0; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; justify-content: start; }
+.stat-card > span:last-child { display: grid; min-width: 0; gap: 4px; text-align: left; }
+.stat-card .dashboard-card-label { min-height: 1.2em; line-height: 1.2; }
+.stat-card > span:last-child strong { margin: 0; line-height: 1.15; white-space: nowrap; }
+.stat-card > span:last-child small { min-height: 1.2em; overflow: hidden; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-performance-heading { display: grid; gap: 6px; }
+.dashboard-performance-heading .inventory-filters { align-items: flex-end; justify-content: flex-start; gap: 10px; padding: 8px 0 0; border: 0; }
+.dashboard-performance-heading .inventory-filters .form-field { width: 150px; min-width: 130px; align-items: stretch; gap: 5px; text-align: left; }
+.dashboard-performance-heading .inventory-filters .form-field > span { text-align: left; }
+.dashboard-performance-heading .inventory-filters .button { align-self: flex-end; }
+.dashboard-performance-heading .panel-footnote { margin: 0; }
 @media (max-width: 1100px) { .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dashboard-performance-layout { grid-template-columns: minmax(0, 1.7fr) minmax(200px, 1fr); } }
 @media (max-width: 760px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboard-insight-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboard-performance-layout { grid-template-columns: 1fr; } .dashboard-financial-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; } .dashboard-trend-panel { min-height: 0; padding: 16px; } .dashboard-main-chart { height: 225px; } .dashboard-main-chart-track { height: 170px; } }
 @media (max-width: 420px) { .dashboard-financial-stack { grid-template-columns: 1fr; } }

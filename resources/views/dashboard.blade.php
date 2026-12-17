@@ -80,8 +80,8 @@
                         @endforeach
                     </select>
                 </label>
-                <label class="form-field" data-dashboard-custom><span>From</span><input type="date" name="from" value="{{ $period->from->toDateString() }}"></label>
-                <label class="form-field" data-dashboard-custom><span>To</span><input type="date" name="to" value="{{ $period->to->toDateString() }}"></label>
+                <label class="form-field" data-dashboard-custom @if ($period->preset !== 'custom') hidden @endif><span>From</span><input type="date" name="from" value="{{ $period->from->toDateString() }}"></label>
+                <label class="form-field" data-dashboard-custom @if ($period->preset !== 'custom') hidden @endif><span>To</span><input type="date" name="to" value="{{ $period->to->toDateString() }}"></label>
                 <button class="button button-secondary" type="submit">Apply</button>
             </form>
             <p class="panel-footnote" role="status" data-dashboard-status>{{ $errors->first() }}</p>
