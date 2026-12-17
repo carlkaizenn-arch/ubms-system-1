@@ -1589,7 +1589,7 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .purchasing-order-form .pos-item-row { grid-template-columns: minmax(170px, 2fr) minmax(90px, .7fr) minmax(110px, .8fr) minmax(90px, .7fr) auto; align-items: end; }
 .purchasing-order-form .pos-item-row label { min-width: 0; }
 .order-line-total { padding: 10px 0; color: #28364b; font-size: 13px; font-weight: 700; white-space: nowrap; }
-.order-estimate-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; padding: 14px; border-radius: 12px; background: #f6f8fc; }
+.order-estimate-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 14px; padding: 14px; border-radius: 12px; background: #f6f8fc; }
 .order-estimate-grid span { display: grid; gap: 5px; color: #758198; font-size: 12px; }
 .order-estimate-grid strong { color: #26354a; font-size: 15px; }
 .quick-supplier-panel { display: grid; gap: 10px; margin: 8px 0; padding: 14px; border: 1px solid #dce5f3; border-radius: 12px; background: #f8faff; }

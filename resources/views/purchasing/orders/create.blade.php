@@ -37,7 +37,7 @@
             @endif
         </section>
     @else
-        <form method="POST" action="{{ route('purchasing.orders.store') }}" class="pos-layout purchasing-order-form" data-supplier-url="{{ route('purchasing.suppliers.store') }}" data-tax-override="{{ $canOverridePurchaseTax ? 'true' : 'false' }}">
+        <form method="POST" action="{{ route('purchasing.orders.store') }}" class="pos-layout purchasing-order-form" data-supplier-url="{{ route('purchasing.suppliers.store') }}" data-tax-override="{{ $canOverridePurchaseTax ? 'true' : 'false' }}" data-initial-tax-type="{{ old('tax_type') }}">
             @csrf
             <input type="hidden" data-standard-vat-rate value="{{ $standardVatRate }}">
             <input type="hidden" name="submission_key" value="{{ old('submission_key', $submissionKey) }}">
@@ -64,10 +64,10 @@
                             </label>
                             <label>Quantity<input name="items[{{ $index }}][quantity]" type="number" min="0.001" step="0.001" value="{{ $item['quantity'] ?? '1' }}" data-order-quantity required></label>
                             <label>Unit cost<input name="items[{{ $index }}][unit_cost]" type="number" min="0" step="0.01" value="{{ $item['unit_cost'] ?? '' }}" data-order-cost required></label>
-                            <details class="purchase-tax-details order-line-tax-details"><summary>Discount and tax details</summary><div class="order-tax-grid">
+                            <details class="purchase-tax-details order-line-tax-details"><summary>Discount and advanced tax</summary><div class="order-tax-grid">
                                 <label>Line discount (₱)<input name="items[{{ $index }}][discount_amount]" type="number" min="0" step="0.01" value="{{ $item['discount_amount'] ?? '0.00' }}" data-line-discount></label>
                                 @if ($canOverridePurchaseTax)
-                                    <label>Tax classification<select name="items[{{ $index }}][tax_classification]" data-line-tax-classification><option value="" @selected(empty($item['tax_classification'] ?? null))>Use supplier/product default</option><option value="standard_vat" @selected(($item['tax_classification'] ?? '') === 'standard_vat')>Standard VAT</option><option value="zero_rated" @selected(($item['tax_classification'] ?? '') === 'zero_rated')>Zero-rated</option><option value="vat_exempt" @selected(($item['tax_classification'] ?? '') === 'vat_exempt')>VAT-exempt</option><option value="non_vat" @selected(($item['tax_classification'] ?? '') === 'non_vat')>Non-VAT</option></select></label>
+                                    <label>Advanced item tax classification<select name="items[{{ $index }}][tax_classification]" data-line-tax-classification><option value="" @selected(empty($item['tax_classification'] ?? null))>Use supplier/product default</option><option value="standard_vat" @selected(($item['tax_classification'] ?? '') === 'standard_vat')>Standard VAT</option><option value="zero_rated" @selected(($item['tax_classification'] ?? '') === 'zero_rated')>Zero-rated</option><option value="vat_exempt" @selected(($item['tax_classification'] ?? '') === 'vat_exempt')>VAT-exempt</option><option value="non_vat" @selected(($item['tax_classification'] ?? '') === 'non_vat')>Non-VAT</option></select></label>
                                     <label>Tax rate (%)<input name="items[{{ $index }}][tax_rate]" type="number" min="0" max="100" step="0.01" value="{{ $item['tax_rate'] ?? '' }}" placeholder="System default" data-line-tax-rate></label>
                                     <label>Unit cost pricing<select name="items[{{ $index }}][price_includes_tax]" data-line-price-mode><option value="" @selected(! array_key_exists('price_includes_tax', $item))>Use supplier/product default</option><option value="0" @selected((string) ($item['price_includes_tax'] ?? '') === '0')>VAT-exclusive</option><option value="1" @selected((string) ($item['price_includes_tax'] ?? '') === '1')>VAT-inclusive</option></select></label>
                                 @endif
@@ -89,7 +89,7 @@
                         </label>
                         <label>Quantity<input name="items[__INDEX__][quantity]" type="number" min="0.001" step="0.001" value="1" data-order-quantity required></label>
                         <label>Unit cost<input name="items[__INDEX__][unit_cost]" type="number" min="0" step="0.01" data-order-cost required></label>
-                        <details class="purchase-tax-details order-line-tax-details"><summary>Discount and tax details</summary><div class="order-tax-grid">
+                        <details class="purchase-tax-details order-line-tax-details"><summary>Discount and advanced tax</summary><div class="order-tax-grid">
                             <label>Line discount (₱)<input name="items[__INDEX__][discount_amount]" type="number" min="0" step="0.01" value="0.00" data-line-discount></label>
                             @if ($canOverridePurchaseTax)
                                 <label>Tax classification<select name="items[__INDEX__][tax_classification]" data-line-tax-classification><option value="">Use supplier/product default</option><option value="standard_vat">Standard VAT</option><option value="zero_rated">Zero-rated</option><option value="vat_exempt">VAT-exempt</option><option value="non_vat">Non-VAT</option></select></label>
@@ -100,7 +100,7 @@
                         <span class="order-line-total" data-order-line-total>₱0.00</span><button class="table-action pos-remove-item" type="button" data-remove-order aria-label="Remove item">Remove</button>
                     </div>
                 </template>
-                <div class="order-estimate-grid"><span>Net subtotal <strong id="order-subtotal">₱0.00</strong></span><span>Discount <strong id="order-discount-total">−₱0.00</strong></span><span>Estimated VAT <strong id="order-tax-total">₱0.00</strong></span><span>Grand total <strong id="order-total">₱0.00</strong></span></div>
+                <div class="order-estimate-grid"><span>Subtotal <strong id="order-subtotal">₱0.00</strong></span><span>Total discount <strong id="order-discount-total">−₱0.00</strong></span><span>Net amount before VAT <strong id="order-net-before-vat">₱0.00</strong></span><span>Estimated VAT <strong id="order-tax-total">₱0.00</strong></span><span>Grand total <strong id="order-total">₱0.00</strong></span></div>
             </section>
 
             <section class="panel pos-panel pos-payment">
@@ -115,6 +115,7 @@
                         @endforeach
                     </select>
                 </label>
+                <label class="form-field"><span>Tax type</span>@if ($canOverridePurchaseTax)<select name="tax_type" data-order-tax-type required>@else<select data-order-tax-type disabled aria-describedby="tax-type-help">@endif<option value="non_vat">Non-VAT · no VAT added</option><option value="vat_exclusive">VAT exclusive · {{ number_format($standardVatRate, 2) }}%</option><option value="vat_inclusive">VAT inclusive · {{ number_format($standardVatRate, 2) }}% included</option></select><small class="muted-copy" id="tax-type-help" data-tax-type-help>Select a supplier to load its default pricing and tax treatment.</small></label>
                 <button class="table-action" type="button" data-toggle-supplier-form>＋ New supplier</button>
                 <section class="quick-supplier-panel" data-supplier-quick-add hidden>
                     <h3>Quick add supplier</h3>
@@ -143,13 +144,8 @@
                 <label class="form-field"><span>Payment terms (days)</span><input type="number" min="0" max="3650" name="payment_terms_days" value="{{ old('payment_terms_days') }}" placeholder="Use supplier default" data-payment-terms></label>
                 <label class="form-field"><span>Order discount (₱)</span><input type="number" name="discount_amount" min="0" step="0.01" value="{{ old('discount_amount', '0.00') }}" data-order-discount></label>
                 <details class="purchase-tax-details"><summary>Advanced tax settings</summary>
-                    <p>Tax is estimated from supplier and product settings. Input VAT is not recognized from a purchase order alone.</p>
-                    @if ($canOverridePurchaseTax)
-                        <input type="hidden" name="allow_vat" value="1"><label class="checkbox-row"><input type="checkbox" name="allow_vat" value="0" data-order-allow-vat @checked(old('allow_vat') === '0')><span>Allow VAT calculation for this order</span></label>
-                    @else
-                        <p>VAT is calculated only for lines classified as standard VAT. Add or update a VAT-registered supplier’s tax profile before ordering taxable goods.</p>
-                    @endif
-                    <p>Standard VAT default: <strong>{{ number_format($standardVatRate, 2) }}%</strong>. Each line keeps the applied tax rate.</p>
+                    <p>Use item-level classifications only for exceptional quotations. VAT on a purchase order is an estimate; it does not recognize input VAT or confirm a supplier invoice.</p>
+                    <p>Default standard VAT: <strong>{{ number_format($standardVatRate, 2) }}%</strong>. Advanced settings are permission-restricted.</p>
                 </details>
                 <label class="form-field"><span>Notes <small>Optional</small></span><textarea name="notes" rows="4" maxlength="2000">{{ old('notes') }}</textarea></label>
                 <p class="pos-payment-note">Creating an order does not change stock. Inventory is updated only when a receipt is recorded.</p>

@@ -171,6 +171,7 @@ class PurchaseOrderController extends Controller
             'receiving_location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
             'payment_terms_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
             'discount_amount' => ['nullable', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
+            'tax_type' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', Rule::in(['non_vat', 'vat_exclusive', 'vat_inclusive'])],
             'allow_vat' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', 'in:0,1'],
             'intent' => ['nullable', Rule::in(['draft', 'submit'])],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -224,7 +225,10 @@ class PurchaseOrderController extends Controller
             }
 
             $standardVatRate = SystemSetting::purchaseStandardVatRate();
-            $allowVat = (bool) ($validated['allow_vat'] ?? true);
+            $taxType = ($canOverrideTax ? ($validated['tax_type'] ?? null) : null) ?? ($supplier->default_tax_classification === 'standard_vat'
+                ? ($supplier->default_pricing_mode === 'inclusive' ? 'vat_inclusive' : 'vat_exclusive')
+                : 'non_vat');
+            $allowVat = $taxType !== 'non_vat';
             $lines = [];
             $discountableNetCents = 0;
 
@@ -244,9 +248,14 @@ class PurchaseOrderController extends Controller
                 );
                 $quantityMilliUnits = (int) round((float) $item['quantity'] * 1000);
                 $unitCostCents = (int) round((float) $item['unit_cost'] * 100);
+                $productClassification = $product->purchase_tax_classification;
                 $classification = $canOverrideTax && ! empty($item['tax_classification'])
                     ? $item['tax_classification']
-                    : ($product->purchase_tax_classification ?: $supplier->default_tax_classification);
+                    : (in_array($productClassification, ['zero_rated', 'vat_exempt'], true)
+                        ? $productClassification
+                        : (! $canOverrideTax && in_array($supplier->default_tax_classification, ['zero_rated', 'vat_exempt'], true)
+                            ? $supplier->default_tax_classification
+                            : ($allowVat ? 'standard_vat' : 'non_vat')));
                 $taxRate = $canOverrideTax && isset($item['tax_rate']) && $item['tax_rate'] !== ''
                     ? (float) $item['tax_rate']
                     : (float) ($product->purchase_tax_rate ?? SystemSetting::purchaseStandardVatRate());
@@ -273,16 +282,16 @@ class PurchaseOrderController extends Controller
                 }
                 $priceIncludesTax = $canOverrideTax && array_key_exists('price_includes_tax', $item) && $item['price_includes_tax'] !== ''
                     ? (bool) $item['price_includes_tax']
-                    : (bool) ($product->purchase_price_includes_tax ?? ($supplier->default_pricing_mode === 'inclusive'));
+                    : ($taxType === 'vat_inclusive');
                 $rateBasisPoints = (int) round($taxRate * 100);
                 $base = $taxCalculator->calculateLine($quantityMilliUnits, $unitCostCents, 0, $classification, $rateBasisPoints, $priceIncludesTax, $allowVat);
                 $lineDiscountCents = (int) round((float) ($item['discount_amount'] ?? 0) * 100);
-                if ($lineDiscountCents > $base['net_before_discount_cents']) {
+                if ($lineDiscountCents > $base['discount_limit_cents']) {
                     throw ValidationException::withMessages([
-                        "items.{$index}.discount_amount" => 'The item discount cannot exceed the net line amount.',
+                        "items.{$index}.discount_amount" => 'The item discount cannot exceed the line amount.',
                     ]);
                 }
-                $discountableNetCents += $base['net_before_discount_cents'] - $lineDiscountCents;
+                $discountableNetCents += $base['discount_limit_cents'] - $lineDiscountCents;
                 $lines[] = [
                     'product' => $product,
                     'quantity_milli_units' => $quantityMilliUnits,
@@ -306,7 +315,7 @@ class PurchaseOrderController extends Controller
             $lineTaxSnapshots = [];
             $allocatedOrderDiscount = 0;
             foreach ($lines as $index => $line) {
-                $netAfterLineDiscount = $line['base']['net_before_discount_cents'] - $line['line_discount_cents'];
+                $netAfterLineDiscount = $line['base']['discount_limit_cents'] - $line['line_discount_cents'];
                 $allocatedOrderDiscountCents = $discountableNetCents > 0
                     ? ($index === array_key_last($lines)
                         ? $orderDiscountCents - $allocatedOrderDiscount
@@ -327,6 +336,7 @@ class PurchaseOrderController extends Controller
             }
             $summaryLines = array_map(fn (array $line): array => [
                 'net_cents' => $line['calculated']['net_cents'],
+                'gross_cents' => $line['calculated']['gross_cents'],
                 'taxable_base_cents' => $line['calculated']['net_before_discount_cents'] - $line['calculated']['discount_cents'],
                 'discount_cents' => $line['calculated']['discount_cents'],
                 'tax_cents' => $line['calculated']['tax_cents'],

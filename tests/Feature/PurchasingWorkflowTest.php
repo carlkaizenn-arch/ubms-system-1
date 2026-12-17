@@ -40,24 +40,24 @@ class PurchasingWorkflowTest extends TestCase
     public function test_purchase_order_stores_discount_tax_and_draft_state_without_changing_stock(): void
     {
         $administrator = $this->userWithRole('administrator');
-        $supplier = $this->supplier();
+        $supplier = $this->vatSupplier();
         $product = $this->product();
         $key = (string) Str::uuid();
 
         $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
             'submission_key' => $key,
             'supplier_id' => $supplier->id,
+            'tax_type' => 'vat_exclusive',
             'discount_amount' => '20.00',
-            'tax_rate' => '10',
             'intent' => 'draft',
             'items' => [['product_id' => $product->id, 'quantity' => '2', 'unit_cost' => '100.00']],
         ])->assertRedirect();
 
         $order = PurchaseOrder::query()->with('items')->firstOrFail();
         $this->assertSame('draft', $order->status);
-        $this->assertSame('198.00', $order->total);
+        $this->assertSame('201.60', $order->total);
         $this->assertSame('20.00', $order->discount_amount);
-        $this->assertSame('18.00', $order->tax_amount);
+        $this->assertSame('21.60', $order->tax_amount);
         $this->assertSame('0.000', $product->fresh()->stock_on_hand);
 
         $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
@@ -72,17 +72,17 @@ class PurchasingWorkflowTest extends TestCase
     public function test_partial_receipt_applies_order_discount_and_tax_to_supplier_balance(): void
     {
         $administrator = $this->userWithRole('administrator');
-        $supplier = $this->supplier();
+        $supplier = $this->vatSupplier();
         $product = $this->product();
         $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
-            'supplier_id' => $supplier->id, 'discount_amount' => '20.00', 'tax_rate' => '10',
+            'supplier_id' => $supplier->id, 'tax_type' => 'vat_exclusive', 'discount_amount' => '20.00',
             'items' => [['product_id' => $product->id, 'quantity' => '2', 'unit_cost' => '100.00']],
         ])->assertRedirect();
         $order = PurchaseOrder::query()->with('items')->firstOrFail();
 
         $this->receive($administrator, $order, '1');
 
-        $this->assertSame(9900, app(SupplierPayableLedger::class)->balance($order->id));
+        $this->assertSame(10080, app(SupplierPayableLedger::class)->balance($order->id));
     }
 
     public function test_low_stock_recommendation_prefills_a_purchase_form_with_a_reorder_quantity(): void
@@ -250,6 +250,15 @@ class PurchasingWorkflowTest extends TestCase
     private function supplier(): Supplier
     {
         return Supplier::query()->create(['supplier_code' => 'SUP-'.Str::upper(Str::random(8)), 'name' => 'Workflow Supplier', 'is_active' => true, 'payment_terms_days' => 30]);
+    }
+
+    private function vatSupplier(): Supplier
+    {
+        return Supplier::query()->create([
+            'supplier_code' => 'SUP-VAT-'.Str::upper(Str::random(8)), 'name' => 'Workflow VAT Supplier',
+            'is_active' => true, 'payment_terms_days' => 30, 'vat_registered' => true,
+            'default_tax_classification' => 'standard_vat', 'default_pricing_mode' => 'exclusive',
+        ]);
     }
 
     private function product(): Product

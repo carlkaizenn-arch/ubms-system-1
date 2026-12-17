@@ -11,7 +11,7 @@ class PurchaseTaxCalculator
     public const MAX_CENTS = 9000000000000000;
 
     /**
-     * @return array{gross_cents: int, net_before_discount_cents: int, net_cents: int, discount_cents: int, tax_cents: int, total_cents: int}
+     * @return array{gross_cents: int, net_before_discount_cents: int, discount_limit_cents: int, net_cents: int, discount_cents: int, tax_cents: int, total_cents: int}
      */
     public function calculateLine(
         int $quantityMilliUnits,
@@ -32,23 +32,31 @@ class PurchaseTaxCalculator
         }
         $taxable = $allowVat && $classification === 'standard_vat';
         $rateBasisPoints = $taxable ? $rateBasisPoints : 0;
-        $netBeforeDiscountCents = $grossCents;
+        $netBeforeDiscountCents = $priceIncludesTax && $rateBasisPoints > 0
+            ? (int) round($grossCents * 10000 / (10000 + $rateBasisPoints))
+            : $grossCents;
+        $discountLimitCents = $priceIncludesTax && $rateBasisPoints > 0 ? $grossCents : $netBeforeDiscountCents;
+        $discountCents = min($discountLimitCents, max(0, $discountCents));
 
         if ($priceIncludesTax && $rateBasisPoints > 0) {
-            $netBeforeDiscountCents = (int) round($grossCents * 10000 / (10000 + $rateBasisPoints));
+            $discountedGrossCents = $grossCents - $discountCents;
+            $netCents = (int) round($discountedGrossCents * 10000 / (10000 + $rateBasisPoints));
+            $taxCents = $discountedGrossCents - $netCents;
+            $totalCents = $discountedGrossCents;
+        } else {
+            $netCents = $netBeforeDiscountCents - $discountCents;
+            $taxCents = (int) round($netCents * $rateBasisPoints / 10000);
+            $totalCents = $netCents + $taxCents;
         }
-
-        $discountCents = min($netBeforeDiscountCents, max(0, $discountCents));
-        $netCents = $netBeforeDiscountCents - $discountCents;
-        $taxCents = (int) round($netCents * $rateBasisPoints / 10000);
 
         return [
             'gross_cents' => $grossCents,
             'net_before_discount_cents' => $netBeforeDiscountCents,
+            'discount_limit_cents' => $discountLimitCents,
             'net_cents' => $netCents,
             'discount_cents' => $discountCents,
             'tax_cents' => $taxCents,
-            'total_cents' => $netCents + $taxCents,
+            'total_cents' => $totalCents,
         ];
     }
 
@@ -66,7 +74,7 @@ class PurchaseTaxCalculator
     }
 
     /**
-     * @param  list<array{net_cents: int, taxable_base_cents: int, discount_cents: int, tax_cents: int, total_cents: int, classification: string, taxable: bool}>  $lines
+     * @param  list<array{net_cents: int, gross_cents: int, taxable_base_cents: int, discount_cents: int, tax_cents: int, total_cents: int, classification: string, taxable: bool}>  $lines
      * @return array{subtotal_cents: int, discount_cents: int, tax_cents: int, total_cents: int, taxable_cents: int, zero_rated_cents: int, exempt_cents: int, non_vat_cents: int}
      */
     public function summarize(array $lines): array
@@ -83,7 +91,7 @@ class PurchaseTaxCalculator
         ];
 
         foreach ($lines as $line) {
-            $summary['subtotal_cents'] += $line['taxable_base_cents'] + $line['discount_cents'];
+            $summary['subtotal_cents'] += $line['gross_cents'];
             $summary['discount_cents'] += $line['discount_cents'];
             $summary['tax_cents'] += $line['tax_cents'];
             $summary['total_cents'] += $line['total_cents'];
