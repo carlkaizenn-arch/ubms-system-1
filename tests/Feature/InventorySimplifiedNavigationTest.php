@@ -1,0 +1,118 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Role;
+use App\Models\Product;
+use App\Models\Unit;
+use App\Models\User;
+use App\Models\WarehouseLocation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use App\Services\Inventory\StockLedger;
+use Tests\TestCase;
+
+class InventorySimplifiedNavigationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed();
+    }
+
+    public function test_inventory_destinations_render_for_an_authorized_user_with_empty_inventory(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+
+        foreach ([
+            route('inventory.stock-management.index'),
+            route('inventory.locations.index'),
+            route('inventory.settings.index'),
+            route('inventory.movements.index'),
+        ] as $url) {
+            $this->actingAs($administrator)->get($url)->assertOk();
+        }
+
+        $this->actingAs($administrator)->get(route('inventory.stock-management.index'))
+            ->assertSee('No products match these filters.')
+            ->assertSee('Stock count is not currently implemented');
+        $this->actingAs($administrator)->get(route('inventory.movements.index'))
+            ->assertSee('No stock movements match these filters.')
+            ->assertSee('Before → after');
+    }
+
+    public function test_inventory_pages_keep_permission_checks_on_the_server(): void
+    {
+        $cashier = $this->userWithRole('hr_staff');
+
+        $this->actingAs($cashier)->get(route('inventory.stock-management.index'))->assertForbidden();
+        $this->get(route('inventory.locations.index'))->assertForbidden();
+        $this->get(route('inventory.settings.index'))->assertForbidden();
+    }
+
+    public function test_stock_records_and_filtered_movement_details_use_ledger_data(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $location = WarehouseLocation::query()->where('code', 'WH-001')->firstOrFail();
+        $product = Product::query()->create([
+            'unit_id' => Unit::query()->where('abbreviation', 'pc')->value('id'),
+            'sku' => 'INVENTORY-UI-TEST',
+            'name' => 'Inventory UI test product',
+            'purchase_price' => 100,
+            'selling_price' => 150,
+            'stock_on_hand' => 0,
+            'reorder_level' => 5,
+            'tracks_inventory' => true,
+            'is_active' => true,
+        ]);
+
+        $movement = DB::transaction(fn () => app(StockLedger::class)->change(
+            $product,
+            $location,
+            5_000,
+            'purchase_receipt',
+            $administrator,
+            'Local test receipt',
+            toLocation: $location,
+            previousQuantityMilliUnits: 0,
+            resultingQuantityMilliUnits: 5_000,
+        ));
+
+        $this->actingAs($administrator)->get(route('inventory.stock-management.index', ['search' => 'INVENTORY-UI-TEST']))
+            ->assertOk()
+            ->assertSee('Inventory UI test product')
+            ->assertSee('5.000 pc')
+            ->assertSee('Low stock');
+        $this->actingAs($administrator)->get(route('inventory.locations.index', ['search' => 'WH-001']))
+            ->assertOk()
+            ->assertSee('5.000 pc');
+        $this->actingAs($administrator)->get(route('inventory.settings.index', ['tab' => 'reorder']))
+            ->assertOk()
+            ->assertSee('Inventory UI test product')
+            ->assertSee('5.000 pc');
+        $this->actingAs($administrator)->get(route('inventory.transfers.create', [
+            'product_id' => $product->id,
+            'source_location_id' => $location->id,
+        ]))
+            ->assertOk()
+            ->assertSee('data-source-location', false)
+            ->assertSee('Inventory UI test product')
+            ->assertSee('selected', false);
+        $this->actingAs($administrator)->get(route('inventory.movements.index', ['performed_by' => $administrator->id]))
+            ->assertOk()
+            ->assertSee('Inventory UI test product')
+            ->assertSee('0.000 → 5.000 pc')
+            ->assertSee('Local test receipt')
+            ->assertSee('data-panel-open="movement-details-'.$movement->id.'"', false);
+    }
+
+    private function userWithRole(string $roleName): User
+    {
+        $user = User::factory()->create();
+        $user->roles()->attach(Role::query()->where('name', $roleName)->firstOrFail());
+
+        return $user;
+    }
+}

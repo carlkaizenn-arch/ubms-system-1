@@ -11,6 +11,7 @@
         </section>
         <section class="panel inventory-panel warehouse-inventory-panel">
             <form class="inventory-filters warehouse-filters" method="GET" action="{{ route('inventory.store-inventory.index') }}">
+                @if ($storeLocationFilter !== '')<input type="hidden" name="store_location_id" value="{{ $storeLocationFilter }}">@endif
                 <label class="search-control"><span aria-hidden="true">⌕</span><input type="search" name="search" value="{{ $search }}" placeholder="Search product name or code"></label>
                 <select name="category_id" aria-label="Filter by category">
                     <option value="">All categories</option>
@@ -23,7 +24,7 @@
                 </select>
                 <button class="button button-secondary" type="submit">Apply filters</button>
                 @if ($search !== '' || $categoryFilter !== '' || $stockFilter !== 'all')
-                    <a class="filter-reset" href="{{ route('inventory.store-inventory.index') }}">Reset</a>
+                    <a class="filter-reset" href="{{ route('inventory.store-inventory.index', array_filter(['store_location_id' => $storeLocationFilter ?: null])) }}">Reset</a>
                 @endif
             </form>
             <div class="table-scroll">

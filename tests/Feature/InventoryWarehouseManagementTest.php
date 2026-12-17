@@ -371,9 +371,9 @@ class InventoryWarehouseManagementTest extends TestCase
             ->get(route('inventory.warehouses.index'))
             ->assertOk()
             ->assertSee('Warehouse Overview')
-            ->assertSee('Warehouse inventory')
-            ->assertSee('Store inventory')
-            ->assertSee(route('inventory.transfers.index'), false)
+            ->assertSee('Warehouse 1')
+            ->assertSee('View inventory')
+            ->assertSee('Stock Management')
             ->assertSee(route('inventory.movements.index'), false);
     }
 

@@ -22,18 +22,10 @@ return [
         'items' => [
             $item('Inventory', '⬡', permission: 'inventory.view', active: 'inventory.*') + [
                 'key' => 'inventory', 'children' => [
-                    $item('Stock list', '▤', 'inventory.products.index', active: 'inventory.products.*'),
-                    $item('Stock-in / Receiving', '⇣', 'purchasing.orders.index', 'purchasing.receive', query: ['status' => 'awaiting_delivery']),
-                    $item('Stock adjustments', '±', 'inventory.adjustments.index', active: 'inventory.adjustments.*'),
-                    $item('Cycle count', '⌗'),
-                    $item('Reorder points', '⌁', 'inventory.products.index', query: ['stock' => 'low']),
-                    $item('Stock transfers', '⇄', 'inventory.transfers.index', active: 'inventory.transfers.*'),
-                    $item('Stock movement history', '↕', 'inventory.movements.index'),
-                    $item('Warehouses', '▥', 'inventory.warehouses.index', active: 'inventory.warehouses.*'),
-                    $item('Warehouse inventory', '▣', 'inventory.warehouse-inventory.index'),
-                    $item('Store inventory', '⌂', 'inventory.store-inventory.index'),
-                    $item('Categories', '☷', 'inventory.categories.index', active: 'inventory.categories.*'),
-                    $item('Units of measurement', '↔', 'inventory.units.index', active: 'inventory.units.*'),
+                    $item('Stock Management', '▤', 'inventory.stock-management.index', active: 'inventory.stock-management.*'),
+                    $item('Stock Movement History', '↕', 'inventory.movements.index', active: 'inventory.movements.*'),
+                    $item('Stock Locations', '⌂', 'inventory.locations.index', active: 'inventory.locations.*'),
+                    $item('Inventory Settings', '⚙', 'inventory.settings.index', active: 'inventory.settings.*'),
                 ],
             ],
             $item('Purchasing', '◇', permission: 'purchasing.view', active: 'purchasing.*') + [

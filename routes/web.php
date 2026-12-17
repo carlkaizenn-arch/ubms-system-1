@@ -25,6 +25,7 @@ use App\Http\Controllers\Hr\LeaveRequestController;
 use App\Http\Controllers\Hr\PayrollController;
 use App\Http\Controllers\Inventory\CategoryController;
 use App\Http\Controllers\Inventory\InventoryMovementController;
+use App\Http\Controllers\Inventory\InventorySettingsController;
 use App\Http\Controllers\Inventory\ProductController;
 use App\Http\Controllers\Inventory\StockAdjustmentController;
 use App\Http\Controllers\Inventory\StockTransferController;
@@ -172,6 +173,9 @@ Route::middleware(['auth', 'permission:inventory.view'])
     ->prefix('/inventory')
     ->name('inventory.')
     ->group(function (): void {
+        Route::get('/stock-management', [WarehouseInventoryController::class, 'management'])->name('stock-management.index');
+        Route::get('/locations', [WarehouseController::class, 'locations'])->name('locations.index');
+        Route::get('/settings', InventorySettingsController::class)->name('settings.index');
         Route::get('/warehouses', [WarehouseController::class, 'index'])->name('warehouses.index');
         Route::get('/warehouses/{warehouse}', [WarehouseController::class, 'show'])->whereNumber('warehouse')->name('warehouses.show');
         Route::get('/warehouse-inventory', [WarehouseInventoryController::class, 'index'])->name('warehouse-inventory.index');

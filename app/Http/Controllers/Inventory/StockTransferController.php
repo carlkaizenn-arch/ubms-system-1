@@ -48,8 +48,22 @@ class StockTransferController extends Controller
         ]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
+        $selected = $request->validate([
+            'product_id' => ['nullable', 'integer', 'exists:products,id'],
+            'source_location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
+            'destination_location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
+        ]);
+        if (isset($selected['source_location_id'])) {
+            abort_unless(WarehouseLocation::query()->whereKey($selected['source_location_id'])
+                ->where('location_type', WarehouseLocation::TYPE_WAREHOUSE)->exists(), 404);
+        }
+        if (isset($selected['destination_location_id'])) {
+            abort_unless(WarehouseLocation::query()->whereKey($selected['destination_location_id'])
+                ->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])->exists(), 404);
+        }
+
         return view('inventory.transfers.form', [
             'warehouses' => WarehouseLocation::query()
                 ->where('location_type', WarehouseLocation::TYPE_WAREHOUSE)
@@ -71,6 +85,9 @@ class StockTransferController extends Controller
                 ->get(['id', 'sku', 'name', 'unit_id']),
             'transferNumber' => 'TRF-'.now()->format('Ymd').'-'.Str::upper((string) Str::ulid()),
             'idempotencyKey' => (string) Str::uuid(),
+            'selectedProductId' => (string) ($selected['product_id'] ?? ''),
+            'selectedSourceLocationId' => (string) ($selected['source_location_id'] ?? ''),
+            'selectedDestinationLocationId' => (string) ($selected['destination_location_id'] ?? ''),
         ]);
     }
 

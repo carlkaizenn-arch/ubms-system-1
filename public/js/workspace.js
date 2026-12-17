@@ -1,4 +1,88 @@
 (() => {
+    const initializeTransferForm = (form) => {
+        if (!form?.matches('.transfer-form') || form.dataset.transferInitialized) return;
+        form.dataset.transferInitialized = 'true';
+        const items = form.querySelector('#transfer-items');
+        const template = form.querySelector('#transfer-item-template');
+        const source = form.querySelector('[data-source-location]');
+        const addButton = form.querySelector('#add-transfer-item');
+        let nextIndex = items.querySelectorAll('[data-transfer-row]').length;
+        const requests = new WeakMap();
+
+        const updateRemaining = (row) => {
+            const input = row.querySelector('[data-quantity-input]');
+            if (input.dataset.available === undefined) return;
+            const available = Number(input.dataset.available);
+            const quantity = Number(input.value || 0);
+            const unit = row.querySelector('[data-product-select]').selectedOptions[0]?.dataset.unit || '';
+            row.querySelector('[data-remaining-stock]').textContent = `${Math.max(0, available - quantity).toFixed(3)} ${unit}`;
+        };
+        const refreshStock = async (row) => {
+            requests.get(row)?.abort();
+            const product = row.querySelector('[data-product-select]');
+            const productId = product.value;
+            const sourceId = source.value;
+            const available = row.querySelector('[data-available-stock]');
+            const remaining = row.querySelector('[data-remaining-stock]');
+            const quantity = row.querySelector('[data-quantity-input]');
+            quantity.removeAttribute('max');
+            delete quantity.dataset.available;
+            remaining.textContent = '—';
+            if (!productId || !sourceId) {
+                available.textContent = 'Choose source and product';
+                return;
+            }
+            available.textContent = 'Checking stock…';
+            const query = new URLSearchParams({ source_location_id: sourceId, product_id: productId });
+            const controller = new AbortController();
+            requests.set(row, controller);
+            try {
+                const response = await fetch(`${form.dataset.availabilityUrl}?${query}`, {
+                    headers: { Accept: 'application/json' }, credentials: 'same-origin', signal: controller.signal,
+                });
+                if (!response.ok) throw new Error('Unable to load current stock.');
+                const stock = await response.json();
+                if (controller.signal.aborted) return;
+                available.textContent = `${Number(stock.available_stock).toFixed(3)} ${stock.unit}`;
+                quantity.max = stock.available_stock;
+                quantity.dataset.available = stock.available_stock;
+                product.selectedOptions[0].dataset.unit = stock.unit;
+                updateRemaining(row);
+            } catch (error) {
+                if (!controller.signal.aborted) {
+                    available.textContent = error.message;
+                    remaining.textContent = 'Unavailable';
+                }
+            } finally {
+                if (requests.get(row) === controller) requests.delete(row);
+            }
+        };
+
+        source.addEventListener('change', () => items.querySelectorAll('[data-transfer-row]').forEach(refreshStock));
+        items.addEventListener('change', (event) => {
+            if (event.target.matches('[data-product-select]')) refreshStock(event.target.closest('[data-transfer-row]'));
+        });
+        items.addEventListener('input', (event) => {
+            if (event.target.matches('[data-quantity-input]')) updateRemaining(event.target.closest('[data-transfer-row]'));
+        });
+        items.addEventListener('click', (event) => {
+            if (event.target.matches('[data-remove-transfer]') && items.querySelectorAll('[data-transfer-row]').length > 1) {
+                const row = event.target.closest('[data-transfer-row]');
+                requests.get(row)?.abort();
+                row.remove();
+            }
+        });
+        addButton.addEventListener('click', () => {
+            const row = template.content.firstElementChild.cloneNode(true);
+            row.querySelectorAll('[name]').forEach((input) => { input.name = input.name.replaceAll('__INDEX__', String(nextIndex)); });
+            nextIndex += 1;
+            items.appendChild(row);
+        });
+        items.querySelectorAll('[data-transfer-row]').forEach((row) => {
+            if (row.querySelector('[data-product-select]').value && source.value) refreshStock(row);
+        });
+    };
+    document.querySelectorAll('.transfer-form').forEach(initializeTransferForm);
     const sidebar = document.getElementById('sidebar');
     const navigation = sidebar?.querySelector('[data-sidebar-user]');
     const menuButton = document.querySelector('.mobile-menu');
@@ -294,6 +378,7 @@
             }
             const heading = page.querySelector('main h1');
             content.replaceChildren(...[heading, form].filter(Boolean));
+            initializeTransferForm(form);
         } catch (error) {
             content.textContent = error.message;
         }

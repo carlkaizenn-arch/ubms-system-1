@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Inventory;
 
 use App\Http\Controllers\Controller;
 use App\Models\InventoryMovement;
+use App\Models\User;
 use App\Models\WarehouseLocation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -14,23 +15,23 @@ class InventoryMovementController extends Controller
 {
     public function index(Request $request): View
     {
+        $supportedMovementTypes = [
+            'opening_balance',
+            'purchase_receipt',
+            'adjustment',
+            'sale',
+            'sale_return',
+            'service_part',
+            'transfer_dispatch',
+            'transfer_in_transit',
+            'transfer_receipt',
+            'transfer_received',
+        ];
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
-            'movement_type' => [
-                'nullable',
-                Rule::in([
-                    'opening_balance',
-                    'purchase_receipt',
-                    'adjustment',
-                    'sale',
-                    'service_part',
-                    'transfer_dispatch',
-                    'transfer_in_transit',
-                    'transfer_receipt',
-                    'transfer_received',
-                ]),
-            ],
+            'performed_by' => ['nullable', 'integer', 'exists:users,id'],
+            'movement_type' => ['nullable', Rule::in($supportedMovementTypes)],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
         ]);
@@ -55,6 +56,7 @@ class InventoryMovementController extends Controller
                 $query->where('from_location_id', $filters['location_id'])
                     ->orWhere('to_location_id', $filters['location_id']);
             }))
+            ->when(isset($filters['performed_by']), fn (Builder $query) => $query->where('performed_by', $filters['performed_by']))
             ->when(isset($filters['movement_type']), fn (Builder $query) => $query
                 ->where('movement_type', $filters['movement_type']))
             ->when(isset($filters['from']), fn (Builder $query) => $query
@@ -79,14 +81,13 @@ class InventoryMovementController extends Controller
                 ->get(['id', 'code', 'name', 'location_type']),
             'search' => $search,
             'locationFilter' => (string) ($filters['location_id'] ?? ''),
+            'performedByFilter' => (string) ($filters['performed_by'] ?? ''),
+            'performers' => User::query()->whereIn('id', InventoryMovement::query()->select('performed_by')->whereNotNull('performed_by')->distinct())
+                ->orderBy('name')->get(['id', 'name']),
             'movementTypeFilter' => $filters['movement_type'] ?? '',
             'fromDate' => $filters['from'] ?? '',
             'toDate' => $filters['to'] ?? '',
-            'movementTypes' => InventoryMovement::query()
-                ->select('movement_type')
-                ->distinct()
-                ->orderBy('movement_type')
-                ->pluck('movement_type'),
+            'movementTypes' => $supportedMovementTypes,
         ]);
     }
 }

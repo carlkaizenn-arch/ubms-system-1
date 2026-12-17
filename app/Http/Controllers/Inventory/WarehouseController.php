@@ -14,11 +14,50 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class WarehouseController extends Controller
 {
+    public function locations(Request $request): View
+    {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'type' => ['nullable', Rule::in(['all', WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])],
+        ]);
+        $search = trim($filters['search'] ?? '');
+        $type = $filters['type'] ?? 'all';
+        $base = WarehouseLocation::query()
+            ->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
+            ->when($type !== 'all', fn (Builder $query) => $query->where('location_type', $type))
+            ->when($search !== '', fn (Builder $query) => $query->where(function (Builder $query) use ($search): void {
+                $query->where('name', 'like', '%'.$search.'%')->orWhere('code', 'like', '%'.$search.'%');
+            }));
+        $locations = (clone $base)
+            ->withCount([
+                'balances as product_count' => fn (Builder $query) => $query->where('quantity', '>', 0),
+                'balances as low_stock_count' => fn (Builder $query) => $query->where('quantity', '>', 0)
+                    ->whereHas('product', fn (Builder $products) => $products
+                        ->whereColumn('products.reorder_level', '>=', 'inventory_balances.quantity')),
+            ])
+            ->orderBy('location_type')->orderBy('code')
+            ->paginate(15)->withQueryString();
+        $stockSummaries = $this->stockSummaryRows($locations->modelKeys())->groupBy('location_id');
+        foreach ($locations as $location) {
+            $location->setAttribute('stock_summary', $stockSummaries->get($location->id, collect()));
+        }
+
+        return view('inventory.locations.index', [
+            'locations' => $locations,
+            'search' => $search,
+            'type' => $type,
+            'locationCount' => WarehouseLocation::query()->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])->count(),
+            'warehouseCount' => WarehouseLocation::query()->where('location_type', WarehouseLocation::TYPE_WAREHOUSE)->count(),
+            'storeCount' => WarehouseLocation::query()->where('location_type', WarehouseLocation::TYPE_STORE)->count(),
+        ]);
+    }
+
     public function index(Request $request): View
     {
         $filters = $request->validate([

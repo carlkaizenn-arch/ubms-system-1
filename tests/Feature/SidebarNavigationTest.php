@@ -43,10 +43,12 @@ class SidebarNavigationTest extends TestCase
         $user = $this->userWithRole('warehouse_staff');
         $this->actingAs($user)->get(route('purchasing.orders.index', ['status' => 'awaiting_delivery']))
             ->assertOk()->assertSee('data-sidebar-group="inventory"', false)
-            ->assertSee('Stock-in / Receiving')->assertDontSee('Purchase requests');
+            ->assertSee('Stock Management')->assertSee('Stock Movement History')
+            ->assertSee('Stock Locations')->assertSee('Inventory Settings')->assertDontSee('Stock-in / Receiving')
+            ->assertDontSee('Purchase requests');
         $this->get(route('purchasing.orders.create'))->assertForbidden();
         $this->assertTrue($user->hasPermission('purchasing.receive'));
-        $this->assertMatchesRegularExpression('/data-sidebar-group="inventory"\s+data-sidebar-active\s+open/', $this->get(route('purchasing.orders.index', ['status' => 'awaiting_delivery']))->getContent());
+        $this->assertMatchesRegularExpression('/data-sidebar-group="purchasing"\s+data-sidebar-active\s+open/', $this->get(route('purchasing.orders.index', ['status' => 'awaiting_delivery']))->getContent());
     }
 
     public function test_sidebar_exposes_accessible_desktop_and_mobile_toggle_controls(): void
