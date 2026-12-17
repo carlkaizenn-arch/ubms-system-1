@@ -7,10 +7,10 @@
         <p role="status" data-panel-status hidden></p>
         <dialog class="panel panel-dialog" data-panel-loader aria-label="Purchasing form"><div data-panel-content></div><p role="alert" data-panel-error hidden></p><button class="button button-secondary" type="button" data-panel-close>Close</button></dialog>
         <nav class="warehouse-breadcrumb" aria-label="Breadcrumb"><span>Purchasing</span><span aria-hidden="true">/</span><span>Purchase Management</span></nav>
+        <x-purchasing.navigation active="management" />
         <section class="page-heading">
             <div><p class="eyebrow">SUPPLY &amp; RECEIVING</p><h1>Purchase Management</h1><p>Manage orders, deliveries, supplier balances, and stock replenishment from one workspace.</p></div>
             <div class="page-heading-actions">
-                <a class="button button-secondary" href="{{ route('purchasing.history.index') }}">Purchase History</a>
                 @if (auth()->user()->hasPermission('purchasing.manage'))<a class="button button-primary" data-panel-load href="{{ route('purchasing.orders.create') }}">＋ New purchase order</a>@endif
             </div>
         </section>
@@ -21,12 +21,16 @@
             <a href="{{ route('purchasing.orders.index', ['status' => 'draft']) }}"><span>Pending orders</span><strong>{{ number_format($pendingCount) }}</strong><small>Drafts awaiting submission</small></a>
             <a href="{{ route('purchasing.orders.index', ['status' => 'awaiting_delivery']) }}"><span>Awaiting delivery</span><strong>{{ number_format($awaitingCount) }}</strong><small>Submitted orders</small></a>
             <a href="{{ route('purchasing.orders.index', ['status' => 'partially_received']) }}"><span>Partial deliveries</span><strong>{{ number_format($partialCount) }}</strong><small>Still have quantity outstanding</small></a>
-            <a href="{{ route('finance.purchases-payables') }}"><span>Outstanding suppliers</span><strong>₱{{ number_format($outstandingPayables, 2) }}</strong><small>Received goods less payments and returns</small></a>
+            @if (auth()->user()->hasPermission('finance.view') || auth()->user()->hasPermission('finance.manage'))
+                <a href="{{ route('finance.purchases-payables') }}"><span>Outstanding suppliers</span><strong>₱{{ number_format($outstandingPayables, 2) }}</strong><small>Received goods less payments and returns</small></a>
+            @else
+                <article><span>Supplier balances</span><strong>Restricted</strong><small>Finance access required</small></article>
+            @endif
         </section>
 
         <section class="panel inventory-panel">
-            <div class="panel-heading"><div><span class="panel-kicker">PURCHASE ORDERS</span><h2>Orders and delivery status</h2></div><a class="panel-link" href="{{ route('purchasing.history.index') }}">View purchase history →</a></div>
-            <form class="inventory-filters" method="GET" action="{{ route('purchasing.orders.index') }}">
+            <div class="panel-heading"><div><span class="panel-kicker">PURCHASE ORDERS</span><h2>Orders and delivery status</h2><p>Search, filter, and take action on each purchase order.</p></div></div>
+            <form class="inventory-filters purchasing-filters" method="GET" action="{{ route('purchasing.orders.index') }}">
                 <label class="search-control"><span aria-hidden="true">⌕</span><input type="search" name="search" value="{{ $search }}" placeholder="Search PO, supplier, product, or SKU"></label>
                 <select name="supplier_id" aria-label="Filter supplier"><option value="">All suppliers</option>@foreach ($suppliers as $supplier)<option value="{{ $supplier->id }}" @selected($supplierFilter === (string) $supplier->id)>{{ $supplier->name }}</option>@endforeach</select>
                 <select name="status" aria-label="Filter delivery status">@foreach (['all' => 'All delivery statuses', 'draft' => 'Draft', 'awaiting_delivery' => 'Awaiting delivery', 'partially_received' => 'Partially received', 'received' => 'Completed receiving', 'with_receipts' => 'Has delivery records'] as $value => $label)<option value="{{ $value }}" @selected($status === $value)>{{ $label }}</option>@endforeach</select>
@@ -56,14 +60,21 @@
                                 @if (auth()->user()->hasRole('administrator') && in_array($order->status, ['partially_received', 'received'], true))<a class="table-action" data-panel-load href="{{ route('purchasing.orders.returns.create', $order) }}">Return goods</a>@endif
                             </div></td>
                         </tr>
-                        <dialog class="panel panel-dialog purchasing-preview-dialog" id="purchase-preview-{{ $order->id }}">
-                            <div class="panel-heading"><div><span class="panel-kicker">PURCHASE ORDER</span><h2>{{ $order->order_number }}</h2></div><button class="button button-secondary" type="button" data-panel-close>Close</button></div>
-                            <dl class="movement-detail-grid"><div><dt>Supplier</dt><dd>{{ $order->supplier->name }}</dd></div><div><dt>Order date</dt><dd>{{ $order->ordered_at?->format('M j, Y') ?? 'Draft' }}</dd></div><div><dt>Expected delivery</dt><dd>{{ $order->expected_at?->format('M j, Y') ?? '—' }}</dd></div><div><dt>Order total</dt><dd>₱{{ number_format((float) $order->total, 2) }}</dd></div><div><dt>Delivery status</dt><dd>{{ str($order->status)->replace('_', ' ')->title() }}</dd></div><div><dt>Payment status</dt><dd>{{ $paymentStatus }} · ₱{{ number_format(abs($orderBalance), 2) }} {{ $orderBalance < 0 ? 'credit' : 'due' }}</dd></div></dl>
-                            <a class="button button-primary" href="{{ route('purchasing.orders.show', $order) }}">Open order details</a>
-                        </dialog>
                     @empty<tr><td class="table-empty" colspan="8">No purchase orders match these filters.</td></tr>@endforelse
                 </tbody>
             </table></div>
+            @foreach ($orders as $order)
+                @php
+                    $previewReceived = round((float) $order->received_value - (float) $order->returned_value, 2);
+                    $previewBalance = round($previewReceived - (float) $order->paid_value, 2);
+                    $previewStatus = $previewBalance < 0 ? 'Supplier credit' : ($previewReceived <= 0 ? 'Not due' : ($previewBalance === 0.0 ? 'Paid' : ((float) $order->paid_value > 0 ? 'Partially paid' : 'Unpaid')));
+                @endphp
+                <dialog class="panel panel-dialog purchasing-preview-dialog" id="purchase-preview-{{ $order->id }}">
+                    <div class="panel-heading"><div><span class="panel-kicker">PURCHASE ORDER</span><h2>{{ $order->order_number }}</h2></div><button class="button button-secondary" type="button" data-panel-close>Close</button></div>
+                    <dl class="movement-detail-grid"><div><dt>Supplier</dt><dd>{{ $order->supplier->name }}</dd></div><div><dt>Order date</dt><dd>{{ $order->ordered_at?->format('M j, Y') ?? 'Draft' }}</dd></div><div><dt>Expected delivery</dt><dd>{{ $order->expected_at?->format('M j, Y') ?? '—' }}</dd></div><div><dt>Order total</dt><dd>₱{{ number_format((float) $order->total, 2) }}</dd></div><div><dt>Delivery status</dt><dd>{{ str($order->status)->replace('_', ' ')->title() }}</dd></div><div><dt>Payment status</dt><dd>{{ $previewStatus }} · ₱{{ number_format(abs($previewBalance), 2) }} {{ $previewBalance < 0 ? 'credit' : 'due' }}</dd></div></dl>
+                    <a class="button button-primary" href="{{ route('purchasing.orders.show', $order) }}">Open order details</a>
+                </dialog>
+            @endforeach
             @if ($orders->hasPages())<div class="pagination-wrap">{{ $orders->links() }}</div>@endif
         </section>
 

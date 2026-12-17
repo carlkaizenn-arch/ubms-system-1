@@ -3,13 +3,16 @@
 @section('title', 'New purchase order')
 
 @section('content')
+    <section class="purchasing-page purchasing-create-page">
+    <nav class="warehouse-breadcrumb" aria-label="Breadcrumb"><a href="{{ route('purchasing.orders.index') }}">Purchasing</a><span aria-hidden="true">/</span><span>New purchase order</span></nav>
+    <x-purchasing.navigation active="management" />
     <section class="page-heading">
         <div>
             <p class="eyebrow">SUPPLY &amp; RECEIVING</p>
             <h1>New purchase order</h1>
             <p>Record supplier costs and quantities before goods arrive.</p>
         </div>
-        <a class="button button-secondary" href="{{ route('purchasing.orders.index') }}">Back to orders</a>
+        <a class="button button-secondary" href="{{ route('purchasing.orders.index') }}">Cancel</a>
     </section>
 
     @if ($errors->any())
@@ -120,4 +123,5 @@
         </form>
 
     @endif
+    </section>
 @endsection

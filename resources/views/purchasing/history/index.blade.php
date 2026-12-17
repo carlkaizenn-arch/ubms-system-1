@@ -5,9 +5,10 @@
 @section('content')
     <section class="purchasing-page">
         <nav class="warehouse-breadcrumb" aria-label="Breadcrumb"><a href="{{ route('purchasing.orders.index') }}">Purchasing</a><span aria-hidden="true">/</span><span>Purchase History</span></nav>
-        <section class="page-heading"><div><p class="eyebrow">SUPPLY &amp; RECEIVING</p><h1>Purchase History</h1><p>Search submitted orders, deliveries, supplier payments, returns, and cancellations.</p></div><a class="button button-secondary" href="{{ route('purchasing.orders.index') }}">Purchase Management</a></section>
+        <x-purchasing.navigation active="history" />
+        <section class="page-heading"><div><p class="eyebrow">SUPPLY &amp; RECEIVING</p><h1>Purchase History</h1><p>Search submitted orders, deliveries, supplier payments, returns, and cancellations.</p></div></section>
         <section class="panel inventory-panel">
-            <form class="inventory-filters" method="GET" action="{{ route('purchasing.history.index') }}">
+            <form class="inventory-filters purchasing-filters" method="GET" action="{{ route('purchasing.history.index') }}">
                 <label class="search-control"><span aria-hidden="true">⌕</span><input type="search" name="search" value="{{ $search }}" placeholder="Search reference or supplier"></label>
                 <input type="search" name="product" value="{{ $productSearch }}" placeholder="Product name or SKU" aria-label="Filter by product">
                 <select name="supplier_id" aria-label="Filter supplier"><option value="">All suppliers</option>@foreach ($suppliers as $supplier)<option value="{{ $supplier->id }}" @selected($supplierFilter === (string) $supplier->id)>{{ $supplier->name }}</option>@endforeach</select>

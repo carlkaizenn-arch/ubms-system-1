@@ -47,7 +47,7 @@
                             <td class="finance-amount">₱{{ number_format((float) $purchase->total, 2) }}</td>
                             <td class="finance-amount">₱{{ number_format($receivedNet, 2) }}</td><td class="finance-amount">₱{{ number_format((float) $purchase->paid_value, 2) }}</td><td class="finance-amount">₱{{ number_format(max(0, $balance), 2) }}</td>
                             <td><span class="status-badge {{ $purchase->status === 'received' ? 'status-active' : 'status-inactive' }}">{{ str($purchase->status)->replace('_', ' ')->title() }}</span><small>{{ $receivedNet <= 0 ? 'Not due' : ($balance <= 0 ? 'Paid' : ((float) $purchase->paid_value > 0 ? 'Partially paid' : 'Unpaid')) }}</small></td>
-                            <td>@if ($balance > 0)<a class="table-action" data-panel-load href="{{ route('purchasing.orders.payments.create', $purchase->id) }}">Record payment</a>@else<span>—</span>@endif</td>
+                            <td>@if ($balance > 0 && auth()->user()->hasPermission('finance.manage'))<a class="table-action" data-panel-load href="{{ route('purchasing.orders.payments.create', $purchase->id) }}">Record payment</a>@else<span>—</span>@endif</td>
                         </tr>
                     @empty
                         <tr><td class="table-empty" colspan="10">No purchase orders match these filters.</td></tr>
