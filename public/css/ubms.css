@@ -21,6 +21,7 @@ a { color: inherit; text-decoration: none; }
 button, input { font: inherit; }
 [data-request-pending] { opacity: .65; cursor: progress; }
 .panel-dialog { width: min(560px, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
+.panel-dialog--wide { width: min(1040px, calc(100vw - 36px)); max-height: min(94dvh, 1000px); }
 .panel-dialog::backdrop { background: rgb(20 24 42 / 55%); }
 .panel-dialog form { display: grid; gap: 12px; margin-top: 16px; }
 .panel-dialog form label { display: grid; gap: 4px; }
@@ -1642,6 +1643,7 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .purchasing-page .empty-state { margin: 0; }
 .purchasing-page .panel-dialog { padding: 22px; }
 .purchasing-page .panel-dialog > [data-panel-content] { min-width: 0; }
+.purchasing-page .panel-dialog > [data-panel-content] { container-type: inline-size; }
 .purchasing-page .panel-dialog > [data-panel-content] > form { margin: 0 0 14px; }
 .purchasing-page .panel-dialog > [data-panel-content] > h1 { margin: 0 0 10px; font-size: 18px; }
 .purchasing-page .panel-dialog [data-panel-close] { min-height: 38px; }
@@ -1671,6 +1673,19 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .purchasing-page .form-grid > label { min-width: 0; }
 .purchasing-page .purchase-receive-form, .purchasing-page .supplier-payment-form, .purchasing-page .supplier-return-form { width: 100%; }
 .purchasing-history-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (max-width: 900px) {
+    .purchasing-order-form.pos-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .purchasing-order-form .pos-payment { position: static; }
+    .purchasing-order-form .pos-item-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .purchasing-order-form .pos-item-row > label:first-child { grid-column: 1 / -1; }
+    .purchasing-order-form .order-estimate-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 520px) {
+    .purchasing-order-form .pos-panel { padding: 14px; }
+    .purchasing-order-form .pos-item-row { padding: 10px; }
+    .purchasing-order-form .pos-item-row > label:nth-child(2), .purchasing-order-form .pos-item-row > label:nth-child(3) { grid-column: span 1; }
+    .purchasing-order-form .order-estimate-grid { gap: 8px; padding: 11px; }
+}
 @media (max-width: 1100px) {
     .purchase-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .purchasing-order-form .pos-item-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }

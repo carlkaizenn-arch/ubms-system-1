@@ -11,7 +11,7 @@
         <section class="page-heading">
             <div><p class="eyebrow">SUPPLY &amp; RECEIVING</p><h1>Purchase Management</h1><p>Manage orders, deliveries, supplier balances, and stock replenishment from one workspace.</p></div>
             <div class="page-heading-actions">
-                @if (auth()->user()->hasPermission('purchasing.manage'))<a class="button button-primary" data-panel-load href="{{ route('purchasing.orders.create') }}">＋ New purchase order</a>@endif
+                @if (auth()->user()->hasPermission('purchasing.manage'))<a class="button button-primary" data-panel-load data-panel-wide="true" href="{{ route('purchasing.orders.create') }}">＋ New purchase order</a>@endif
             </div>
         </section>
         @if (session('status'))<div class="notice notice-success" role="status">{{ session('status') }}</div>@endif
@@ -82,7 +82,7 @@
             <div class="panel-heading"><div><span class="panel-kicker">INVENTORY SIGNALS</span><h2>Restocking recommendations</h2><p>Suggestions combine current reorder points, incoming purchase quantities, and generated demand/lead-time forecasts where available.</p></div></div>
             <div class="table-scroll"><table class="data-table"><thead><tr><th>Product</th><th>Available stock</th><th>Incoming</th><th>Days to stockout</th><th>Suggested order</th><th>Basis</th><th></th></tr></thead><tbody>
                 @forelse ($recommendations as $product)
-                    <tr><td><strong>{{ $product->name }}</strong><small>{{ $product->sku }}</small></td><td>{{ number_format((float) $product->stock_on_hand, 3) }}</td><td>{{ number_format((float) $product->incoming_quantity, 3) }}</td><td>{{ $product->days_until_stockout !== null ? number_format((float) $product->days_until_stockout, 0).' days' : 'Not generated' }}</td><td>{{ number_format((float) $product->suggested_quantity, 3) }}</td><td>{{ $product->recommendation_source }}</td><td><a class="button button-secondary" data-panel-load href="{{ route('purchasing.orders.create', ['product' => $product->id, 'quantity' => $product->suggested_quantity]) }}">Create purchase</a></td></tr>
+                    <tr><td><strong>{{ $product->name }}</strong><small>{{ $product->sku }}</small></td><td>{{ number_format((float) $product->stock_on_hand, 3) }}</td><td>{{ number_format((float) $product->incoming_quantity, 3) }}</td><td>{{ $product->days_until_stockout !== null ? number_format((float) $product->days_until_stockout, 0).' days' : 'Not generated' }}</td><td>{{ number_format((float) $product->suggested_quantity, 3) }}</td><td>{{ $product->recommendation_source }}</td><td><a class="button button-secondary" data-panel-load data-panel-wide="true" href="{{ route('purchasing.orders.create', ['product' => $product->id, 'quantity' => $product->suggested_quantity]) }}">Create purchase</a></td></tr>
                 @empty<tr><td class="table-empty" colspan="7">No product currently meets the stock reorder point or has a generated stockout alert.</td></tr>@endforelse
             </tbody></table></div>
             @if (! $recommendations->isEmpty())<p class="panel-footnote">A recommendation only pre-fills a draft form. It never creates or approves an order automatically.</p>@endif

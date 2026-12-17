@@ -489,6 +489,7 @@
         if (dialog.open) {
             return;
         }
+        dialog.classList.toggle('panel-dialog--wide', link.dataset.panelWide === 'true');
         const content = dialog.querySelector('[data-panel-content]');
         content.textContent = 'Loading…';
         dialog.showModal();
