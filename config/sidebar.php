@@ -30,10 +30,9 @@ return [
             ],
             $item('Purchasing', '◇', permission: 'purchasing.view', active: 'purchasing.*') + [
                 'key' => 'purchasing', 'children' => [
-                    $item('Purchase requests', '✚', permission: 'purchasing.manage'),
-                    $item('Purchase orders', '◫', 'purchasing.orders.index', active: 'purchasing.orders.*'),
-                    $item('Goods receipts', '✓', 'purchasing.orders.index', query: ['status' => 'with_receipts']),
+                    $item('Purchase Management', '◫', 'purchasing.orders.index', active: 'purchasing.orders.*'),
                     $item('Suppliers', '♜', 'purchasing.suppliers.index', active: 'purchasing.suppliers.*'),
+                    $item('Purchase History', '▤', 'purchasing.history.index', active: 'purchasing.history.*'),
                 ],
             ],
         ],

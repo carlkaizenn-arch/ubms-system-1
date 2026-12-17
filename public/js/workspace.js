@@ -1,4 +1,132 @@
 (() => {
+    const initializePurchaseOrderForm = (form) => {
+        if (!form?.matches('.purchasing-order-form') || form.dataset.orderInitialized) return;
+        form.dataset.orderInitialized = 'true';
+        const items = form.querySelector('#order-items');
+        const template = form.querySelector('#order-item-template');
+        const total = form.querySelector('#order-total');
+        const subtotalDisplay = form.querySelector('#order-subtotal');
+        const discountDisplay = form.querySelector('#order-discount-total');
+        const taxDisplay = form.querySelector('#order-tax-total');
+        const discountInput = form.querySelector('[data-order-discount]');
+        const taxInput = form.querySelector('[data-order-tax]');
+        const supplierSelect = form.querySelector('[data-order-supplier]');
+        const quickSupplier = form.querySelector('[data-supplier-quick-add]');
+        let nextIndex = Math.max(-1, ...[...items.querySelectorAll('[data-order-product]')]
+            .map((select) => Number(select.name.match(/items\[(\d+)\]/)?.[1] ?? -1))) + 1;
+        const money = (cents) => '₱' + (cents / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const updateTotals = () => {
+            let subtotalCents = 0;
+            items.querySelectorAll('[data-order-row]').forEach((row) => {
+                const qty = Math.round(Number(row.querySelector('[data-order-quantity]').value || 0) * 1000);
+                const cost = Math.round(Number(row.querySelector('[data-order-cost]').value || 0) * 100);
+                const lineCents = Math.round(qty * cost / 1000);
+                subtotalCents += lineCents;
+                row.querySelector('[data-order-line-total]').textContent = money(lineCents);
+            });
+            const discountCents = Math.min(subtotalCents, Math.max(0, Math.round(Number(discountInput.value || 0) * 100)));
+            const taxRate = Math.min(100, Math.max(0, Number(taxInput.value || 0)));
+            const taxCents = Math.round((subtotalCents - discountCents) * taxRate / 100);
+            subtotalDisplay.textContent = money(subtotalCents);
+            discountDisplay.textContent = '−' + money(discountCents);
+            taxDisplay.textContent = money(taxCents);
+            total.textContent = money(subtotalCents - discountCents + taxCents);
+        };
+        const setSupplierTerms = () => {
+            const terms = supplierSelect.selectedOptions[0]?.dataset.terms;
+            const field = form.querySelector('[data-payment-terms]');
+            if (terms !== undefined && !field.value) field.value = terms;
+        };
+        form.querySelector('#add-order-item')?.addEventListener('click', () => {
+            const row = template.content.firstElementChild.cloneNode(true);
+            row.querySelectorAll('[name]').forEach((input) => { input.name = input.name.replaceAll('__INDEX__', String(nextIndex)); });
+            nextIndex += 1;
+            items.appendChild(row);
+        });
+        items.addEventListener('change', (event) => {
+            if (event.target.matches('[data-order-product]')) {
+                const cost = event.target.selectedOptions[0]?.dataset.cost;
+                if (cost !== undefined) event.target.closest('[data-order-row]').querySelector('[data-order-cost]').value = cost;
+            }
+            updateTotals();
+        });
+        items.addEventListener('input', updateTotals);
+        items.addEventListener('click', (event) => {
+            if (event.target.matches('[data-remove-order]') && items.querySelectorAll('[data-order-row]').length > 1) {
+                event.target.closest('[data-order-row]').remove();
+                updateTotals();
+            }
+        });
+        form.querySelector('[data-toggle-supplier-form]')?.addEventListener('click', () => {
+            quickSupplier.hidden = !quickSupplier.hidden;
+            if (!quickSupplier.hidden) quickSupplier.querySelector('[data-quick-supplier-name]').focus();
+        });
+        form.querySelector('[data-save-quick-supplier]')?.addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            const error = quickSupplier.querySelector('[data-quick-supplier-error]');
+            const name = quickSupplier.querySelector('[data-quick-supplier-name]').value.trim();
+            error.hidden = true;
+            if (!name) {
+                error.textContent = 'Enter the supplier name.';
+                error.hidden = false;
+                return;
+            }
+            const body = new FormData();
+            body.append('name', name);
+            body.append('contact_person', quickSupplier.querySelector('[data-quick-supplier-contact]').value);
+            body.append('email', quickSupplier.querySelector('[data-quick-supplier-email]').value);
+            body.append('phone', quickSupplier.querySelector('[data-quick-supplier-phone]').value);
+            body.append('payment_terms_days', quickSupplier.querySelector('[data-quick-supplier-terms]').value || '0');
+            body.append('_token', form.querySelector('[name="_token"]').value);
+            button.disabled = true;
+            try {
+                const response = await fetch(form.dataset.supplierUrl, {
+                    method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' },
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(Object.values(result.errors ?? {}).flat().join(' ') || 'Supplier could not be saved.');
+                const option = new Option(`${result.name} · ${result.supplier_code}`, result.id, true, true);
+                option.dataset.terms = quickSupplier.querySelector('[data-quick-supplier-terms]').value || '0';
+                supplierSelect.add(option);
+                supplierSelect.value = String(result.id);
+                setSupplierTerms();
+                quickSupplier.hidden = true;
+                quickSupplier.querySelectorAll('input').forEach((input) => { if (input.type !== 'number') input.value = ''; });
+            } catch (saveError) {
+                error.textContent = saveError.message;
+                error.hidden = false;
+            } finally {
+                button.disabled = false;
+            }
+        });
+        supplierSelect.addEventListener('change', setSupplierTerms);
+        items.querySelectorAll('[data-order-product]').forEach((select) => {
+            if (select.value) {
+                const cost = select.selectedOptions[0]?.dataset.cost;
+                const field = select.closest('[data-order-row]').querySelector('[data-order-cost]');
+                if (cost !== undefined && !field.value) field.value = cost;
+            }
+        });
+        setSupplierTerms();
+        updateTotals();
+    };
+    const initializeSupplierPaymentForm = (form) => {
+        if (!form?.matches('[data-supplier-payment-form]') || form.dataset.paymentInitialized) return;
+        form.dataset.paymentInitialized = 'true';
+        const method = form.querySelector('[data-payment-method]');
+        const reference = form.querySelector('[data-payment-reference] input');
+        const update = () => {
+            const cash = method.value === 'cash';
+            reference.required = !cash;
+            reference.disabled = cash;
+            reference.closest('[data-payment-reference]').hidden = cash;
+            if (cash) reference.value = '';
+        };
+        method.addEventListener('change', update);
+        update();
+    };
+    document.querySelectorAll('.purchasing-order-form').forEach(initializePurchaseOrderForm);
+    document.querySelectorAll('[data-supplier-payment-form]').forEach(initializeSupplierPaymentForm);
     const initializeTransferForm = (form) => {
         if (!form?.matches('.transfer-form') || form.dataset.transferInitialized) return;
         form.dataset.transferInitialized = 'true';
@@ -378,6 +506,8 @@
             }
             const heading = page.querySelector('main h1');
             content.replaceChildren(...[heading, form].filter(Boolean));
+            initializePurchaseOrderForm(form);
+            initializeSupplierPaymentForm(form);
             initializeTransferForm(form);
         } catch (error) {
             content.textContent = error.message;

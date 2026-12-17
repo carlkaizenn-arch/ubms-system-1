@@ -9,14 +9,22 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'order_number',
+    'submission_key',
+    'cancelled_at',
+    'cancelled_by',
+    'cancellation_reason',
     'supplier_id',
     'ordered_by',
     'status',
     'ordered_at',
     'expected_at',
     'subtotal',
+    'discount_amount',
     'tax_amount',
+    'tax_rate',
     'total',
+    'payment_terms_days',
+    'receiving_location_id',
     'notes',
 ])]
 class PurchaseOrder extends Model
@@ -27,8 +35,12 @@ class PurchaseOrder extends Model
             'ordered_at' => 'date',
             'expected_at' => 'date',
             'subtotal' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
             'tax_amount' => 'decimal:2',
+            'tax_rate' => 'decimal:2',
             'total' => 'decimal:2',
+            'payment_terms_days' => 'integer',
+            'cancelled_at' => 'datetime',
         ];
     }
 
@@ -50,5 +62,25 @@ class PurchaseOrder extends Model
     public function receipts(): HasMany
     {
         return $this->hasMany(PurchaseReceipt::class);
+    }
+
+    public function supplierPayments(): HasMany
+    {
+        return $this->hasMany(SupplierPayment::class);
+    }
+
+    public function returns(): HasMany
+    {
+        return $this->hasMany(PurchaseReturn::class);
+    }
+
+    public function receivingLocation(): BelongsTo
+    {
+        return $this->belongsTo(WarehouseLocation::class, 'receiving_location_id');
+    }
+
+    public function cancelledBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
     }
 }

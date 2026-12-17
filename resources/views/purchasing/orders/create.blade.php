@@ -34,14 +34,16 @@
             @endif
         </section>
     @else
-        <form method="POST" action="{{ route('purchasing.orders.store') }}" class="pos-layout">
+        <form method="POST" action="{{ route('purchasing.orders.store') }}" class="pos-layout purchasing-order-form" data-supplier-url="{{ route('purchasing.suppliers.store') }}">
             @csrf
+            <input type="hidden" name="submission_key" value="{{ old('submission_key', $submissionKey) }}">
+            <input type="hidden" name="order_number" value="{{ old('order_number', $orderNumber) }}">
             <section class="panel pos-panel">
                 <div class="panel-heading">
-                    <div><h2>Order items</h2><p>Purchase costs are captured per order line.</p></div>
+                    <div><h2>Order items</h2><p>PO {{ old('order_number', $orderNumber) }} · Purchase costs are captured per order line.</p></div>
                     <button class="button button-secondary" type="button" id="add-order-item">＋ Add item</button>
                 </div>
-                @php($oldItems = old('items') ?: [['product_id' => $requestedProductId, 'quantity' => '1', 'unit_cost' => '']])
+                @php($oldItems = old('items') ?: [['product_id' => $requestedProductId, 'quantity' => number_format($requestedQuantity, 3, '.', ''), 'unit_cost' => '']])
                 <div class="pos-item-list" id="order-items">
                     @foreach ($oldItems as $index => $item)
                         <div class="pos-item-row" data-order-row>
@@ -58,7 +60,7 @@
                             </label>
                             <label>Quantity<input name="items[{{ $index }}][quantity]" type="number" min="0.001" step="0.001" value="{{ $item['quantity'] ?? '1' }}" data-order-quantity required></label>
                             <label>Unit cost<input name="items[{{ $index }}][unit_cost]" type="number" min="0" step="0.01" value="{{ $item['unit_cost'] ?? '' }}" data-order-cost required></label>
-                            <button class="table-action pos-remove-item" type="button" data-remove-order aria-label="Remove item">Remove</button>
+                            <span class="order-line-total" data-order-line-total>₱0.00</span><button class="table-action pos-remove-item" type="button" data-remove-order aria-label="Remove item">Remove</button>
                         </div>
                     @endforeach
                 </div>
@@ -75,71 +77,47 @@
                         </label>
                         <label>Quantity<input name="items[__INDEX__][quantity]" type="number" min="0.001" step="0.001" value="1" data-order-quantity required></label>
                         <label>Unit cost<input name="items[__INDEX__][unit_cost]" type="number" min="0" step="0.01" data-order-cost required></label>
-                        <button class="table-action pos-remove-item" type="button" data-remove-order aria-label="Remove item">Remove</button>
+                        <span class="order-line-total" data-order-line-total>₱0.00</span><button class="table-action pos-remove-item" type="button" data-remove-order aria-label="Remove item">Remove</button>
                     </div>
                 </template>
-                <p class="order-estimate">Estimated order total: <strong id="order-total">₱0.00</strong></p>
+                <div class="order-estimate-grid"><span>Subtotal <strong id="order-subtotal">₱0.00</strong></span><span>Discount <strong id="order-discount-total">−₱0.00</strong></span><span>Tax <strong id="order-tax-total">₱0.00</strong></span><span>Total <strong id="order-total">₱0.00</strong></span></div>
             </section>
 
             <section class="panel pos-panel pos-payment">
-                <h2>Supplier details</h2>
+                <h2>Purchase details</h2>
+                <label class="form-field"><span>Purchase order number</span><input value="{{ old('order_number', $orderNumber) }}" readonly aria-label="Generated purchase order number"></label>
                 <label class="form-field">
                     <span>Supplier</span>
-                    <select name="supplier_id" required>
+                    <select name="supplier_id" data-order-supplier required>
                         <option value="">Choose supplier</option>
                         @foreach ($suppliers as $supplier)
-                            <option value="{{ $supplier->id }}" @selected((string) old('supplier_id') === (string) $supplier->id)>{{ $supplier->name }} · {{ $supplier->supplier_code }}</option>
+                            <option value="{{ $supplier->id }}" data-terms="{{ $supplier->payment_terms_days }}" @selected((string) old('supplier_id') === (string) $supplier->id)>{{ $supplier->name }} · {{ $supplier->supplier_code }}</option>
                         @endforeach
                     </select>
                 </label>
+                <button class="table-action" type="button" data-toggle-supplier-form>＋ New supplier</button>
+                <section class="quick-supplier-panel" data-supplier-quick-add hidden>
+                    <h3>Quick add supplier</h3>
+                    <label class="form-field"><span>Supplier name</span><input data-quick-supplier-name maxlength="255" required></label>
+                    <label class="form-field"><span>Contact person</span><input data-quick-supplier-contact maxlength="255"></label>
+                    <label class="form-field"><span>Email</span><input data-quick-supplier-email type="email" maxlength="254"></label>
+                    <label class="form-field"><span>Phone</span><input data-quick-supplier-phone maxlength="40"></label>
+                    <label class="form-field"><span>Payment terms (days)</span><input data-quick-supplier-terms type="number" min="0" max="3650" value="0"></label>
+                    <p role="alert" data-quick-supplier-error hidden></p>
+                    <button class="button button-secondary" type="button" data-save-quick-supplier>Save and select supplier</button>
+                </section>
+                <label class="form-field"><span>Order date</span><input type="date" name="ordered_at" max="{{ today()->toDateString() }}" value="{{ old('ordered_at', today()->toDateString()) }}" required></label>
                 <label class="form-field"><span>Expected delivery <small>Optional</small></span><input type="date" name="expected_at" min="{{ today()->toDateString() }}" value="{{ old('expected_at') }}"></label>
+                <label class="form-field"><span>Receiving location <small>Optional</small></span><select name="receiving_location_id"><option value="">Choose when receiving</option>@foreach ($locations as $location)<option value="{{ $location->id }}" @selected((string) old('receiving_location_id') === (string) $location->id)>{{ $location->code }} · {{ $location->name }}</option>@endforeach</select></label>
+                <label class="form-field"><span>Payment terms (days)</span><input type="number" min="0" max="3650" name="payment_terms_days" value="{{ old('payment_terms_days') }}" placeholder="Use supplier default" data-payment-terms></label>
+                <label class="form-field"><span>Discount (₱)</span><input type="number" name="discount_amount" min="0" step="0.01" value="{{ old('discount_amount', '0.00') }}" data-order-discount></label>
+                <label class="form-field"><span>Tax rate (%)</span><input type="number" name="tax_rate" min="0" max="100" step="0.01" value="{{ old('tax_rate', '0.00') }}" data-order-tax></label>
                 <label class="form-field"><span>Notes <small>Optional</small></span><textarea name="notes" rows="4" maxlength="2000">{{ old('notes') }}</textarea></label>
                 <p class="pos-payment-note">Creating an order does not change stock. Inventory is updated only when a receipt is recorded.</p>
-                <button class="button button-primary button-wide" type="submit">Create purchase order</button>
+                <button class="button button-secondary button-wide" type="submit" name="intent" value="draft">Save draft</button>
+                <button class="button button-primary button-wide" type="submit" name="intent" value="submit">Submit purchase order</button>
             </section>
         </form>
 
-        <script>
-            const orderItems = document.querySelector('#order-items');
-            const orderTemplate = document.querySelector('#order-item-template');
-            const orderTotal = document.querySelector('#order-total');
-            let nextOrderItemIndex = {{ max(array_map('intval', array_keys($oldItems))) + 1 }};
-
-            function updateOrderTotal() {
-                let totalCents = 0;
-                orderItems.querySelectorAll('[data-order-row]').forEach((row) => {
-                    const quantityMilliUnits = Math.round(Number(row.querySelector('[data-order-quantity]').value || 0) * 1000);
-                    const costCents = Math.round(Number(row.querySelector('[data-order-cost]').value || 0) * 100);
-                    totalCents += Math.round(quantityMilliUnits * costCents / 1000);
-                });
-                orderTotal.textContent = '₱' + (totalCents / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            }
-
-            document.querySelector('#add-order-item').addEventListener('click', () => {
-                const row = orderTemplate.content.firstElementChild.cloneNode(true);
-                row.querySelectorAll('[name]').forEach((input) => {
-                    input.name = input.name.replaceAll('__INDEX__', String(nextOrderItemIndex));
-                });
-                nextOrderItemIndex += 1;
-                orderItems.appendChild(row);
-            });
-            orderItems.addEventListener('change', (event) => {
-                if (event.target.matches('[data-order-product]')) {
-                    const cost = event.target.selectedOptions[0].dataset.cost;
-                    if (cost !== undefined) {
-                        event.target.closest('[data-order-row]').querySelector('[data-order-cost]').value = cost;
-                    }
-                }
-                updateOrderTotal();
-            });
-            orderItems.addEventListener('input', updateOrderTotal);
-            orderItems.addEventListener('click', (event) => {
-                if (event.target.matches('[data-remove-order]') && orderItems.querySelectorAll('[data-order-row]').length > 1) {
-                    event.target.closest('[data-order-row]').remove();
-                    updateOrderTotal();
-                }
-            });
-            updateOrderTotal();
-        </script>
     @endif
 @endsection

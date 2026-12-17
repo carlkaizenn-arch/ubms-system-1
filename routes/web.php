@@ -33,6 +33,7 @@ use App\Http\Controllers\Inventory\UnitController;
 use App\Http\Controllers\Inventory\WarehouseController;
 use App\Http\Controllers\Inventory\WarehouseInventoryController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
+use App\Http\Controllers\Purchasing\PurchaseHistoryController;
 use App\Http\Controllers\Purchasing\SupplierController;
 use App\Http\Controllers\Reports\SalesReportController;
 use App\Http\Controllers\Sales\CustomerController;
@@ -374,8 +375,13 @@ Route::middleware(['auth', 'permission:purchasing.manage'])
     ->name('purchasing.')
     ->group(function (): void {
         Route::post('/suppliers', [SupplierController::class, 'store'])->name('suppliers.store');
+        Route::get('/suppliers/create', [SupplierController::class, 'create'])->name('suppliers.create');
+        Route::get('/suppliers/{supplier}/edit', [SupplierController::class, 'edit'])->whereNumber('supplier')->name('suppliers.edit');
+        Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->whereNumber('supplier')->name('suppliers.update');
         Route::get('/orders/create', [PurchaseOrderController::class, 'create'])->name('orders.create');
         Route::post('/orders', [PurchaseOrderController::class, 'store'])->name('orders.store');
+        Route::post('/orders/{purchaseOrder}/submit', [PurchaseOrderController::class, 'submitDraft'])->whereNumber('purchaseOrder')->name('orders.submit');
+        Route::post('/orders/{purchaseOrder}/cancel', [PurchaseOrderController::class, 'cancel'])->whereNumber('purchaseOrder')->name('orders.cancel');
     });
 
 Route::middleware(['auth', 'permission:purchasing.view'])
@@ -385,7 +391,19 @@ Route::middleware(['auth', 'permission:purchasing.view'])
         Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.index');
         Route::get('/orders', [PurchaseOrderController::class, 'index'])->name('orders.index');
         Route::get('/orders/{purchaseOrder}', [PurchaseOrderController::class, 'show'])->name('orders.show');
+        Route::get('/history', [PurchaseHistoryController::class, 'index'])->name('history.index');
     });
+
+Route::get('/purchasing/orders/{purchaseOrder}/receipts/create', [PurchaseOrderController::class, 'receiptForm'])
+    ->middleware(['auth', 'permission:purchasing.receive'])->name('purchasing.orders.receipts.create');
+Route::get('/purchasing/orders/{purchaseOrder}/payments/create', [PurchaseOrderController::class, 'paymentForm'])
+    ->middleware(['auth', 'permission:finance.manage'])->name('purchasing.orders.payments.create');
+Route::post('/purchasing/orders/{purchaseOrder}/payments', [PurchaseOrderController::class, 'pay'])
+    ->middleware(['auth', 'permission:finance.manage'])->name('purchasing.orders.payments.store');
+Route::get('/purchasing/orders/{purchaseOrder}/returns/create', [PurchaseOrderController::class, 'returnForm'])
+    ->middleware(['auth'])->name('purchasing.orders.returns.create');
+Route::post('/purchasing/orders/{purchaseOrder}/returns', [PurchaseOrderController::class, 'returnGoods'])
+    ->middleware(['auth'])->name('purchasing.orders.returns.store');
 
 Route::middleware(['auth', 'permission:customers.manage'])
     ->prefix('/customers')

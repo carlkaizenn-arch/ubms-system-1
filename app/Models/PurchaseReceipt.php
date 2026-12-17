@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'location_id',
     'received_by',
     'received_at',
+    'delivery_reference',
+    'idempotency_key',
     'notes',
 ])]
 class PurchaseReceipt extends Model
@@ -35,5 +37,10 @@ class PurchaseReceipt extends Model
     public function items(): HasMany
     {
         return $this->hasMany(PurchaseReceiptItem::class);
+    }
+
+    public function receivedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'received_by');
     }
 }

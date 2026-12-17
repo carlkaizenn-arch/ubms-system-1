@@ -18,6 +18,7 @@ class InventoryMovementController extends Controller
         $supportedMovementTypes = [
             'opening_balance',
             'purchase_receipt',
+            'purchase_return',
             'adjustment',
             'sale',
             'sale_return',

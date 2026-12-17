@@ -7,7 +7,9 @@ use App\Models\CashAdvanceTransaction;
 use App\Models\Expense;
 use App\Models\Payment;
 use App\Models\PurchaseOrder;
+use App\Models\PurchaseReturn;
 use App\Models\Sale;
+use App\Models\SupplierPayment;
 use App\Services\Finance\FinanceSummaryService;
 use App\Support\FinancePeriod;
 use Carbon\CarbonImmutable;
@@ -153,12 +155,32 @@ class OverviewController extends Controller
                 'status' => 'recorded',
             ]);
 
+        $supplierPayments = SupplierPayment::query()->with(['supplier:id,name', 'purchaseOrder:id,order_number'])
+            ->whereBetween('paid_at', [$period->fromUtc(), $period->toUtc()])->latest('paid_at')->limit(10)
+            ->get()->map(fn (SupplierPayment $payment): array => [
+                'type' => 'Supplier payment', 'reference' => $payment->payment_number,
+                'description' => $payment->supplier->name.' · '.$payment->purchaseOrder->order_number,
+                'date' => CarbonImmutable::parse($payment->paid_at)->setTimezone($timezone),
+                'amount' => -((float) $payment->amount), 'status' => 'recorded',
+            ]);
+
+        $supplierReturns = PurchaseReturn::query()->with(['purchaseOrder.supplier', 'items'])
+            ->whereBetween('returned_at', [$period->fromUtc(), $period->toUtc()])->latest('returned_at')->limit(10)
+            ->get()->map(fn (PurchaseReturn $return): array => [
+                'type' => 'Supplier return credit', 'reference' => $return->return_number,
+                'description' => $return->purchaseOrder->supplier->name.' · '.$return->purchaseOrder->order_number,
+                'date' => CarbonImmutable::parse($return->returned_at)->setTimezone($timezone),
+                'amount' => (float) $return->items->sum('line_total'), 'status' => 'recorded',
+            ]);
+
         return $transactions
             ->concat($sales)
             ->concat($purchases)
             ->concat($expenses)
             ->concat($payments)
             ->concat($cashAdvanceTransactions)
+            ->concat($supplierPayments)
+            ->concat($supplierReturns)
             ->sortByDesc(fn (array $transaction): int => $transaction['date']->getTimestamp())
             ->take(12)
             ->values();

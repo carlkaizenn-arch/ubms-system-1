@@ -48,7 +48,7 @@ class PurchaseOrderReceivingTest extends TestCase
         $this->actingAs($administrator)->get(route('purchasing.orders.show', $order))
             ->assertOk()
             ->assertSee($order->order_number)
-            ->assertSee('Receive goods');
+            ->assertSee('Receive delivery');
 
         $this->actingAs($administrator)->post(route('purchasing.orders.receipts.store', $order), [
             'received' => [$item->id => '1'],
@@ -174,7 +174,7 @@ class PurchaseOrderReceivingTest extends TestCase
         $this->actingAs($administrator)->get(route('purchasing.orders.create'))
             ->assertOk()
             ->assertSee($product->name)
-            ->assertSee('Create purchase order');
+            ->assertSee('New purchase order');
     }
 
     private function userWithRole(string $roleName): User

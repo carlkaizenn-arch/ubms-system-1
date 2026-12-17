@@ -60,8 +60,8 @@
         </article>
         <article>
             <span>Supplier payables</span>
-            <strong class="finance-pending-value">Coming soon</strong>
-            <small>Supplier payment records are not yet tracked.</small>
+            <strong data-finance-value="supplier_payables_outstanding">₱{{ number_format($summary['supplier_payables_outstanding'], 2) }}</strong>
+            <small>Received goods less recorded payments and returns</small>
         </article>
         <article>
             <span>Cash advance releases</span>
@@ -98,7 +98,7 @@
                             <td><strong>{{ $transaction['reference'] }}</strong></td>
                             <td>{{ $transaction['description'] }}</td>
                             <td>{{ $transaction['date']->format('M j, Y g:i A') }}</td>
-                            <td class="finance-amount">₱{{ number_format($transaction['amount'], 2) }}</td>
+                            <td class="finance-amount">{{ $transaction['amount'] < 0 ? '−₱'.number_format(abs($transaction['amount']), 2) : '₱'.number_format($transaction['amount'], 2) }}</td>
                             <td><span class="status-badge {{ $transaction['status'] === 'completed' || $transaction['status'] === 'approved' || $transaction['status'] === 'received' ? 'status-active' : 'status-inactive' }}">{{ str($transaction['status'])->replace('_', ' ')->title() }}</span></td>
                         </tr>
                     @empty

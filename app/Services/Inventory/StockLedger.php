@@ -76,7 +76,8 @@ class StockLedger
             ['quantity' => 0],
         );
         $balance = InventoryBalance::query()->lockForUpdate()->findOrFail($balance->id);
-        $newBalanceMilliUnits = (int) round((float) $balance->quantity * 1000) + $quantityDeltaMilliUnits;
+        $currentBalanceMilliUnits = (int) round((float) $balance->quantity * 1000);
+        $newBalanceMilliUnits = $currentBalanceMilliUnits + $quantityDeltaMilliUnits;
 
         if ($newBalanceMilliUnits < 0) {
             throw ValidationException::withMessages([
@@ -103,8 +104,8 @@ class StockLedger
             'service_job_id' => $serviceJobId,
             'from_location_id' => $fromLocation?->id,
             'to_location_id' => $toLocation?->id,
-            'previous_quantity' => $previousQuantityMilliUnits === null ? null : $previousQuantityMilliUnits / 1000,
-            'resulting_quantity' => $resultingQuantityMilliUnits === null ? null : $resultingQuantityMilliUnits / 1000,
+            'previous_quantity' => ($previousQuantityMilliUnits ?? $currentBalanceMilliUnits) / 1000,
+            'resulting_quantity' => ($resultingQuantityMilliUnits ?? $newBalanceMilliUnits) / 1000,
             'movement_type' => $movementType,
             'quantity' => $quantityDeltaMilliUnits / 1000,
             'unit_cost' => $unitCost ?? $lockedProduct->purchase_price,

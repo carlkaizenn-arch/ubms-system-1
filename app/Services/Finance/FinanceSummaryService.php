@@ -7,6 +7,7 @@ use App\Models\CashAdvanceTransaction;
 use App\Models\Expense;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Services\Purchasing\SupplierPayableLedger;
 use App\Support\AnalyticsSummaryCache;
 use App\Support\FinancePeriod;
 
@@ -24,6 +25,7 @@ class FinanceSummaryService
      *     cash_advance_releases: float,
      *     cash_advance_repayments: float,
      *     cash_advance_outstanding: float
+     *     supplier_payables_outstanding: float
      * }
      */
     public function summarize(FinancePeriod $period): array
@@ -79,6 +81,7 @@ class FinanceSummaryService
                 'cash_advance_releases' => $cashAdvanceReleasesCents / 100,
                 'cash_advance_repayments' => $cashAdvanceRepaymentsCents / 100,
                 'cash_advance_outstanding' => $cashAdvanceOutstandingCents / 100,
+                'supplier_payables_outstanding' => app(SupplierPayableLedger::class)->totalBalance() / 100,
             ];
         });
     }

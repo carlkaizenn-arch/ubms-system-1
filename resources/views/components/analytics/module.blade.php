@@ -33,7 +33,7 @@
         @elseif ($module === 'finance')
             <p class="panel-footnote">Cash flow uses completed payments, recorded goods costs, approved expenses and supplier obligations. Recorded POS refunds appear in Finance → Refunds. The cash-flow estimate excludes reversed sales and does not model refund payouts or actual supplier payments.</p>
         @elseif ($module === 'purchasing')
-            <p class="panel-footnote">Open order commitments are order values. Supplier payment records are unavailable in UBMS.</p>
+            <p class="panel-footnote">Open order commitments are order values. Supplier settlement predictions are shown when enough payment history is available.</p>
         @elseif ($module === 'customers')
             <p class="panel-footnote">Risk compares invoice age with this customer’s past settlement time. UBMS does not record contractual due dates.</p>
         @elseif ($module === 'refunds')

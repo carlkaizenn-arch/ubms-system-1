@@ -371,7 +371,8 @@ class FinanceModuleTest extends TestCase
             ->assertOk()
             ->assertSee('FIN-PO-001')
             ->assertSee('Finance Supplier')
-            ->assertSee('Supplier payables are coming soon');
+            ->assertSee('Received inventory, supplier settlements, and balances from the purchasing subledger.')
+            ->assertSee('Supplier payables outstanding');
 
         $this->get(route('finance.overview', $filters))
             ->assertOk()
