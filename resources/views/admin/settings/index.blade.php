@@ -56,6 +56,17 @@
                     <input type="number" name="attendance_grace_minutes" min="0" max="120" step="1" value="{{ old('attendance_grace_minutes', $attendanceGracePeriodMinutes) }}" required>
                 </label>
             </div>
+            <div class="panel-heading">
+                <div>
+                    <h2>Purchasing tax defaults</h2>
+                    <p>This rate is used for standard VAT purchase lines that do not have a product-specific rate. It also defaults newly added suppliers to VAT-registered; verify the supplier’s registration before selecting tax treatment. Saved orders keep their own tax snapshots.</p>
+                </div>
+            </div>
+            <div class="form-grid">
+                <label>Standard VAT rate (%)
+                    <input type="number" name="purchase_standard_vat_rate" min="0" max="100" step="0.01" value="{{ old('purchase_standard_vat_rate', $purchaseStandardVatRate) }}" required>
+                </label>
+            </div>
             <button class="button button-primary" type="submit">Save company settings</button>
         </form>
     </section>

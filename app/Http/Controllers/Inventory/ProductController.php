@@ -388,6 +388,9 @@ class ProductController extends Controller
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'unit_id' => ['required', 'integer', 'exists:units,id'],
             'purchase_price' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
+            'purchase_tax_classification' => [Rule::prohibitedIf(! $request->user()->hasPermission('settings.manage')), 'nullable', Rule::in(['standard_vat', 'zero_rated', 'vat_exempt', 'non_vat'])],
+            'purchase_tax_rate' => [Rule::prohibitedIf(! $request->user()->hasPermission('settings.manage')), 'nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2', 'prohibited_unless:purchase_tax_classification,standard_vat'],
+            'purchase_price_includes_tax' => [Rule::prohibitedIf(! $request->user()->hasPermission('settings.manage')), 'nullable', 'boolean'],
             'selling_price' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
             'reorder_level' => ['required', 'numeric', 'min:0', 'decimal:0,3'],
             'image' => [

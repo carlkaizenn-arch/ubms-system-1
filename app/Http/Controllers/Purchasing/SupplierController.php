@@ -13,6 +13,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -49,6 +50,7 @@ class SupplierController extends Controller
 
     public function store(Request $request): RedirectResponse|JsonResponse
     {
+        $canManageTaxSettings = $request->user()->hasPermission('settings.manage');
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'contact_person' => ['nullable', 'string', 'max:255'],
@@ -56,8 +58,13 @@ class SupplierController extends Controller
             'phone' => ['nullable', 'string', 'max:40'],
             'address' => ['nullable', 'string', 'max:2000'],
             'tax_id' => ['nullable', 'string', 'max:80'],
+            'vat_registered' => [Rule::prohibitedIf(! $canManageTaxSettings), 'sometimes', 'boolean'],
+            'default_tax_classification' => [Rule::prohibitedIf(! $canManageTaxSettings), 'sometimes', 'string', 'in:standard_vat,zero_rated,vat_exempt,non_vat'],
+            'default_pricing_mode' => [Rule::prohibitedIf(! $canManageTaxSettings), 'sometimes', 'string', 'in:inclusive,exclusive'],
             'payment_terms_days' => ['required', 'integer', 'min:0', 'max:3650'],
         ]);
+        $validated += ['vat_registered' => $validated['vat_registered'] ?? false, 'default_tax_classification' => $validated['default_tax_classification'] ?? 'non_vat', 'default_pricing_mode' => $validated['default_pricing_mode'] ?? 'exclusive'];
+        $this->assertSupplierTaxClassification($validated);
 
         $supplier = DB::transaction(function () use ($validated, $request): Supplier {
             $duplicate = Supplier::query()->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($validated['name']))])
@@ -90,6 +97,9 @@ class SupplierController extends Controller
                 'id' => $supplier->id,
                 'name' => $supplier->name,
                 'supplier_code' => $supplier->supplier_code,
+                'vat_registered' => $supplier->vat_registered,
+                'default_tax_classification' => $supplier->default_tax_classification,
+                'default_pricing_mode' => $supplier->default_pricing_mode,
             ], 201);
         }
 
@@ -100,6 +110,7 @@ class SupplierController extends Controller
 
     public function update(Request $request, Supplier $supplier): RedirectResponse
     {
+        $canManageTaxSettings = $request->user()->hasPermission('settings.manage');
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'contact_person' => ['nullable', 'string', 'max:255'],
@@ -107,16 +118,36 @@ class SupplierController extends Controller
             'phone' => ['nullable', 'string', 'max:40'],
             'address' => ['nullable', 'string', 'max:2000'],
             'tax_id' => ['nullable', 'string', 'max:80'],
+            'vat_registered' => [Rule::prohibitedIf(! $canManageTaxSettings), 'sometimes', 'boolean'],
+            'default_tax_classification' => [Rule::prohibitedIf(! $canManageTaxSettings), 'sometimes', 'string', 'in:standard_vat,zero_rated,vat_exempt,non_vat'],
+            'default_pricing_mode' => [Rule::prohibitedIf(! $canManageTaxSettings), 'sometimes', 'string', 'in:inclusive,exclusive'],
             'payment_terms_days' => ['required', 'integer', 'min:0', 'max:3650'],
             'is_active' => ['required', 'boolean'],
         ]);
+        if (! $canManageTaxSettings) {
+            unset($validated['vat_registered'], $validated['default_tax_classification'], $validated['default_pricing_mode']);
+        }
+        $supplierTaxSettings = $validated + [
+            'vat_registered' => $validated['vat_registered'] ?? $supplier->vat_registered,
+            'default_tax_classification' => $validated['default_tax_classification'] ?? $supplier->default_tax_classification,
+        ];
+        $this->assertSupplierTaxClassification($supplierTaxSettings);
         DB::transaction(function () use ($validated, $request, $supplier): void {
             $duplicate = Supplier::query()->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($validated['name']))])
                 ->where('id', '<>', $supplier->id)->lockForUpdate()->exists();
             if ($duplicate) {
                 throw ValidationException::withMessages(['name' => 'A supplier with this name already exists.']);
             }
+            if (array_key_exists('tax_id', $validated)) {
+                $supplier->tax_id = $validated['tax_id'];
+            }
+            if (array_key_exists('vat_registered', $validated)) {
+                $supplier->vat_registered = $validated['vat_registered'];
+                $supplier->default_tax_classification = $validated['default_tax_classification'];
+                $supplier->default_pricing_mode = $validated['default_pricing_mode'];
+            }
             $supplier->update($validated);
+            $supplier->save();
             ActivityLog::query()->create([
                 'user_id' => $request->user()->id, 'action' => 'purchasing.supplier_updated',
                 'subject_type' => Supplier::class, 'subject_id' => $supplier->id,
@@ -136,5 +167,14 @@ class SupplierController extends Controller
     public function create(): View
     {
         return view('purchasing.suppliers.form', ['supplier' => null]);
+    }
+
+    private function assertSupplierTaxClassification(array $validated): void
+    {
+        if (! $validated['vat_registered'] && in_array($validated['default_tax_classification'], ['standard_vat', 'zero_rated'], true)) {
+            throw ValidationException::withMessages([
+                'default_tax_classification' => 'Only a VAT-registered supplier can use standard VAT or zero-rated classification.',
+            ]);
+        }
     }
 }

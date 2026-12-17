@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['purchase_return_id', 'purchase_order_item_id', 'product_id', 'quantity', 'unit_cost', 'line_total'])]
+#[Fillable(['purchase_return_id', 'purchase_order_item_id', 'product_id', 'quantity', 'unit_cost', 'line_total', 'net_amount', 'tax_amount', 'total_amount'])]
 class PurchaseReturnItem extends Model
 {
     protected function casts(): array
@@ -15,6 +15,9 @@ class PurchaseReturnItem extends Model
             'quantity' => 'decimal:3',
             'unit_cost' => 'decimal:2',
             'line_total' => 'decimal:2',
+            'net_amount' => 'decimal:2',
+            'tax_amount' => 'decimal:2',
+            'total_amount' => 'decimal:2',
         ];
     }
 

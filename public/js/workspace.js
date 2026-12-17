@@ -9,28 +9,87 @@
         const discountDisplay = form.querySelector('#order-discount-total');
         const taxDisplay = form.querySelector('#order-tax-total');
         const discountInput = form.querySelector('[data-order-discount]');
-        const taxInput = form.querySelector('[data-order-tax]');
+        const allowVatInput = form.querySelector('[data-order-allow-vat]');
         const supplierSelect = form.querySelector('[data-order-supplier]');
         const quickSupplier = form.querySelector('[data-supplier-quick-add]');
+        const standardVatRate = Number(form.querySelector('[data-standard-vat-rate]')?.value || 12);
         let nextIndex = Math.max(-1, ...[...items.querySelectorAll('[data-order-product]')]
             .map((select) => Number(select.name.match(/items\[(\d+)\]/)?.[1] ?? -1))) + 1;
         const money = (cents) => '₱' + (cents / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const defaultsFor = (row) => {
+            const productOption = row.querySelector('[data-order-product]').selectedOptions[0];
+            const supplierOption = supplierSelect.selectedOptions[0];
+            const productClass = productOption?.dataset.taxClassification || '';
+            const classification = productClass || supplierOption?.dataset.taxClassification || 'non_vat';
+            const productRate = productOption?.dataset.taxRate || '';
+            const productPricingMode = productOption?.dataset.priceIncludesTax;
+            const pricingMode = productPricingMode !== undefined && productPricingMode !== ''
+                ? productPricingMode
+                : (supplierOption?.dataset.pricingMode === 'inclusive' ? '1' : '0');
+
+            return { classification, productRate, pricingMode: pricingMode ?? '0' };
+        };
+        const syncLineDefaults = (row, force = false) => {
+            const defaults = defaultsFor(row);
+            const classification = row.querySelector('[data-line-tax-classification]');
+            const rate = row.querySelector('[data-line-tax-rate]');
+            const pricing = row.querySelector('[data-line-price-mode]');
+            const isTaxOverrideMode = form.dataset.taxOverride === 'true';
+            if (classification && (force || !classification.value)) classification.value = isTaxOverrideMode ? '' : defaults.classification;
+            if (rate && force) rate.value = isTaxOverrideMode ? String(standardVatRate) : defaults.productRate;
+            if (pricing && (force || !pricing.value)) pricing.value = isTaxOverrideMode ? '' : defaults.pricingMode;
+            row.dataset.taxClassification = classification?.value || defaults.classification;
+            row.dataset.taxRate = rate?.value || defaults.productRate || String(standardVatRate);
+            row.dataset.priceIncludesTax = pricing?.value ?? defaults.pricingMode;
+        };
         const updateTotals = () => {
-            let subtotalCents = 0;
+            const allowVat = allowVatInput ? allowVatInput.value === '1' : true;
+            const lines = [];
+            let discountableCents = 0;
             items.querySelectorAll('[data-order-row]').forEach((row) => {
+                syncLineDefaults(row);
                 const qty = Math.round(Number(row.querySelector('[data-order-quantity]').value || 0) * 1000);
                 const cost = Math.round(Number(row.querySelector('[data-order-cost]').value || 0) * 100);
-                const lineCents = Math.round(qty * cost / 1000);
-                subtotalCents += lineCents;
-                row.querySelector('[data-order-line-total]').textContent = money(lineCents);
+                const classification = row.dataset.taxClassification || 'non_vat';
+                const rateBps = allowVat && classification === 'standard_vat'
+                    ? Math.max(0, Math.min(10000, Math.round(Number(row.dataset.taxRate || standardVatRate) * 100)))
+                    : 0;
+                const grossCents = Math.round(qty * cost / 1000);
+                const netBeforeDiscountCents = row.dataset.priceIncludesTax === '1' && rateBps > 0
+                    ? Math.round(grossCents * 10000 / (10000 + rateBps))
+                    : grossCents;
+                const lineDiscountCents = Math.min(netBeforeDiscountCents, Math.max(0, Math.round(Number(row.querySelector('[data-line-discount]')?.value || 0) * 100)));
+                const netAfterLineDiscountCents = netBeforeDiscountCents - lineDiscountCents;
+                discountableCents += netAfterLineDiscountCents;
+                lines.push({ row, classification, rateBps, netBeforeDiscountCents, lineDiscountCents, netAfterLineDiscountCents });
             });
-            const discountCents = Math.min(subtotalCents, Math.max(0, Math.round(Number(discountInput.value || 0) * 100)));
-            const taxRate = Math.min(100, Math.max(0, Number(taxInput.value || 0)));
-            const taxCents = Math.round((subtotalCents - discountCents) * taxRate / 100);
+            const orderDiscountCents = Math.min(discountableCents, Math.max(0, Math.round(Number(discountInput.value || 0) * 100)));
+            let allocatedOrderDiscountCents = 0;
+            let subtotalCents = 0;
+            let discountCents = 0;
+            let taxCents = 0;
+            let totalCents = 0;
+            lines.forEach((line, index) => {
+                const orderLineDiscount = discountableCents > 0
+                    ? (index === lines.length - 1
+                        ? orderDiscountCents - allocatedOrderDiscountCents
+                        : Math.floor(orderDiscountCents * line.netAfterLineDiscountCents / discountableCents))
+                    : 0;
+                allocatedOrderDiscountCents += orderLineDiscount;
+                const lineDiscount = line.lineDiscountCents + orderLineDiscount;
+                const netCents = line.netBeforeDiscountCents - lineDiscount;
+                const lineTaxCents = Math.round(netCents * line.rateBps / 10000);
+                const lineTotalCents = netCents + lineTaxCents;
+                subtotalCents += line.netBeforeDiscountCents;
+                discountCents += lineDiscount;
+                taxCents += lineTaxCents;
+                totalCents += lineTotalCents;
+                line.row.querySelector('[data-order-line-total]').textContent = money(lineTotalCents);
+            });
             subtotalDisplay.textContent = money(subtotalCents);
             discountDisplay.textContent = '−' + money(discountCents);
             taxDisplay.textContent = money(taxCents);
-            total.textContent = money(subtotalCents - discountCents + taxCents);
+            total.textContent = money(totalCents);
         };
         const setSupplierTerms = () => {
             const terms = supplierSelect.selectedOptions[0]?.dataset.terms;
@@ -46,7 +105,14 @@
         items.addEventListener('change', (event) => {
             if (event.target.matches('[data-order-product]')) {
                 const cost = event.target.selectedOptions[0]?.dataset.cost;
-                if (cost !== undefined) event.target.closest('[data-order-row]').querySelector('[data-order-cost]').value = cost;
+                const row = event.target.closest('[data-order-row]');
+                if (cost !== undefined) row.querySelector('[data-order-cost]').value = cost;
+                syncLineDefaults(row, true);
+            }
+            if (event.target.matches('[data-line-tax-classification]')) {
+                const rate = event.target.closest('[data-order-row]').querySelector('[data-line-tax-rate]');
+                if (rate && event.target.value !== 'standard_vat') rate.value = '';
+            if (rate && event.target.value === 'standard_vat' && Number(rate.value) === 0) rate.value = String(standardVatRate);
             }
             updateTotals();
         });
@@ -77,6 +143,10 @@
             body.append('email', quickSupplier.querySelector('[data-quick-supplier-email]').value);
             body.append('phone', quickSupplier.querySelector('[data-quick-supplier-phone]').value);
             body.append('payment_terms_days', quickSupplier.querySelector('[data-quick-supplier-terms]').value || '0');
+            body.append('tax_id', quickSupplier.querySelector('[data-quick-supplier-tin]').value);
+            body.append('vat_registered', quickSupplier.querySelector('[data-quick-supplier-vat]').value);
+            body.append('default_tax_classification', quickSupplier.querySelector('[data-quick-supplier-class]').value);
+            body.append('default_pricing_mode', quickSupplier.querySelector('[data-quick-supplier-pricing]').value);
             body.append('_token', form.querySelector('[name="_token"]').value);
             button.disabled = true;
             try {
@@ -87,9 +157,13 @@
                 if (!response.ok) throw new Error(Object.values(result.errors ?? {}).flat().join(' ') || 'Supplier could not be saved.');
                 const option = new Option(`${result.name} · ${result.supplier_code}`, result.id, true, true);
                 option.dataset.terms = quickSupplier.querySelector('[data-quick-supplier-terms]').value || '0';
+                option.dataset.vatRegistered = String(Number(result.vat_registered));
+                option.dataset.taxClassification = result.default_tax_classification;
+                option.dataset.pricingMode = result.default_pricing_mode;
                 supplierSelect.add(option);
                 supplierSelect.value = String(result.id);
                 setSupplierTerms();
+                items.querySelectorAll('[data-order-row]').forEach((row) => syncLineDefaults(row));
                 quickSupplier.hidden = true;
                 quickSupplier.querySelectorAll('input').forEach((input) => { if (input.type !== 'number') input.value = ''; });
             } catch (saveError) {
@@ -99,15 +173,30 @@
                 button.disabled = false;
             }
         });
-        supplierSelect.addEventListener('change', setSupplierTerms);
+        supplierSelect.addEventListener('change', () => {
+            setSupplierTerms();
+            items.querySelectorAll('[data-order-row]').forEach((row) => syncLineDefaults(row, true));
+            updateTotals();
+        });
+        allowVatInput?.addEventListener('change', () => {
+            allowVatInput.value = allowVatInput.checked ? '1' : '0';
+            updateTotals();
+        });
+        if (allowVatInput) allowVatInput.value = allowVatInput.checked ? '1' : '0';
+        discountInput.addEventListener('input', updateTotals);
         items.querySelectorAll('[data-order-product]').forEach((select) => {
             if (select.value) {
                 const cost = select.selectedOptions[0]?.dataset.cost;
                 const field = select.closest('[data-order-row]').querySelector('[data-order-cost]');
                 if (cost !== undefined && !field.value) field.value = cost;
+                syncLineDefaults(select.closest('[data-order-row]'), true);
             }
         });
+        items.querySelectorAll('[data-order-row]').forEach((row) => {
+            if (!row.querySelector('[data-order-product]').value) syncLineDefaults(row, true);
+        });
         setSupplierTerms();
+        items.querySelectorAll('[data-order-row]').forEach((row) => syncLineDefaults(row));
         updateTotals();
     };
     const initializeSupplierPaymentForm = (form) => {

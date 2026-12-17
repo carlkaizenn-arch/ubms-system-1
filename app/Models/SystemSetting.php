@@ -24,6 +24,16 @@ class SystemSetting extends Model
         return max(0, (int) ($policy['grace_period_minutes'] ?? 0));
     }
 
+    public static function purchaseStandardVatRate(): float
+    {
+        $policy = static::query()
+            ->where('group', 'tax')
+            ->where('key', 'purchase_policy')
+            ->first()?->value ?? [];
+
+        return min(100, max(0, (float) ($policy['standard_vat_rate'] ?? 12)));
+    }
+
     /**
      * @return array{company_name: string, contact_email: string, contact_phone: string, address: string, receipt_footer: string}
      */

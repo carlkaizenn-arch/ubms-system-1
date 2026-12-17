@@ -170,7 +170,7 @@ class OverviewController extends Controller
                 'type' => 'Supplier return credit', 'reference' => $return->return_number,
                 'description' => $return->purchaseOrder->supplier->name.' · '.$return->purchaseOrder->order_number,
                 'date' => CarbonImmutable::parse($return->returned_at)->setTimezone($timezone),
-                'amount' => (float) $return->items->sum('line_total'), 'status' => 'recorded',
+                'amount' => (float) $return->items->sum(fn ($item) => (float) $item->total_amount > 0 ? (float) $item->total_amount : (float) $item->line_total), 'status' => 'recorded',
             ]);
 
         return $transactions

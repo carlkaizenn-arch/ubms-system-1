@@ -62,6 +62,27 @@
                         </select>
                     </label>
                     <label>Purchase price<input name="purchase_price" type="number" step="0.01" min="0" value="{{ old('purchase_price', $product?->purchase_price ?? '0.00') }}" required></label>
+                    <label>Purchase tax classification
+                        <select name="purchase_tax_classification">
+                            <option value="">Use supplier default</option>
+                            @foreach (['standard_vat' => 'Standard VAT', 'zero_rated' => 'Zero-rated', 'vat_exempt' => 'VAT-exempt', 'non_vat' => 'Non-VAT'] as $value => $label)
+                                <option value="{{ $value }}" @selected(old('purchase_tax_classification', $product?->purchase_tax_classification) === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <label>Purchase price tax treatment
+                        <select name="purchase_price_includes_tax">
+                            <option value="" @selected(old('purchase_price_includes_tax', $product?->purchase_price_includes_tax) === null)>Use supplier default</option>
+                            <option value="0" @selected((string) old('purchase_price_includes_tax', $product?->purchase_price_includes_tax) === '0')>VAT-exclusive</option>
+                            <option value="1" @selected((string) old('purchase_price_includes_tax', $product?->purchase_price_includes_tax) === '1')>VAT-inclusive</option>
+                        </select>
+                    </label>
+                    @if (auth()->user()->hasPermission('settings.manage'))
+                        <label>Product VAT rate (%)
+                            <input name="purchase_tax_rate" type="number" min="0" max="100" step="0.01" value="{{ old('purchase_tax_rate', $product?->purchase_tax_rate) }}" placeholder="Use current standard rate">
+                            <span class="product-field-hint">Used only when this product is standard VAT. Leave blank to use the current system rate.</span>
+                        </label>
+                    @endif
                     <label>Selling price<input name="selling_price" type="number" step="0.01" min="0" value="{{ old('selling_price', $product?->selling_price ?? '0.00') }}" required></label>
                     <label>Reorder level<input name="reorder_level" type="number" step="0.001" min="0" value="{{ old('reorder_level', $product?->reorder_level ?? '0') }}" required></label>
                     <label>Warranty period (months)<input name="warranty_period_months" type="number" min="1" max="1200" step="1" value="{{ old('warranty_period_months', $product?->warranty_period_months) }}"><span class="product-field-hint">Optional; copied to each installed unit.</span></label>

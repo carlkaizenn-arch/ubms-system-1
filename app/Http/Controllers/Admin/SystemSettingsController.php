@@ -18,6 +18,7 @@ class SystemSettingsController extends Controller
         return view('admin.settings.index', [
             'companyProfile' => SystemSetting::companyProfile(),
             'attendanceGracePeriodMinutes' => SystemSetting::attendanceGracePeriodMinutes(),
+            'purchaseStandardVatRate' => SystemSetting::purchaseStandardVatRate(),
         ]);
     }
 
@@ -30,9 +31,12 @@ class SystemSettingsController extends Controller
             'address' => ['nullable', 'string', 'max:500'],
             'receipt_footer' => ['nullable', 'string', 'max:500'],
             'attendance_grace_minutes' => ['nullable', 'integer', 'between:0,120'],
+            'purchase_standard_vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
         ]);
         $attendanceGraceMinutes = (int) ($validated['attendance_grace_minutes'] ?? SystemSetting::attendanceGracePeriodMinutes());
+        $purchaseStandardVatRate = (float) ($validated['purchase_standard_vat_rate'] ?? SystemSetting::purchaseStandardVatRate());
         unset($validated['attendance_grace_minutes']);
+        unset($validated['purchase_standard_vat_rate']);
 
         $profile = array_replace([
             'company_name' => '',
@@ -42,7 +46,7 @@ class SystemSettingsController extends Controller
             'receipt_footer' => '',
         ], $validated);
 
-        DB::transaction(function () use ($request, $profile, $attendanceGraceMinutes): void {
+        DB::transaction(function () use ($request, $profile, $attendanceGraceMinutes, $purchaseStandardVatRate): void {
             $setting = SystemSetting::query()->updateOrCreate(
                 ['key' => 'profile'],
                 [
@@ -59,13 +63,21 @@ class SystemSettingsController extends Controller
                     'updated_by' => $request->user()->id,
                 ],
             );
+            SystemSetting::query()->updateOrCreate(
+                ['key' => 'purchase_policy'],
+                [
+                    'group' => 'tax',
+                    'value' => ['standard_vat_rate' => $purchaseStandardVatRate],
+                    'updated_by' => $request->user()->id,
+                ],
+            );
 
             ActivityLog::query()->create([
                 'user_id' => $request->user()->id,
                 'action' => 'admin.settings_updated',
                 'subject_type' => SystemSetting::class,
                 'subject_id' => $setting->id,
-                'details' => ['settings' => ['company.profile', 'attendance.policy']],
+                'details' => ['settings' => ['company.profile', 'attendance.policy', 'tax.purchase_policy']],
                 'ip_address' => $request->ip(),
                 'user_agent' => $request->userAgent(),
             ]);
@@ -75,6 +87,6 @@ class SystemSettingsController extends Controller
 
         return redirect()
             ->route('admin.settings.index')
-            ->with('status', 'Company and attendance settings saved.');
+            ->with('status', 'Company, attendance, and tax settings saved.');
     }
 }

@@ -52,7 +52,7 @@ class SystemSettingsTest extends TestCase
 
         $this->actingAs($administrator)->put(route('admin.settings.update'), $profile)
             ->assertRedirect(route('admin.settings.index'))
-            ->assertSessionHas('status', 'Company and attendance settings saved.');
+            ->assertSessionHas('status', 'Company, attendance, and tax settings saved.');
 
         $setting = SystemSetting::query()->where('key', 'profile')->firstOrFail();
         $this->assertSame('company', $setting->group);
@@ -80,9 +80,10 @@ class SystemSettingsTest extends TestCase
             'contact_phone' => '',
             'address' => '',
             'receipt_footer' => '',
+            'purchase_standard_vat_rate' => '12.00',
             'attendance_grace_minutes' => 7,
         ])->assertRedirect(route('admin.settings.index'))
-            ->assertSessionHas('status', 'Company and attendance settings saved.');
+            ->assertSessionHas('status', 'Company, attendance, and tax settings saved.');
 
         $setting = SystemSetting::query()->where('group', 'attendance')->where('key', 'policy')->firstOrFail();
         $this->assertSame(['grace_period_minutes' => 7], $setting->value);
@@ -101,6 +102,7 @@ class SystemSettingsTest extends TestCase
                 'contact_phone' => '',
                 'address' => '',
                 'receipt_footer' => '',
+                'purchase_standard_vat_rate' => '12.00',
                 'attendance_grace_minutes' => 121,
             ])
             ->assertRedirect(route('admin.settings.index'))
@@ -128,6 +130,7 @@ class SystemSettingsTest extends TestCase
                 'contact_phone' => '',
                 'address' => '',
                 'receipt_footer' => '',
+                'purchase_standard_vat_rate' => '12.00',
             ])
             ->assertSessionHasErrors([
                 'contact_email' => 'The contact email field must be a valid email address.',

@@ -27,10 +27,10 @@ class PurchasesController extends Controller
 
         $received = DB::table('purchase_receipt_items')->join('purchase_order_items', 'purchase_order_items.id', '=', 'purchase_receipt_items.purchase_order_item_id')
             ->join('purchase_orders as receipt_orders', 'receipt_orders.id', '=', 'purchase_order_items.purchase_order_id')
-            ->select('purchase_order_items.purchase_order_id')->selectRaw('SUM(purchase_receipt_items.quantity * purchase_receipt_items.unit_cost * COALESCE(1.0 * receipt_orders.total / NULLIF(receipt_orders.subtotal, 0), 0)) as received_value')
+            ->select('purchase_order_items.purchase_order_id')->selectRaw('SUM(CASE WHEN purchase_order_items.total_amount > 0 AND purchase_order_items.quantity_ordered > 0 THEN purchase_receipt_items.quantity * purchase_order_items.total_amount / purchase_order_items.quantity_ordered ELSE purchase_receipt_items.quantity * purchase_receipt_items.unit_cost * COALESCE(1.0 * receipt_orders.total / NULLIF(receipt_orders.subtotal, 0), 0) END) as received_value')
             ->groupBy('purchase_order_items.purchase_order_id');
         $returned = DB::table('purchase_return_items')->join('purchase_returns', 'purchase_returns.id', '=', 'purchase_return_items.purchase_return_id')
-            ->select('purchase_returns.purchase_order_id')->selectRaw('SUM(purchase_return_items.line_total) as returned_value')
+            ->select('purchase_returns.purchase_order_id')->selectRaw('SUM(CASE WHEN purchase_return_items.total_amount > 0 THEN purchase_return_items.total_amount ELSE purchase_return_items.line_total END) as returned_value')
             ->groupBy('purchase_returns.purchase_order_id');
         $paid = DB::table('supplier_payments')->select('purchase_order_id')->selectRaw('SUM(amount) as paid_value')->groupBy('purchase_order_id');
         $purchases = PurchaseOrder::query()

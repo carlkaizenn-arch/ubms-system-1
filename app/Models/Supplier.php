@@ -14,6 +14,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'phone',
     'address',
     'tax_id',
+    'vat_registered',
+    'default_tax_classification',
+    'default_pricing_mode',
     'payment_terms_days',
     'is_active',
 ])]
@@ -23,6 +26,7 @@ class Supplier extends Model
     {
         return [
             'payment_terms_days' => 'integer',
+            'vat_registered' => 'boolean',
             'is_active' => 'boolean',
         ];
     }

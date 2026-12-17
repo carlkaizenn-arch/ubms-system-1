@@ -1,0 +1,188 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Product;
+use App\Models\PurchaseOrder;
+use App\Models\Role;
+use App\Models\Supplier;
+use App\Models\SystemSetting;
+use App\Models\Unit;
+use App\Models\User;
+use App\Services\Purchasing\PurchaseTaxCalculator;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class PurchaseOrderTaxTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed();
+    }
+
+    public function test_exclusive_vat_with_line_and_order_discounts_is_calculated_and_saved_per_line(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $supplier = $this->vatSupplier();
+        $product = $this->product('VAT-EXCLUSIVE');
+
+        $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
+            'supplier_id' => $supplier->id,
+            'discount_amount' => '100.00',
+            'items' => [[
+                'product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '10000.00',
+                'discount_amount' => '200.00', 'tax_classification' => 'standard_vat',
+                'tax_rate' => '12.00', 'price_includes_tax' => '0',
+            ]],
+        ])->assertRedirect();
+
+        $order = PurchaseOrder::query()->firstOrFail();
+        $item = $order->items()->firstOrFail();
+        $this->assertSame('10000.00', $order->subtotal);
+        $this->assertSame('300.00', $order->discount_amount);
+        $this->assertSame('1164.00', $order->tax_amount);
+        $this->assertSame('10864.00', $order->total);
+        $this->assertSame('9700.00', $item->net_amount);
+        $this->assertSame('1164.00', $item->tax_amount);
+        $this->assertSame('10864.00', $item->total_amount);
+        $this->assertSame('12.00', $item->tax_rate);
+    }
+
+    public function test_inclusive_vat_is_extracted_without_adding_vat_twice(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $supplier = $this->vatSupplier();
+        $product = $this->product('VAT-INCLUSIVE');
+
+        $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
+            'supplier_id' => $supplier->id,
+            'items' => [[
+                'product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '10000.00',
+                'tax_classification' => 'standard_vat', 'tax_rate' => '12.00', 'price_includes_tax' => '1',
+            ]],
+        ])->assertRedirect();
+
+        $order = PurchaseOrder::query()->firstOrFail();
+        $item = $order->items()->firstOrFail();
+        $this->assertSame('8928.57', $item->net_amount);
+        $this->assertSame('1071.43', $item->tax_amount);
+        $this->assertSame('10000.00', $item->total_amount);
+        $this->assertSame('10000.00', $order->total);
+    }
+
+    public function test_mixed_tax_order_totals_and_classification_bases_are_separate(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $supplier = $this->vatSupplier();
+        $taxable = $this->product('MIX-VAT');
+        $exempt = $this->product('MIX-EXEMPT');
+
+        $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
+            'supplier_id' => $supplier->id,
+            'items' => [
+                ['product_id' => $taxable->id, 'quantity' => '1', 'unit_cost' => '100.00', 'tax_classification' => 'standard_vat', 'tax_rate' => '12.00', 'price_includes_tax' => '0'],
+                ['product_id' => $exempt->id, 'quantity' => '1', 'unit_cost' => '50.00', 'tax_classification' => 'vat_exempt', 'tax_rate' => '0', 'price_includes_tax' => '0'],
+            ],
+        ])->assertRedirect();
+
+        $order = PurchaseOrder::query()->firstOrFail();
+        $this->assertSame('100.00', $order->taxable_amount);
+        $this->assertSame('50.00', $order->vat_exempt_amount);
+        $this->assertSame('12.00', $order->tax_amount);
+        $this->assertSame('162.00', $order->total);
+    }
+
+    public function test_non_vat_supplier_cannot_have_a_standard_vat_purchase_line(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $supplier = $this->nonVatSupplier();
+        $product = $this->product('NON-VAT');
+
+        $this->actingAs($administrator)->from(route('purchasing.orders.create'))->post(route('purchasing.orders.store'), [
+            'supplier_id' => $supplier->id,
+            'items' => [[
+                'product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '100.00',
+                'tax_classification' => 'standard_vat', 'tax_rate' => '12.00', 'price_includes_tax' => '0',
+            ]],
+        ])->assertRedirect(route('purchasing.orders.create'))->assertSessionHasErrors('items.0.tax_classification');
+
+        $this->assertDatabaseCount('purchase_orders', 0);
+    }
+
+    public function test_procurement_user_cannot_override_purchase_tax_settings(): void
+    {
+        $procurementOfficer = $this->userWithRole('procurement_officer');
+        $supplier = $this->vatSupplier();
+        $product = $this->product('NO-OVERRIDE');
+
+        $this->actingAs($procurementOfficer)->from(route('purchasing.orders.create'))->post(route('purchasing.orders.store'), [
+            'supplier_id' => $supplier->id,
+            'allow_vat' => '0',
+            'items' => [['product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '100.00', 'tax_classification' => 'vat_exempt']],
+        ])->assertRedirect(route('purchasing.orders.create'))->assertSessionHasErrors(['allow_vat', 'items.0.tax_classification']);
+    }
+
+    public function test_admin_can_change_the_default_standard_rate_and_audit_it(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $payload = [
+            'company_name' => 'High-End Retail', 'contact_email' => '', 'contact_phone' => '', 'address' => '',
+            'receipt_footer' => '', 'attendance_grace_minutes' => '0', 'purchase_standard_vat_rate' => '11.50',
+        ];
+        $this->actingAs($administrator)->put(route('admin.settings.update'), $payload)->assertRedirect();
+
+        $this->assertSame(11.5, SystemSetting::purchaseStandardVatRate());
+        $this->assertDatabaseHas('system_settings', ['group' => 'tax', 'key' => 'purchase_policy', 'updated_by' => $administrator->id]);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'admin.settings_updated', 'user_id' => $administrator->id]);
+    }
+
+    public function test_inclusive_return_split_matches_the_saved_purchase_price_treatment(): void
+    {
+        $amounts = app(PurchaseTaxCalculator::class)->splitReturn(1000000, 1200, true);
+
+        $this->assertSame(892857, $amounts['net_cents']);
+        $this->assertSame(107143, $amounts['tax_cents']);
+        $this->assertSame(1000000, $amounts['total_cents']);
+    }
+
+    private function userWithRole(string $roleName): User
+    {
+        $user = User::factory()->create();
+        $user->roles()->attach(Role::query()->where('name', $roleName)->firstOrFail());
+
+        return $user;
+    }
+
+    private function vatSupplier(): Supplier
+    {
+        return Supplier::query()->create([
+            'supplier_code' => 'SUP-VAT-'.fake()->unique()->numerify('#####'),
+            'name' => 'VAT Supplier '.fake()->unique()->numerify('#####'),
+            'vat_registered' => true, 'default_tax_classification' => 'standard_vat',
+            'default_pricing_mode' => 'exclusive', 'is_active' => true,
+        ]);
+    }
+
+    private function nonVatSupplier(): Supplier
+    {
+        return Supplier::query()->create([
+            'supplier_code' => 'SUP-NV-'.fake()->unique()->numerify('#####'),
+            'name' => 'Non-VAT Supplier '.fake()->unique()->numerify('#####'),
+            'vat_registered' => false, 'default_tax_classification' => 'non_vat',
+            'default_pricing_mode' => 'exclusive', 'is_active' => true,
+        ]);
+    }
+
+    private function product(string $sku): Product
+    {
+        return Product::query()->create([
+            'unit_id' => Unit::query()->where('abbreviation', 'pc')->value('id'),
+            'sku' => $sku, 'name' => 'Product '.$sku, 'purchase_price' => 100,
+            'selling_price' => 150, 'stock_on_hand' => 0, 'reorder_level' => 1,
+            'tracks_inventory' => true, 'is_active' => true,
+        ]);
+    }
+}

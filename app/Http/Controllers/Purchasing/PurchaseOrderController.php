@@ -13,10 +13,12 @@ use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
+use App\Models\SystemSetting;
 use App\Models\WarehouseLocation;
 use App\Services\Analytics\PredictionReader;
 use App\Services\Inventory\QuantityPrecision;
 use App\Services\Inventory\StockLedger;
+use App\Services\Purchasing\PurchaseTaxCalculator;
 use App\Services\Purchasing\SupplierPayableLedger;
 use App\Support\AnalyticsSummaryCache;
 use Illuminate\Database\Eloquent\Builder;
@@ -46,12 +48,12 @@ class PurchaseOrderController extends Controller
             ->join('purchase_order_items', 'purchase_order_items.id', '=', 'purchase_receipt_items.purchase_order_item_id')
             ->join('purchase_orders as receipt_orders', 'receipt_orders.id', '=', 'purchase_order_items.purchase_order_id')
             ->select('purchase_order_items.purchase_order_id')
-            ->selectRaw('SUM(purchase_receipt_items.quantity * purchase_receipt_items.unit_cost * COALESCE(1.0 * receipt_orders.total / NULLIF(receipt_orders.subtotal, 0), 0)) as received_value')
+            ->selectRaw('SUM(CASE WHEN purchase_order_items.total_amount > 0 AND purchase_order_items.quantity_ordered > 0 THEN purchase_receipt_items.quantity * purchase_order_items.total_amount / purchase_order_items.quantity_ordered ELSE purchase_receipt_items.quantity * purchase_receipt_items.unit_cost * COALESCE(1.0 * receipt_orders.total / NULLIF(receipt_orders.subtotal, 0), 0) END) as received_value')
             ->groupBy('purchase_order_items.purchase_order_id');
         $returnedValues = DB::table('purchase_return_items')
             ->join('purchase_returns', 'purchase_returns.id', '=', 'purchase_return_items.purchase_return_id')
             ->select('purchase_returns.purchase_order_id')
-            ->selectRaw('SUM(purchase_return_items.line_total) as returned_value')
+            ->selectRaw('SUM(CASE WHEN purchase_return_items.total_amount > 0 THEN purchase_return_items.total_amount ELSE purchase_return_items.line_total END) as returned_value')
             ->groupBy('purchase_returns.purchase_order_id');
         $paidValues = DB::table('supplier_payments')->select('purchase_order_id')
             ->selectRaw('SUM(amount) as paid_value')->groupBy('purchase_order_id');
@@ -151,12 +153,15 @@ class PurchaseOrderController extends Controller
                 ->where('is_active', true)
                 ->where('tracks_inventory', true)
                 ->orderBy('name')
-                ->get(['id', 'sku', 'name', 'purchase_price']),
+                ->get(['id', 'sku', 'name', 'purchase_price', 'purchase_tax_classification', 'purchase_tax_rate', 'purchase_price_includes_tax']),
+            'standardVatRate' => SystemSetting::purchaseStandardVatRate(),
+            'canOverridePurchaseTax' => $request->user()->hasPermission('settings.manage'),
         ]);
     }
 
-    public function store(Request $request, QuantityPrecision $quantityPrecision): RedirectResponse
+    public function store(Request $request, QuantityPrecision $quantityPrecision, PurchaseTaxCalculator $taxCalculator): RedirectResponse
     {
+        $canOverrideTax = $request->user()->hasPermission('settings.manage');
         $validated = $request->validate([
             'submission_key' => ['nullable', 'uuid'],
             'order_number' => ['nullable', 'string', 'max:60', Rule::unique('purchase_orders', 'order_number')],
@@ -165,15 +170,19 @@ class PurchaseOrderController extends Controller
             'expected_at' => ['nullable', 'date', 'after_or_equal:today'],
             'receiving_location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
             'payment_terms_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
-            'discount_amount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
-            'tax_rate' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
+            'discount_amount' => ['nullable', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
+            'allow_vat' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', 'in:0,1'],
             'intent' => ['nullable', Rule::in(['draft', 'submit'])],
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1', 'max:40'],
-            'items.*' => ['required', 'array:product_id,quantity,unit_cost'],
+            'items.*' => ['required', 'array:product_id,quantity,unit_cost,discount_amount,tax_classification,tax_rate,price_includes_tax'],
             'items.*.product_id' => ['required', 'integer', 'distinct', 'exists:products,id'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
-            'items.*.unit_cost' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
+            'items.*.unit_cost' => ['required', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
+            'items.*.discount_amount' => ['nullable', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
+            'items.*.tax_classification' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', Rule::in(PurchaseTaxCalculator::CLASSIFICATIONS)],
+            'items.*.tax_rate' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
+            'items.*.price_includes_tax' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', 'boolean'],
         ]);
 
         $existingOrder = isset($validated['submission_key'])
@@ -184,7 +193,7 @@ class PurchaseOrderController extends Controller
                 ->with('status', 'This purchase order was already submitted.');
         }
 
-        $purchaseOrder = DB::transaction(function () use ($validated, $request, $quantityPrecision): PurchaseOrder {
+        $purchaseOrder = DB::transaction(function () use ($validated, $request, $quantityPrecision, $taxCalculator, $canOverrideTax): PurchaseOrder {
             $supplier = Supplier::query()->lockForUpdate()->findOrFail($validated['supplier_id']);
 
             if (! $supplier->is_active) {
@@ -214,8 +223,10 @@ class PurchaseOrderController extends Controller
                 ]);
             }
 
+            $standardVatRate = SystemSetting::purchaseStandardVatRate();
+            $allowVat = (bool) ($validated['allow_vat'] ?? true);
             $lines = [];
-            $subtotalCents = 0;
+            $discountableNetCents = 0;
 
             foreach ($validated['items'] as $index => $item) {
                 $product = $products->get((int) $item['product_id']);
@@ -233,22 +244,103 @@ class PurchaseOrderController extends Controller
                 );
                 $quantityMilliUnits = (int) round((float) $item['quantity'] * 1000);
                 $unitCostCents = (int) round((float) $item['unit_cost'] * 100);
-                $lineTotalCents = (int) round($quantityMilliUnits * $unitCostCents / 1000);
-                $subtotalCents += $lineTotalCents;
+                $classification = $canOverrideTax && ! empty($item['tax_classification'])
+                    ? $item['tax_classification']
+                    : ($product->purchase_tax_classification ?: $supplier->default_tax_classification);
+                $taxRate = $canOverrideTax && isset($item['tax_rate']) && $item['tax_rate'] !== ''
+                    ? (float) $item['tax_rate']
+                    : (float) ($product->purchase_tax_rate ?? SystemSetting::purchaseStandardVatRate());
+                if ($canOverrideTax && $classification !== 'standard_vat') {
+                    $taxRate = 0.0;
+                }
+                if ($canOverrideTax && $classification === 'standard_vat' && $taxRate <= 0) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.tax_rate" => 'Standard VAT lines need a positive rate. Set the rate or use the configured standard VAT rate.',
+                    ]);
+                }
+                if ($classification === 'standard_vat' && ! $supplier->vat_registered) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.tax_classification" => 'This supplier is not marked VAT registered. Review the supplier profile before applying VAT treatment.',
+                    ]);
+                }
+                if ($classification === 'zero_rated' && ! $supplier->vat_registered) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.tax_classification" => 'Zero-rated treatment requires a VAT-registered supplier.',
+                    ]);
+                }
+                if ($classification !== 'standard_vat') {
+                    $taxRate = 0.0;
+                }
+                $priceIncludesTax = $canOverrideTax && array_key_exists('price_includes_tax', $item) && $item['price_includes_tax'] !== ''
+                    ? (bool) $item['price_includes_tax']
+                    : (bool) ($product->purchase_price_includes_tax ?? ($supplier->default_pricing_mode === 'inclusive'));
+                $rateBasisPoints = (int) round($taxRate * 100);
+                $base = $taxCalculator->calculateLine($quantityMilliUnits, $unitCostCents, 0, $classification, $rateBasisPoints, $priceIncludesTax, $allowVat);
+                $lineDiscountCents = (int) round((float) ($item['discount_amount'] ?? 0) * 100);
+                if ($lineDiscountCents > $base['net_before_discount_cents']) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.discount_amount" => 'The item discount cannot exceed the net line amount.',
+                    ]);
+                }
+                $discountableNetCents += $base['net_before_discount_cents'] - $lineDiscountCents;
                 $lines[] = [
                     'product' => $product,
                     'quantity_milli_units' => $quantityMilliUnits,
                     'unit_cost_cents' => $unitCostCents,
-                    'line_total_cents' => $lineTotalCents,
+                    'classification' => $classification,
+                    'tax_rate' => $taxRate,
+                    'rate_basis_points' => $rateBasisPoints,
+                    'price_includes_tax' => $priceIncludesTax,
+                    'base' => $base,
+                    'line_discount_cents' => $lineDiscountCents,
                 ];
             }
 
-            $discountCents = (int) round((float) ($validated['discount_amount'] ?? 0) * 100);
-            if ($discountCents > $subtotalCents) {
-                throw ValidationException::withMessages(['discount_amount' => 'The discount cannot exceed the order subtotal.']);
+            $orderDiscountCents = (int) round((float) ($validated['discount_amount'] ?? 0) * 100);
+            if (collect($lines)->sum(fn (array $line): int => $line['base']['net_before_discount_cents']) > PurchaseTaxCalculator::MAX_CENTS) {
+                throw ValidationException::withMessages(['items' => 'The total purchase order amount exceeds the supported limit.']);
             }
-            $taxRate = (float) ($validated['tax_rate'] ?? 0);
-            $taxCents = (int) round(($subtotalCents - $discountCents) * $taxRate / 100);
+            if ($orderDiscountCents > $discountableNetCents) {
+                throw ValidationException::withMessages(['discount_amount' => 'The discount cannot exceed the net order amount after item discounts.']);
+            }
+            $lineTaxSnapshots = [];
+            $allocatedOrderDiscount = 0;
+            foreach ($lines as $index => $line) {
+                $netAfterLineDiscount = $line['base']['net_before_discount_cents'] - $line['line_discount_cents'];
+                $allocatedOrderDiscountCents = $discountableNetCents > 0
+                    ? ($index === array_key_last($lines)
+                        ? $orderDiscountCents - $allocatedOrderDiscount
+                        : (int) floor($orderDiscountCents * $netAfterLineDiscount / $discountableNetCents))
+                    : 0;
+                $allocatedOrderDiscount += $allocatedOrderDiscountCents;
+                $lineDiscountCents = $line['line_discount_cents'] + $allocatedOrderDiscountCents;
+                $calculated = $taxCalculator->calculateLine(
+                    $line['quantity_milli_units'],
+                    $line['unit_cost_cents'],
+                    $lineDiscountCents,
+                    $line['classification'],
+                    $line['rate_basis_points'],
+                    $line['price_includes_tax'],
+                    $allowVat,
+                );
+                $lineTaxSnapshots[] = $line + ['calculated' => $calculated];
+            }
+            $summaryLines = array_map(fn (array $line): array => [
+                'net_cents' => $line['calculated']['net_cents'],
+                'taxable_base_cents' => $line['calculated']['net_before_discount_cents'] - $line['calculated']['discount_cents'],
+                'discount_cents' => $line['calculated']['discount_cents'],
+                'tax_cents' => $line['calculated']['tax_cents'],
+                'total_cents' => $line['calculated']['total_cents'],
+                'classification' => $line['classification'],
+                'taxable' => $allowVat && $line['classification'] === 'standard_vat',
+            ], $lineTaxSnapshots);
+            $summary = $taxCalculator->summarize($summaryLines);
+            $subtotalCents = $summary['subtotal_cents'];
+            $discountCents = $summary['discount_cents'];
+            $taxCents = $summary['tax_cents'];
+            $effectiveTaxRate = $summary['taxable_cents'] > 0
+                ? round($taxCents / $summary['taxable_cents'] * 100, 2)
+                : 0;
             $intent = $validated['intent'] ?? 'submit';
 
             $purchaseOrder = PurchaseOrder::query()->create([
@@ -263,20 +355,34 @@ class PurchaseOrderController extends Controller
                 'payment_terms_days' => $validated['payment_terms_days'] ?? $supplier->payment_terms_days,
                 'subtotal' => $subtotalCents / 100,
                 'discount_amount' => $discountCents / 100,
-                'tax_rate' => $taxRate,
+                'tax_rate' => $effectiveTaxRate,
                 'tax_amount' => $taxCents / 100,
-                'total' => ($subtotalCents - $discountCents + $taxCents) / 100,
+                'total' => $summary['total_cents'] / 100,
+                'allow_vat' => $allowVat,
+                'standard_vat_rate' => $standardVatRate,
+                'taxable_amount' => $summary['taxable_cents'] / 100,
+                'zero_rated_amount' => $summary['zero_rated_cents'] / 100,
+                'vat_exempt_amount' => $summary['exempt_cents'] / 100,
+                'non_vat_amount' => $summary['non_vat_cents'] / 100,
                 'notes' => $validated['notes'] ?? null,
             ]);
 
-            foreach ($lines as $line) {
+            foreach ($lineTaxSnapshots as $line) {
+                $calculated = $line['calculated'];
                 PurchaseOrderItem::query()->create([
                     'purchase_order_id' => $purchaseOrder->id,
                     'product_id' => $line['product']->id,
                     'quantity_ordered' => $line['quantity_milli_units'] / 1000,
                     'quantity_received' => 0,
                     'unit_cost' => $line['unit_cost_cents'] / 100,
-                    'line_total' => $line['line_total_cents'] / 100,
+                    'line_total' => $calculated['net_before_discount_cents'] / 100,
+                    'tax_classification' => $line['classification'],
+                    'tax_rate' => $line['tax_rate'],
+                    'price_includes_tax' => $line['price_includes_tax'],
+                    'discount_amount' => $calculated['discount_cents'] / 100,
+                    'net_amount' => $calculated['net_cents'] / 100,
+                    'tax_amount' => $calculated['tax_cents'] / 100,
+                    'total_amount' => $calculated['total_cents'] / 100,
                 ]);
             }
 
@@ -318,8 +424,13 @@ class PurchaseOrderController extends Controller
             'cancelledBy:id,name',
         ]);
 
+        $payables = app(SupplierPayableLedger::class);
+
         return view('purchasing.orders.show', [
             'purchaseOrder' => $purchaseOrder,
+            'receivedValueCents' => $payables->receivedValue($purchaseOrder->id),
+            'returnedValueCents' => $payables->returnValue($purchaseOrder->id),
+            'paidValueCents' => $payables->paidValue($purchaseOrder->id),
             'receivingLocations' => WarehouseLocation::query()
                 ->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
                 ->orderBy('location_type')
@@ -473,7 +584,7 @@ class PurchaseOrderController extends Controller
         ]);
     }
 
-    public function returnGoods(Request $request, PurchaseOrder $purchaseOrder, StockLedger $stockLedger, QuantityPrecision $quantityPrecision): RedirectResponse
+    public function returnGoods(Request $request, PurchaseOrder $purchaseOrder, StockLedger $stockLedger, QuantityPrecision $quantityPrecision, PurchaseTaxCalculator $taxCalculator): RedirectResponse
     {
         abort_unless($request->user()->hasRole('administrator'), 403);
         $validated = $request->validate([
@@ -484,7 +595,7 @@ class PurchaseOrderController extends Controller
             'returned.*' => ['required', 'numeric', 'min:0', 'decimal:0,3'],
         ]);
 
-        $duplicateReturn = DB::transaction(function () use ($validated, $request, $purchaseOrder, $stockLedger, $quantityPrecision): bool {
+        $duplicateReturn = DB::transaction(function () use ($validated, $request, $purchaseOrder, $stockLedger, $quantityPrecision, $taxCalculator): bool {
             $lockedOrder = PurchaseOrder::query()->lockForUpdate()->findOrFail($purchaseOrder->id);
             if (isset($validated['idempotency_key']) && PurchaseReturn::query()->where('idempotency_key', $validated['idempotency_key'])->exists()) {
                 return true;
@@ -543,15 +654,26 @@ class PurchaseOrderController extends Controller
                 $item = $line['item'];
                 $qty = $line['quantity_milli_units'] / 1000;
                 $baseValueCents = (int) round($line['quantity_milli_units'] * (int) round((float) $item->unit_cost * 100) / 1000);
-                $subtotalCents = (int) round((float) $lockedOrder->subtotal * 100);
-                $totalCents = (int) round((float) $lockedOrder->total * 100);
-                $lineTotalCents = $subtotalCents > 0
-                    ? (int) round($baseValueCents * $totalCents / $subtotalCents)
-                    : 0;
+                $taxRateBasisPoints = (int) round((float) $item->tax_rate * 100);
+                $returnAmounts = $taxCalculator->splitReturn(
+                    $baseValueCents,
+                    $taxRateBasisPoints,
+                    (bool) $item->price_includes_tax,
+                );
+                $returnTotalCents = (float) $item->total_amount > 0
+                    ? (int) round($line['quantity_milli_units'] * (int) round((float) $item->total_amount * 100) / max(1, (int) round((float) $item->quantity_ordered * 1000)))
+                    : $returnAmounts['total_cents'];
+                $returnTaxCents = (float) $item->tax_amount > 0 && (float) $item->total_amount > 0
+                    ? (int) round($returnTotalCents * (float) $item->tax_amount / (float) $item->total_amount)
+                    : $returnAmounts['tax_cents'];
+                $returnNetCents = $returnTotalCents - $returnTaxCents;
                 PurchaseReturnItem::query()->create([
                     'purchase_return_id' => $return->id, 'purchase_order_item_id' => $item->id,
                     'product_id' => $item->product_id, 'quantity' => $qty, 'unit_cost' => $item->unit_cost,
-                    'line_total' => $lineTotalCents / 100,
+                    'line_total' => $returnNetCents / 100,
+                    'net_amount' => $returnNetCents / 100,
+                    'tax_amount' => $returnTaxCents / 100,
+                    'total_amount' => $returnTotalCents / 100,
                 ]);
                 $stockLedger->change($item->product, $location, -$line['quantity_milli_units'], 'purchase_return', $request->user(),
                     'Supplier return '.$return->return_number.': '.$validated['reason'], PurchaseReturn::class, $return->id,

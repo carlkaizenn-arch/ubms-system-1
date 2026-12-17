@@ -19,6 +19,9 @@ use Illuminate\Support\Facades\Storage;
     'description',
     'image_path',
     'purchase_price',
+    'purchase_tax_classification',
+    'purchase_tax_rate',
+    'purchase_price_includes_tax',
     'selling_price',
     'stock_on_hand',
     'reorder_level',
@@ -33,6 +36,8 @@ class Product extends Model
     {
         return [
             'purchase_price' => 'decimal:2',
+            'purchase_tax_rate' => 'decimal:2',
+            'purchase_price_includes_tax' => 'boolean',
             'selling_price' => 'decimal:2',
             'stock_on_hand' => 'decimal:3',
             'reorder_level' => 'decimal:3',

@@ -31,7 +31,7 @@ class PurchaseHistoryController extends Controller
         $receiptTotals = DB::table('purchase_receipt_items')->select('purchase_receipt_id')
             ->selectRaw('SUM(quantity * unit_cost) as total')->groupBy('purchase_receipt_id');
         $returnTotals = DB::table('purchase_return_items')->select('purchase_return_id')
-            ->selectRaw('SUM(line_total) as total')->groupBy('purchase_return_id');
+            ->selectRaw('SUM(CASE WHEN total_amount > 0 THEN total_amount ELSE line_total END) as total')->groupBy('purchase_return_id');
 
         $orders = DB::table('purchase_orders as po')
             ->selectRaw("CASE WHEN po.status = 'cancelled' THEN 'cancellation' ELSE 'order' END as transaction_type, po.id as record_id, po.id as order_id, po.supplier_id, po.order_number as reference, po.order_number as order_number, COALESCE(po.cancelled_at, po.ordered_at, po.created_at) as happened_at, po.total as amount, po.status")

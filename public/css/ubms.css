@@ -1638,6 +1638,16 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .purchasing-order-form .pos-payment-note { margin: 0; padding: 11px 12px; border-radius: 9px; color: #64748b; background: #f5f7fb; font-size: 11px; line-height: 1.5; }
 .purchasing-order-form .order-estimate-grid { border: 1px solid #e5eaf2; background: #f7f9fc; }
 .purchasing-order-form .order-estimate-grid span:last-child strong { color: #223d67; font-size: 18px; }
+.purchase-tax-details { padding: 10px 12px; border: 1px solid #e5eaf2; border-radius: 9px; background: #f8faff; }
+.purchase-tax-details > summary { color: #365477; font-size: 12px; font-weight: 700; cursor: pointer; }
+.purchase-tax-details[open] > summary { margin-bottom: 10px; }
+.purchase-tax-details > p { margin: 8px 0; color: #718098; font-size: 11px; line-height: 1.5; }
+.order-line-tax-details { grid-column: 1 / -1; }
+.order-line-tax-details .order-tax-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }
+.order-line-tax-details label { display: grid; gap: 5px; min-width: 0; color: #52627a; font-size: 11px; }
+.order-line-tax-details input, .order-line-tax-details select { width: 100%; min-width: 0; min-height: 38px; padding: 7px 9px; border: 1px solid #dbe3ee; border-radius: 8px; background: #fff; }
+.purchasing-page .order-line-total { grid-column: 1 / 2; }
+.purchasing-order-form .pos-item-row { grid-template-columns: minmax(170px, 2fr) minmax(90px, .7fr) minmax(110px, .8fr) auto; }
 .purchasing-page .warehouse-breadcrumb { margin: 0; }
 .purchasing-page > .notice { margin: 0; }
 .purchasing-page .empty-state { margin: 0; }

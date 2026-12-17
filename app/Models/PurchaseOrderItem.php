@@ -13,6 +13,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'quantity_received',
     'unit_cost',
     'line_total',
+    'tax_classification',
+    'tax_rate',
+    'price_includes_tax',
+    'discount_amount',
+    'net_amount',
+    'tax_amount',
+    'total_amount',
 ])]
 class PurchaseOrderItem extends Model
 {
@@ -23,6 +30,12 @@ class PurchaseOrderItem extends Model
             'quantity_received' => 'decimal:3',
             'unit_cost' => 'decimal:2',
             'line_total' => 'decimal:2',
+            'tax_rate' => 'decimal:2',
+            'price_includes_tax' => 'boolean',
+            'discount_amount' => 'decimal:2',
+            'net_amount' => 'decimal:2',
+            'tax_amount' => 'decimal:2',
+            'total_amount' => 'decimal:2',
         ];
     }
 
