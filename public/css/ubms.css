@@ -1390,3 +1390,33 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* Treat the six metrics as one compact dashboard card. */
+.stat-grid {
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid #dfe5ee;
+    border-radius: 17px;
+    background: #fff;
+    box-shadow: none;
+}
+.stat-grid .stat-card {
+    border: 0;
+    border-right: 1px solid #e7ebf2;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    transition: background-color .15s ease;
+}
+.stat-grid .stat-card:last-child { border-right: 0; }
+.stat-grid .stat-card:hover { transform: none; border-right-color: #e7ebf2; background: #f8faff; box-shadow: none; }
+.stat-grid .stat-card:focus-visible { z-index: 1; outline: 2px solid #5d87ff; outline-offset: -3px; }
+@media (max-width: 1100px) {
+    .stat-grid .stat-card:nth-child(-n+3) { border-bottom: 1px solid #e7ebf2; }
+    .stat-grid .stat-card:nth-child(3n) { border-right: 0; }
+}
+@media (max-width: 760px) {
+    .stat-grid .stat-card:nth-child(-n+4) { border-bottom: 1px solid #e7ebf2; }
+    .stat-grid .stat-card:nth-child(3) { border-right: 1px solid #e7ebf2; }
+    .stat-grid .stat-card:nth-child(2n) { border-right: 0; }
+}
