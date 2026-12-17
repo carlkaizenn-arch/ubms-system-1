@@ -44,7 +44,7 @@ class SidebarNavigationTest extends TestCase
         $this->actingAs($user)->get(route('purchasing.orders.index', ['status' => 'awaiting_delivery']))
             ->assertOk()->assertSee('data-sidebar-group="inventory"', false)
             ->assertSee('Stock Management')->assertSee('Stock Movement History')
-            ->assertSee('Stock Locations')->assertSee('Inventory Settings')->assertDontSee('Stock-in / Receiving')
+            ->assertSee('Stock Locations')->assertSee('Warehouses')->assertSee('Inventory Settings')->assertDontSee('Stock-in / Receiving')
             ->assertDontSee('Purchase requests');
         $this->get(route('purchasing.orders.create'))->assertForbidden();
         $this->assertTrue($user->hasPermission('purchasing.receive'));

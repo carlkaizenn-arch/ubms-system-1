@@ -25,6 +25,7 @@ return [
                     $item('Stock Management', '▤', 'inventory.stock-management.index', active: 'inventory.stock-management.*'),
                     $item('Stock Movement History', '↕', 'inventory.movements.index', active: 'inventory.movements.*'),
                     $item('Stock Locations', '⌂', 'inventory.locations.index', active: 'inventory.locations.*'),
+                    $item('Warehouses', 'warehouse', 'inventory.warehouses.index', active: 'inventory.warehouses.*'),
                     $item('Inventory Settings', '⚙', 'inventory.settings.index', active: 'inventory.settings.*'),
                 ],
             ],
