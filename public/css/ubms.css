@@ -256,7 +256,7 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .dashboard-card-label { display: block; font-weight: 650; }
 .dashboard-performance-heading { margin-top: 16px; }
 .dashboard-performance-heading h2 { margin-top: 0; }
-.dashboard-performance-heading [hidden] { display: none; }
+.dashboard-performance-heading [hidden] { display: none !important; }
 .dashboard-quick-dialog { width: min(960px, calc(100% - 24px)); }
 .dashboard-quick-dialog .table-scroll { margin: 12px 0; }
 .dashboard-quick-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; }
@@ -1320,6 +1320,10 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .dashboard-financial-change.is-negative { color: #d86d5b; background: #fff0ec; }
 .dashboard-performance-layout.dashboard-sales-only { grid-template-columns: minmax(0, 1fr); }
 .stat-card { box-sizing: border-box; width: 100%; min-width: 0; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; justify-content: start; }
+.stat-grid { gap: 12px; }
+.stat-card { min-height: 96px; padding: 14px; gap: 11px; border: 1px solid #e7ebf2; border-radius: 16px; background: #fff; box-shadow: 0 3px 12px rgba(42, 65, 99, .045); }
+.stat-card .stat-icon { width: 36px; height: 36px; border-radius: 12px; }
+.stat-card:hover { border-color: #d9e2f1; box-shadow: 0 8px 20px rgba(42, 65, 99, .085); }
 .stat-card > span:last-child { display: grid; min-width: 0; gap: 4px; text-align: left; }
 .stat-card .dashboard-card-label { min-height: 1.2em; line-height: 1.2; }
 .stat-card > span:last-child strong { margin: 0; line-height: 1.15; white-space: nowrap; }
@@ -1332,6 +1336,7 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .dashboard-performance-heading .panel-footnote { margin: 0; }
 @media (max-width: 1100px) { .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dashboard-performance-layout { grid-template-columns: minmax(0, 1.7fr) minmax(200px, 1fr); } }
 @media (max-width: 760px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboard-insight-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboard-performance-layout { grid-template-columns: 1fr; } .dashboard-financial-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; } .dashboard-trend-panel { min-height: 0; padding: 16px; } .dashboard-main-chart { height: 225px; } .dashboard-main-chart-track { height: 170px; } }
+@media (max-width: 760px) { .stat-card { min-height: 86px; padding: 11px; gap: 9px; } .stat-card .stat-icon { width: 30px; height: 30px; } }
 @media (max-width: 420px) { .dashboard-financial-stack { grid-template-columns: 1fr; } }
 
 @media screen and (min-width: 761px) {

@@ -33,13 +33,18 @@ class DashboardBusinessOverviewTest extends TestCase
 
     public function test_admin_dashboard_has_empty_states_and_rejects_invalid_periods(): void
     {
-        $this->actingAs($this->userWithRole('administrator'))->get(route('dashboard'))->assertOk()
+        $response = $this->actingAs($this->userWithRole('administrator'))->get(route('dashboard'));
+        $response->assertOk()
             ->assertSee('Nothing pending in this group.')
             ->assertSee('No completed payments or refunds for this period.')
             ->assertSee('No products sold in this period.')
             ->assertSee('No attendance recorded today.')
             ->assertSee('No completed sales or approved expenses for this period.')
             ->assertSee('No completed sales for this period.');
+        preg_match_all('/<label\\b[^>]*data-dashboard-custom[^>]*>/', $response->getContent(), $dateFilters);
+        $this->assertCount(2, $dateFilters[0]);
+        $this->assertStringContainsString('hidden', $dateFilters[0][0]);
+        $this->assertStringContainsString('hidden', $dateFilters[0][1]);
         $this->getJson(route('dashboard', ['period' => 'quarter']))->assertUnprocessable()->assertJsonValidationErrors('period');
     }
 
