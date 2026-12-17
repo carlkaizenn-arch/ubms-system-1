@@ -59,7 +59,7 @@
     </section>
 
     <div class="sales-report-grid">
-        <section class="panel sales-report-panel">
+        <section class="panel sales-report-panel sales-report-trend-panel">
             <div class="sales-report-panel-heading">
                 <div>
                     <span class="panel-kicker">TREND</span>
@@ -68,6 +68,21 @@
                 </div>
                 <span class="sales-report-range" data-report-field="daily-sales-count">{{ number_format($dailySales->count()) }} days</span>
             </div>
+            @if ($dailySales->isNotEmpty())
+                @php
+                    $dailySalesMax = max(1, (float) $dailySales->max('sales_total'));
+                @endphp
+                <div class="sales-report-chart" role="img" aria-label="Daily completed sales from {{ $from }} to {{ $to }}">
+                    @foreach ($dailySales as $day)
+                        @php $barHeight = (int) round(((float) $day->sales_total / $dailySalesMax) * 100); @endphp
+                        <div class="sales-report-chart-column" title="{{ \Carbon\CarbonImmutable::parse($day->sale_date)->format('M j, Y') }} · ₱{{ number_format((float) $day->sales_total, 2) }}">
+                            <span class="sales-report-chart-value">{{ (float) $day->sales_total > 0 ? number_format((float) $day->sales_total / 1000, 1).'k' : '' }}</span>
+                            <div class="sales-report-chart-track"><span style="height: {{ $barHeight }}%"></span></div>
+                            <span class="sales-report-chart-label">{{ \Carbon\CarbonImmutable::parse($day->sale_date)->format('M j') }}</span>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
             <div class="table-scroll">
                 <table class="data-table sales-report-table">
                     <thead><tr><th>Date</th><th>Completed sales</th><th>Sales total</th><th>Gross profit</th></tr></thead>
@@ -224,6 +239,30 @@
                     reportMoney(day.sales_total),
                     reportMoney(day.gross_profit),
                 ], [2], 4);
+                const salesChart = document.querySelector('.sales-report-chart');
+                if (salesChart) {
+                    const maxSales = Math.max(1, ...data.dailySales.map((day) => Number(day.sales_total)));
+                    const chartFragment = document.createDocumentFragment();
+                    data.dailySales.forEach((day) => {
+                        const column = document.createElement('div');
+                        column.className = 'sales-report-chart-column';
+                        column.title = `${reportDate.format(new Date(`${day.sale_date}T00:00:00Z`))} · ${reportMoney(day.sales_total)}`;
+                        const value = document.createElement('span');
+                        value.className = 'sales-report-chart-value';
+                        value.textContent = Number(day.sales_total) > 0 ? `${(Number(day.sales_total) / 1000).toFixed(1)}k` : '';
+                        const track = document.createElement('div');
+                        track.className = 'sales-report-chart-track';
+                        const bar = document.createElement('span');
+                        bar.style.height = `${Math.round((Number(day.sales_total) / maxSales) * 100)}%`;
+                        track.append(bar);
+                        const label = document.createElement('span');
+                        label.className = 'sales-report-chart-label';
+                        label.textContent = reportDate.format(new Date(`${day.sale_date}T00:00:00Z`)).replace(/, \d{4}$/, '');
+                        column.append(value, track, label);
+                        chartFragment.append(column);
+                    });
+                    salesChart.replaceChildren(chartFragment);
+                }
                 reportCells(data.paymentBreakdown, '[data-report-rows="payments"]', 'No completed payments for this period.', (payment) => [
                     payment.method.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()),
                     reportCount.format(payment.payment_count),
