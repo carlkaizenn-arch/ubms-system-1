@@ -40,7 +40,7 @@
                                 0 <small>stocked units</small>
                             @endforelse
                         </td>
-                        <td><div class="inventory-actions"><a class="table-action" href="{{ $inventoryUrl }}">View stock</a>@if ($location->location_type === \App\Models\WarehouseLocation::TYPE_WAREHOUSE && auth()->user()->hasPermission('inventory.manage'))<a class="table-action" data-panel-load href="{{ route('inventory.warehouses.edit', $location) }}">Edit</a><a class="table-action" data-panel-load href="{{ route('inventory.transfers.create', ['source_location_id' => $location->id]) }}">Transfer stock</a>@endif</div></td>
+                        <td><div class="inventory-actions"><a class="table-action" href="{{ $inventoryUrl }}">View stock</a>@if ($location->location_type === \App\Models\WarehouseLocation::TYPE_WAREHOUSE && auth()->user()->hasPermission('inventory.manage'))<a class="table-action" data-panel-load href="{{ route('inventory.warehouses.edit', $location) }}">Edit</a><a class="table-action" data-panel-load data-panel-wide="true" href="{{ route('inventory.transfers.create', ['source_location_id' => $location->id]) }}">Transfer stock</a>@endif</div></td>
                     </tr>
                 @empty<tr><td class="table-empty" colspan="6">No stock locations match these filters.</td></tr>@endforelse
             </tbody></table></div>

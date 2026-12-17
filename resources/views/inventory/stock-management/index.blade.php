@@ -15,7 +15,7 @@
                     <a class="button button-secondary" data-panel-load href="{{ route('inventory.adjustments.create') }}">＋ Adjustment</a>
                 @endif
                 @if (auth()->user()->hasPermission('inventory.manage'))
-                    <a class="button button-primary" data-panel-load href="{{ route('inventory.transfers.create') }}">＋ Transfer</a>
+                    <a class="button button-primary" data-panel-load data-panel-wide="true" href="{{ route('inventory.transfers.create') }}">＋ Transfer</a>
                 @endif
             </div>
         </section>
@@ -67,7 +67,7 @@
                                 <a class="table-action" href="{{ route('inventory.products.show', $product) }}">View</a>
                                 @if (auth()->user()->hasPermission('inventory.adjust'))<a class="table-action" data-panel-load href="{{ route('inventory.adjustments.create', ['product_id' => $product->id, 'location_id' => $adjustmentLocation]) }}">Adjust</a>@endif
                                 @if (auth()->user()->hasPermission('inventory.manage'))
-                                    <a class="table-action" data-panel-load href="{{ route('inventory.transfers.create', ['product_id' => $product->id, 'source_location_id' => $sourceWarehouse]) }}">Transfer</a>
+                                    <a class="table-action" data-panel-load data-panel-wide="true" href="{{ route('inventory.transfers.create', ['product_id' => $product->id, 'source_location_id' => $sourceWarehouse]) }}">Transfer</a>
                                     <a class="table-action" href="{{ route('inventory.products.edit', $product) }}">Edit</a>
                                 @endif
                             </div></td>

@@ -1087,6 +1087,31 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .transfer-stock-readout span { color: #8190a6; font-size: 9px; }
 .transfer-stock-readout strong { color: #244365; font-size: 11px; overflow-wrap: anywhere; }
 .transfer-item-row > .table-action { min-height: 36px; display: inline-flex; align-items: center; padding: 0 4px; }
+.warehouse-page > .panel-dialog[data-panel-loader] { width: min(680px, calc(100vw - 32px)); max-width: calc(100vw - 24px); max-height: min(90dvh, 900px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 22px; border: 1px solid #e1e6ef; border-radius: 18px; box-shadow: 0 24px 64px rgba(20, 30, 55, .24); container-type: inline-size; }
+.warehouse-page > .panel-dialog[data-panel-loader]::backdrop { background: rgba(20, 24, 42, .54); backdrop-filter: blur(2px); }
+.warehouse-page > .panel-dialog[data-panel-loader].panel-dialog--wide { width: min(920px, calc(100vw - 32px)); max-height: min(92dvh, 960px); }
+.warehouse-page > .panel-dialog[data-panel-loader] [data-panel-content] { min-width: 0; }
+.warehouse-page > .panel-dialog[data-panel-loader] [data-panel-content] > h1 { margin: 0 0 16px; color: #17263f; font-size: clamp(20px, 2.2vw, 25px); line-height: 1.25; letter-spacing: -.35px; overflow-wrap: anywhere; }
+.warehouse-page > .panel-dialog[data-panel-loader] [data-panel-content] > form { min-width: 0; margin: 0; }
+.warehouse-page > .panel-dialog[data-panel-loader] > [data-panel-error]:not([hidden]) { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #f0cdd1; border-radius: 9px; color: #9b2f3a; background: #fff7f7; font-size: 12px; line-height: 1.45; }
+.warehouse-page > .panel-dialog[data-panel-loader] > [data-panel-close] { display: block; min-height: 40px; margin: 12px 0 0 auto; }
+.warehouse-page > .panel-dialog[data-panel-loader] .warehouse-transfer-meta { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.warehouse-page > .panel-dialog[data-panel-loader] .transfer-item-row { grid-template-columns: minmax(0, 1.35fr) minmax(100px, .8fr) minmax(115px, .9fr) minmax(110px, .8fr) auto; }
+.movement-details-dialog { width: min(720px, calc(100vw - 28px)); max-height: min(88dvh, 800px); overflow-x: hidden; overscroll-behavior: contain; padding: 22px; border: 1px solid #e1e6ef; border-radius: 18px; box-shadow: 0 24px 64px rgba(20, 30, 55, .24); }
+.movement-details-dialog .movement-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (max-width: 760px) {
+    .warehouse-page > .panel-dialog[data-panel-loader] .transfer-item-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .warehouse-page > .panel-dialog[data-panel-loader] .transfer-item-row > label:first-child { grid-column: 1 / -1; }
+    .warehouse-page > .panel-dialog[data-panel-loader] .transfer-item-row > .table-action { justify-self: start; }
+}
+@container (max-width: 460px) {
+    .warehouse-page > .panel-dialog[data-panel-loader] { padding: 16px; }
+    .warehouse-page > .panel-dialog[data-panel-loader] .warehouse-transfer-meta { grid-template-columns: minmax(0, 1fr); }
+    .warehouse-page > .panel-dialog[data-panel-loader] .transfer-item-row { grid-template-columns: minmax(0, 1fr); }
+    .warehouse-page > .panel-dialog[data-panel-loader] .transfer-item-row > label:first-child { grid-column: auto; }
+    .movement-details-dialog { padding: 16px; }
+    .movement-details-dialog .movement-detail-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .warehouse-workflow-note { padding: 11px 13px; border-left: 3px solid #4b96ee; border-radius: 5px; color: #52657f; background: #f0f6ff; font-size: 11px; line-height: 1.5; }
 .transfer-status-grid > article { min-height: 104px; }
 .transfer-actions { display: flex; flex-direction: column; gap: 13px; }
