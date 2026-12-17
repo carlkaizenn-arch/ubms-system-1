@@ -132,7 +132,8 @@ class DashboardBusinessOverviewTest extends TestCase
         $this->recordItem($sale, $product, 1, 0);
 
         $this->actingAs($admin)->get(route('dashboard'))->assertOk()
-            ->assertSee('Profit unavailable')->assertDontSee('Net profit')
+            ->assertSee('Profit unavailable')->assertSee('Net profit')->assertSee('Unavailable')
+            ->assertDontSee('<span class="dashboard-card-label">Net profit</span><strong>₱', false)
             ->assertViewHas('profit', fn (array $profit): bool => $profit['net'] === null && $profit['missing_costs'] === 1);
     }
 

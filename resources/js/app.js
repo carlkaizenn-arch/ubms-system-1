@@ -1,6 +1,9 @@
-const canvases = document.querySelectorAll('[data-analytics-chart]');
+window.initializeAnalyticsCharts = () => {
+    const canvases = [...document.querySelectorAll('[data-analytics-chart]')]
+        .filter(canvas => !canvas.dataset.chartInitialized);
+    if (canvases.length === 0) return;
 
-if (canvases.length > 0) {
+    for (const canvas of canvases) canvas.dataset.chartInitialized = 'loading';
     import('chart.js').then(({
         Chart, BarController, BarElement, CategoryScale, Legend, LinearScale,
         LineController, LineElement, PointElement, Tooltip,
@@ -37,6 +40,12 @@ if (canvases.length > 0) {
                     scales: { x: { ticks: { maxTicksLimit: 6, font: { size: 13 } } }, y: { ticks: { font: { size: 13 } } } },
                 },
             });
+            canvas.dataset.chartInitialized = 'true';
         }
-    }).catch(error => console.error('Unable to load analytics charts.', error));
-}
+    }).catch(error => {
+        for (const canvas of canvases) delete canvas.dataset.chartInitialized;
+        console.error('Unable to load analytics charts.', error);
+    });
+};
+
+window.initializeAnalyticsCharts();

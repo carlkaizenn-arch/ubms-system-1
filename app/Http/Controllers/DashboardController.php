@@ -5,8 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Employee;
 use App\Models\Product;
-use App\Models\Sale;
 use App\Models\ServiceJob;
+use App\Models\Sale;
 use App\Services\DashboardMetrics;
 use App\Support\AnalyticsSummaryCache;
 use App\Support\FinancePeriod;
@@ -37,11 +37,12 @@ class DashboardController extends Controller
             throw ValidationException::withMessages(['to' => 'Choose a range of five years or less.']);
         }
         $todayPeriod = FinancePeriod::resolve(['period' => 'today'], $businessTimezone);
+        $monthPeriod = FinancePeriod::resolve(['period' => 'month'], $businessTimezone);
         $driver = DB::connection()->getDriverName();
         $dashboardData = $this->cache->remember(
-            'dashboard-overview:v4',
+            'dashboard-overview:v5',
             implode('|', [$today, $businessTimezone, $driver, $admin, $canSeeSales, $canSeeAttendance, $period->preset, $period->from->toDateString(), $period->to->toDateString()]),
-            function () use ($today, $todayPeriod, $driver, $admin, $canSeeSales, $canSeeAttendance, $period, $metrics): array {
+            function () use ($today, $todayPeriod, $monthPeriod, $driver, $admin, $canSeeSales, $canSeeAttendance, $period, $metrics): array {
                 $data = [];
                 if ($admin) {
                     $data += $this->adminOverview() + ['pendingTasks' => $metrics->pendingTasks()];
@@ -65,6 +66,7 @@ class DashboardController extends Controller
                     $data += [
                         'todaySales' => $todaySales,
                         'salesTotal' => $salesByDate->sum(),
+                        'productRevenue' => $metrics->netProductRevenue($period),
                         'hasSales' => $salesByDate->isNotEmpty(),
                         'completedTransactions' => Sale::query()->where('status', 'completed')
                             ->whereBetween('completed_at', [$period->fromUtc(), $period->toUtc()])->count(),
@@ -80,10 +82,21 @@ class DashboardController extends Controller
                 }
                 if ($admin) {
                     $data['profit'] = $metrics->profit($period);
+                    $data['monthlyProfit'] = $metrics->profit($monthPeriod);
+                    $previousMonth = $monthPeriod->from->subMonthNoOverflow();
+                    $data['previousProfit'] = $metrics->profit(FinancePeriod::resolve([
+                        'period' => 'custom',
+                        'from' => $previousMonth->startOfMonth()->toDateString(),
+                        'to' => $previousMonth->endOfMonth()->toDateString(),
+                    ], $period->from->getTimezone()->getName()));
                 }
 
                 return $data;
             });
+
+        if ($admin) {
+            $dashboardData['insightCards'] = app(\App\Services\Analytics\PredictionReader::class)->cards($user);
+        }
 
         return view('dashboard', $dashboardData + compact('admin', 'canSeeSales', 'canSeeAttendance', 'period', 'today'));
     }

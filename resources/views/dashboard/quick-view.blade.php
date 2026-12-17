@@ -1,7 +1,31 @@
 <div data-dashboard-quick-view>
-    <h3>{{ ['sales' => "Today's sales", 'employees' => 'Active employees', 'products' => 'Active products', 'low-stock' => 'Low and out-of-stock products'][$card] }}</h3>
+    <h3>{{ ['sales' => "Today's sales", 'employees' => 'Active employees', 'products' => 'Active products', 'low-stock' => 'Low and out-of-stock products', 'profit' => 'Net profit details', 'jobs' => 'Open service jobs'][$card] }}</h3>
 
-    @if ($card === 'sales')
+    @if ($card === 'profit')
+        <p>Selected period: {{ $period->from->format('M j, Y') }} – {{ $period->to->format('M j, Y') }}</p>
+        @if ($profit['recorded'])
+            <dl class="dashboard-quick-totals">
+                <div><dt>Revenue before VAT</dt><dd>₱{{ number_format($profit['revenue'], 2) }}</dd></div>
+                <div><dt>Cost of goods sold</dt><dd>{{ $profit['cogs'] === null ? 'Unavailable' : '₱'.number_format($profit['cogs'], 2) }}</dd></div>
+                <div><dt>Approved expenses</dt><dd>₱{{ number_format($profit['expenses'], 2) }}</dd></div>
+                <div><dt>Net profit</dt><dd>{{ $profit['net'] === null ? 'Unavailable: missing product costs' : '₱'.number_format($profit['net'], 2) }}</dd></div>
+            </dl>
+            @if ($profit['missing_costs'] > 0)<p>Profit cannot be calculated accurately while {{ $profit['missing_costs'] }} product cost entries are missing or unconfirmed.</p>@endif
+        @else
+            <p class="empty-state compact">No sales or approved expenses for this period.</p>
+        @endif
+        <a class="button button-secondary" href="{{ route('finance.overview') }}">View finance</a>
+    @elseif ($card === 'jobs')
+        <p>{{ number_format($activeCount) }} active service jobs</p>
+        <div class="table-scroll"><table class="data-table"><thead><tr><th>Job</th><th>Customer</th><th>Type</th><th>Status</th><th>Details</th></tr></thead><tbody>
+            @forelse ($rows as $job)
+                <tr><td>{{ $job->job_number }}</td><td>{{ $job->customer?->name ?? '—' }}</td><td>{{ str($job->job_type)->headline() }}</td><td>{{ str($job->status)->replace('_', ' ')->headline() }}</td><td><a class="table-action" href="{{ route('services.show', $job) }}">View job</a></td></tr>
+            @empty
+                <tr><td colspan="5">No open service jobs.</td></tr>
+            @endforelse
+        </tbody></table></div>
+        <a class="button button-secondary" href="{{ route('services.index') }}">View all service jobs</a>
+    @elseif ($card === 'sales')
         <dl class="dashboard-quick-totals">
             <div><dt>Total sales today</dt><dd>₱{{ number_format((float) $totals->total, 2) }}</dd></div>
             <div><dt>Completed transactions</dt><dd>{{ number_format((int) $totals->transactions) }}</dd></div>

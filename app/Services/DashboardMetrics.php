@@ -62,6 +62,12 @@ class DashboardMetrics
             ->pluck('net_amount', 'method')->all();
     }
 
+    public function netProductRevenue(FinancePeriod $period): float
+    {
+        return round((float) Sale::query()->where('status', 'completed')->whereNull('service_job_id')
+            ->whereBetween('completed_at', [$period->fromUtc(), $period->toUtc()])->sum('total'), 2);
+    }
+
     public function topProducts(FinancePeriod $period): array
     {
         $name = 'COALESCE(products.name, sale_items.description)';

@@ -71,7 +71,7 @@ Route::middleware('auth')->group(function (): void {
 Route::middleware(['auth', 'permission:dashboard.view'])->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::get('/dashboard/quick-view/{card}', DashboardQuickViewController::class)
-        ->whereIn('card', ['sales', 'employees', 'low-stock', 'products'])->name('dashboard.quick-view');
+        ->whereIn('card', ['sales', 'employees', 'low-stock', 'products', 'profit', 'jobs'])->name('dashboard.quick-view');
 });
 
 Route::middleware(['auth', 'can:administer-ubms', 'permission:users.manage'])

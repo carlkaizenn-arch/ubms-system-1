@@ -114,6 +114,24 @@
     if (dashboardDialog) {
         const content = dashboardDialog.querySelector('[data-dashboard-dialog-content]');
         let currentRequest;
+        const loadInsight = async (url) => {
+            currentRequest?.abort();
+            const request = new AbortController();
+            currentRequest = request;
+            content.textContent = 'Loading predictive insights…';
+            try {
+                const response = await fetch(url, { signal: request.signal, headers: { Accept: 'text/html' } });
+                const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const main = page.querySelector('main');
+                if (!response.ok || !main) throw new Error('Predictive details could not be loaded.');
+                const heading = main.querySelector('.analytics-page-heading, .page-heading');
+                const panel = main.querySelector('.analytics-tab-panel');
+                if (!request.signal.aborted) content.replaceChildren(...[heading, panel].filter(Boolean));
+                window.initializeAnalyticsCharts?.();
+            } catch (error) {
+                if (!request.signal.aborted) content.textContent = error.message;
+            }
+        };
         const loadCard = async (url) => {
             currentRequest?.abort();
             const request = new AbortController();
@@ -133,7 +151,19 @@
         document.addEventListener('click', (event) => {
             const card = event.target.closest('[data-dashboard-card]');
             if (card) {
+                event.preventDefault();
                 if (!dashboardDialog.open) dashboardDialog.showModal();
+                if (card.hasAttribute('data-dashboard-period-card')) {
+                    const period = new URLSearchParams(new FormData(dashboardPeriod));
+                    const url = new URL(card.dataset.dashboardCard, location.origin);
+                    url.search = period;
+                    loadCard(url);
+                    return;
+                }
+                if (card.hasAttribute('data-dashboard-insight')) {
+                    loadInsight(card.dataset.dashboardCard);
+                    return;
+                }
                 loadCard(card.dataset.dashboardCard);
             }
             const page = event.target.closest('[data-dashboard-quick-page]');

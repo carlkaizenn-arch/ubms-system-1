@@ -7,6 +7,8 @@ use App\Models\Category;
 use App\Models\Employee;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\ServiceJob;
+use App\Services\DashboardMetrics;
 use App\Support\FinancePeriod;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -14,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 
 class DashboardQuickViewController extends Controller
 {
-    public function __invoke(Request $request, string $card): Response
+    public function __invoke(Request $request, DashboardMetrics $metrics, string $card): Response
     {
         $user = $request->user();
         $admin = $user->hasRole('administrator');
@@ -26,11 +28,37 @@ class DashboardQuickViewController extends Controller
             'sales' => $this->sales($period, ($admin || $user->hasRole('cashier')) && $user->hasPermission('sales.view')),
             'employees' => $this->employees($today, $admin && $user->hasPermission('employees.view') && $user->hasPermission('attendance.view')),
             'products', 'low-stock' => $this->products($request, $card === 'low-stock', $admin && $user->hasPermission('inventory.view')),
+            'profit' => $this->profit($metrics, $user->hasRole('administrator') && $user->hasPermission('finance.view')),
+            'jobs' => $this->jobs($user->hasRole('administrator') && $user->hasPermission('services.view')),
             default => abort(404),
         };
 
         return response()->view('dashboard.quick-view', $data + compact('card', 'timezone'))
             ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function profit(DashboardMetrics $metrics, bool $allowed): array
+    {
+        abort_unless($allowed, 403);
+        $period = FinancePeriod::resolve(request()->query(), (string) config('app.business_timezone'));
+
+        return [
+            'profit' => $metrics->profit($period),
+            'period' => $period,
+            'previousProfit' => null,
+            'rows' => collect(),
+        ];
+    }
+
+    private function jobs(bool $allowed): array
+    {
+        abort_unless($allowed, 403);
+        $jobs = ServiceJob::query()->whereNotIn('status', ['completed', 'released', 'cancelled']);
+
+        return [
+            'activeCount' => (clone $jobs)->count(),
+            'rows' => $jobs->with('customer:id,name')->latest()->paginate(12),
+        ];
     }
 
     private function sales(FinancePeriod $period, bool $allowed): array

@@ -3,6 +3,7 @@
 @section('title', 'Dashboard')
 
 @section('content')
+    @vite('resources/js/app.js')
     <section class="welcome-banner">
         <div>
             <h1>Welcome back, {{ auth()->user()->name }}.</h1>
@@ -39,12 +40,33 @@
             <span class="stat-icon" aria-hidden="true">♙</span>
             <span><span class="dashboard-card-label">Active employees</span><strong>{{ number_format($activeEmployees) }}</strong><small>On the active employee roster</small></span>
         </button>
+        <button type="button" class="stat-card stat-blue dashboard-card-button" data-dashboard-card="{{ route('dashboard.quick-view', 'profit') }}" data-dashboard-period-card aria-haspopup="dialog">
+            <span class="stat-icon" aria-hidden="true">₱</span>
+            <span><span class="dashboard-card-label">Net profit</span><strong>{{ $profit['net'] === null ? 'Unavailable' : '₱'.number_format($profit['net'], 2) }}</strong><small>{{ $profit['missing_costs'] > 0 ? 'Missing product costs' : 'Selected period' }}</small></span>
+        </button>
+        @if ($admin && $canSeeSales)
+        <button type="button" class="stat-card stat-purple dashboard-card-button" data-dashboard-card="{{ route('dashboard.quick-view', 'jobs') }}" aria-haspopup="dialog">
+            <span class="stat-icon" aria-hidden="true">⌕</span>
+            <span><span class="dashboard-card-label">Open service jobs</span><strong>{{ number_format($openJobs) }}</strong><small>Awaiting completion or release</small></span>
+        </button>
+        @endif
         @endif
     </section>
     @endif
 
     @if ($admin)
-        <x-analytics.cards />
+        @php
+            $salesInsight = $insightCards->get('revenue_28d');
+            $stockInsight = $insightCards->get('stockout_alert_count');
+            $cashInsight = $insightCards->get('cash_flow_30d');
+            $riskInsight = $insightCards->get('late_risk_count');
+        @endphp
+        <div class="dashboard-insight-row" aria-label="Smart business insights">
+            <button type="button" class="dashboard-insight-card" data-dashboard-card="{{ route('analytics.index', ['tab' => 'sales']) }}" data-dashboard-insight="sales" aria-haspopup="dialog"><span>Sales forecast</span><strong>{{ $salesInsight ? '₱'.number_format((float) $salesInsight->predicted_value, 2) : 'Not generated yet' }}</strong><small>Existing 28-day forecast · select for trend detail</small></button>
+            <button type="button" class="dashboard-insight-card" data-dashboard-card="{{ route('analytics.index', ['tab' => 'inventory']) }}" data-dashboard-insight="inventory" aria-haspopup="dialog"><span>Stock depletion</span><strong>{{ $stockInsight ? number_format((int) $stockInsight->predicted_value).' items' : 'Not generated yet' }}</strong><small>Existing stockout alerts and reorder predictions</small></button>
+            <button type="button" class="dashboard-insight-card" data-dashboard-card="{{ route('analytics.index', ['tab' => 'money']) }}" data-dashboard-insight="money" aria-haspopup="dialog"><span>Cash flow warning</span><strong>{{ $cashInsight ? ($cashInsight->predicted_value < 0 ? 'Shortfall projected' : 'No shortfall projected') : 'Not generated yet' }}</strong><small>{{ $riskInsight ? number_format((int) $riskInsight->predicted_value).' late-payment risks' : 'Cash flow and payment risk' }}</small></button>
+            <button type="button" class="dashboard-insight-card" data-dashboard-card="{{ route('analytics.index', ['tab' => 'service-jobs']) }}" data-dashboard-insight="service-jobs" aria-haspopup="dialog"><span>Smart recommendations</span><strong>View available insights</strong><small>Demand, stock and service predictions</small></button>
+        </div>
     @endif
 
     @if ($canSeeSales || $admin)
@@ -66,7 +88,44 @@
         </section>
     @endif
 
-    <section class="dashboard-grid" data-dashboard-figures>
+    <section data-dashboard-figures>
+    @if ($canSeeSales)
+        <section class="dashboard-performance-layout {{ $admin ? '' : 'dashboard-sales-only' }}" aria-label="Business performance charts">
+            <article class="panel dashboard-trend-panel">
+                <div class="dashboard-chart-heading"><div><h2>Sales overview</h2><p>{{ $salesBucketLabel }} sales · {{ $period->from->format('M j') }}–{{ $period->to->format('M j') }}</p></div><div class="dashboard-chart-legend"><span>Sales</span></div></div>
+                @if ($hasSales)
+                    <div class="dashboard-chart-total"><strong>₱{{ number_format((float) $salesTotal, 2) }}</strong><span>{{ number_format($completedTransactions) }} completed sales</span></div>
+                    <div class="dashboard-main-chart" role="img" aria-label="{{ $salesBucketLabel }} completed sales for selected period">
+                        @foreach ($dailySales as $day)
+                            @php $height = $maxDailySales > 0 ? (int) round(($day['total'] / $maxDailySales) * 100) : 0; @endphp
+                            <div class="dashboard-main-chart-column" title="{{ $day['date'] }} · ₱{{ number_format($day['total'], 2) }}"><span class="dashboard-main-chart-value">{{ $day['total'] > 0 ? number_format($day['total'] / 1000, 1).'k' : '' }}</span><div class="dashboard-main-chart-track"><span style="height: {{ $height }}%"></span></div><span class="dashboard-main-chart-label">{{ $day['label'] }}</span></div>
+                        @endforeach
+                    </div>
+                @else
+                    <div class="empty-state compact">No completed sales for this period.</div>
+                @endif
+            </article>
+            @if ($admin)
+            <div class="dashboard-financial-stack">
+                <button type="button" class="panel dashboard-financial-card dashboard-card-button" data-dashboard-card="{{ route('dashboard.quick-view', 'profit') }}" data-dashboard-period-card aria-haspopup="dialog">
+                    <span class="dashboard-financial-heading">Revenue breakdown <span>→</span></span>
+                    <strong>₱{{ number_format((float) $salesTotal, 2) }}</strong>
+                    <span class="dashboard-financial-caption">Products and service revenue · selected period</span>
+                    <span class="dashboard-donut" style="--product-share: {{ $salesTotal > 0 ? max(0, min(100, $productRevenue / $salesTotal * 100)) : 0 }}%"><span><strong>{{ $salesTotal > 0 ? number_format($productRevenue / $salesTotal * 100, 0) : '0' }}%</strong><small>products</small></span></span>
+                    <span class="dashboard-donut-legend"><i></i> Product sales <i class="service-key"></i> Service revenue</span>
+                </button>
+                <button type="button" class="panel dashboard-financial-card dashboard-card-button" data-dashboard-card="{{ route('dashboard.quick-view', 'profit') }}" data-dashboard-period-card aria-haspopup="dialog">
+                    <span class="dashboard-financial-heading">Monthly earnings <span>→</span></span>
+                    <strong>{{ $monthlyProfit['net'] === null ? 'Unavailable' : '₱'.number_format($monthlyProfit['net'], 2) }}</strong>
+                    <span class="dashboard-financial-caption">{{ $monthlyProfit['missing_costs'] > 0 ? 'Cost data needed for accurate profit' : 'Net profit · this month' }}</span>
+                    <span class="dashboard-financial-change {{ $monthlyProfit['net'] !== null && $previousProfit['net'] !== null && $monthlyProfit['net'] >= $previousProfit['net'] ? 'is-positive' : 'is-negative' }}">{{ $monthlyProfit['net'] === null || $previousProfit['net'] === null || $previousProfit['net'] == 0 ? 'Comparison unavailable' : number_format(abs(($monthlyProfit['net'] - $previousProfit['net']) / abs($previousProfit['net']) * 100), 1).'% vs previous month' }}</span>
+                </button>
+            </div>
+            @endif
+        </section>
+    @endif
+
+    <section class="dashboard-grid">
         @if ($admin)
             <article class="panel sales-panel">
                 <div class="panel-heading"><h2>Pending tasks</h2></div>
@@ -170,32 +229,6 @@
             </article>
         @endif
 
-        @if ($canSeeSales)
-        <article class="panel sales-panel">
-            <div class="panel-heading">
-                <div><h2>Sales activity</h2><p class="dashboard-panel-caption">Completed sales · {{ $period->from->format('M j') }}–{{ $period->to->format('M j') }}</p></div>
-                @if (auth()->user()->hasPermission('reports.view'))
-                    <a class="panel-link" href="{{ route('reports.sales', ['from' => $period->from->toDateString(), 'to' => $period->to->toDateString()]) }}">View report <span aria-hidden="true">→</span></a>
-                @endif
-            </div>
-            @if ($hasSales)
-            <div class="chart-summary"><strong>₱{{ number_format((float) $salesTotal, 2) }}</strong><span>{{ number_format($completedTransactions) }} completed transactions</span></div>
-            <div class="bar-chart dashboard-period-chart" role="img" aria-label="{{ $salesBucketLabel }} completed sales for the selected period">
-                @foreach ($dailySales as $day)
-                    @php $height = $maxDailySales > 0 ? (int) round(($day['total'] / $maxDailySales) * 100) : 0; @endphp
-                    <div class="bar-group" title="{{ $day['date'] }}: ₱{{ number_format($day['total'], 2) }}">
-                        <span class="bar-value">{{ $day['total'] > 0 ? number_format($day['total'] / 1000, 1).'k' : '' }}</span>
-                        <div class="bar-track"><span class="bar-fill" style="height: {{ $height }}%"></span></div>
-                        <span class="bar-label">{{ $day['label'] }}</span>
-                    </div>
-                @endforeach
-            </div>
-            @else
-                <div class="empty-state compact">No completed sales for this period.</div>
-            @endif
-        </article>
-        @endif
-
         @if ($admin)
         <article class="panel stock-panel">
             <div class="panel-heading">
@@ -252,6 +285,7 @@
             @endforelse
         </article>
         @endif
+    </section>
     </section>
 
     @if ($canSeeSales || $admin)

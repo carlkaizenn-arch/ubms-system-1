@@ -39,7 +39,7 @@ class PredictiveAnalyticsTest extends TestCase
             ]);
         }
 
-        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('Not enough data yet');
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('Not generated yet');
         $this->assertDatabaseEmpty('predictions');
         $this->artisan('analytics:generate')->assertSuccessful();
         $this->travel(11)->seconds();
