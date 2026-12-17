@@ -31,11 +31,11 @@ class PurchaseOrderTaxTest extends TestCase
 
         $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
             'supplier_id' => $supplier->id,
+            'tax_type' => 'vat_exclusive',
             'discount_amount' => '100.00',
             'items' => [[
                 'product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '10000.00',
-                'discount_amount' => '200.00', 'tax_classification' => 'standard_vat',
-                'tax_rate' => '12.00', 'price_includes_tax' => '0',
+                'discount_amount' => '200.00',
             ]],
         ])->assertRedirect();
 
@@ -88,6 +88,34 @@ class PurchaseOrderTaxTest extends TestCase
         $this->assertSame('100.00', $nonVat->total);
     }
 
+    public function test_vat_exempt_and_zero_rated_types_keep_distinct_purchase_bases(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $supplier = $this->vatSupplier();
+        $exemptProduct = $this->product('VAT-EXEMPT-TYPE');
+        $zeroProduct = $this->product('ZERO-RATED-TYPE');
+
+        $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
+            'supplier_id' => $supplier->id,
+            'tax_type' => 'vat_exempt',
+            'items' => [['product_id' => $exemptProduct->id, 'quantity' => '1', 'unit_cost' => '50.00']],
+        ])->assertRedirect();
+        $exempt = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $this->assertSame('50.00', $exempt->vat_exempt_amount);
+        $this->assertSame('0.00', $exempt->tax_amount);
+        $this->assertSame('50.00', $exempt->total);
+
+        $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
+            'supplier_id' => $supplier->id,
+            'tax_type' => 'zero_rated',
+            'items' => [['product_id' => $zeroProduct->id, 'quantity' => '1', 'unit_cost' => '100.00']],
+        ])->assertRedirect();
+        $zeroRated = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $this->assertSame('100.00', $zeroRated->zero_rated_amount);
+        $this->assertSame('0.00', $zeroRated->tax_amount);
+        $this->assertSame('100.00', $zeroRated->total);
+    }
+
     public function test_inclusive_vat_is_extracted_without_adding_vat_twice(): void
     {
         $administrator = $this->userWithRole('administrator');
@@ -96,9 +124,9 @@ class PurchaseOrderTaxTest extends TestCase
 
         $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
             'supplier_id' => $supplier->id,
+            'tax_type' => 'vat_inclusive',
             'items' => [[
                 'product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '10000.00',
-                'tax_classification' => 'standard_vat', 'tax_rate' => '12.00', 'price_includes_tax' => '1',
             ]],
         ])->assertRedirect();
 
@@ -139,9 +167,10 @@ class PurchaseOrderTaxTest extends TestCase
 
         $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
             'supplier_id' => $supplier->id,
+            'tax_type' => 'vat_exclusive',
             'items' => [
-                ['product_id' => $taxable->id, 'quantity' => '1', 'unit_cost' => '100.00', 'tax_classification' => 'standard_vat', 'tax_rate' => '12.00', 'price_includes_tax' => '0'],
-                ['product_id' => $exempt->id, 'quantity' => '1', 'unit_cost' => '50.00', 'tax_classification' => 'vat_exempt', 'tax_rate' => '0', 'price_includes_tax' => '0'],
+                ['product_id' => $taxable->id, 'quantity' => '1', 'unit_cost' => '100.00'],
+                ['product_id' => $exempt->id, 'quantity' => '1', 'unit_cost' => '50.00', 'tax_classification' => 'vat_exempt'],
             ],
         ])->assertRedirect();
 
@@ -160,16 +189,16 @@ class PurchaseOrderTaxTest extends TestCase
 
         $this->actingAs($administrator)->from(route('purchasing.orders.create'))->post(route('purchasing.orders.store'), [
             'supplier_id' => $supplier->id,
+            'tax_type' => 'vat_exclusive',
             'items' => [[
                 'product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '100.00',
-                'tax_classification' => 'standard_vat', 'tax_rate' => '12.00', 'price_includes_tax' => '0',
             ]],
-        ])->assertRedirect(route('purchasing.orders.create'))->assertSessionHasErrors('items.0.tax_classification');
+        ])->assertRedirect(route('purchasing.orders.create'))->assertSessionHasErrors('tax_type');
 
         $this->assertDatabaseCount('purchase_orders', 0);
     }
 
-    public function test_procurement_user_cannot_override_purchase_tax_settings(): void
+    public function test_procurement_user_can_select_tax_type_but_cannot_override_item_classification(): void
     {
         $procurementOfficer = $this->userWithRole('procurement_officer');
         $supplier = $this->vatSupplier();
@@ -178,12 +207,11 @@ class PurchaseOrderTaxTest extends TestCase
         $this->actingAs($procurementOfficer)->from(route('purchasing.orders.create'))->post(route('purchasing.orders.store'), [
             'supplier_id' => $supplier->id,
             'tax_type' => 'vat_inclusive',
-            'allow_vat' => '0',
             'items' => [['product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '100.00', 'tax_classification' => 'vat_exempt']],
-        ])->assertRedirect(route('purchasing.orders.create'))->assertSessionHasErrors(['tax_type', 'allow_vat', 'items.0.tax_classification']);
+        ])->assertRedirect(route('purchasing.orders.create'))->assertSessionHasErrors(['items.0.tax_classification']);
     }
 
-    public function test_purchase_order_form_shows_a_simple_tax_type_and_collapsed_advanced_settings(): void
+    public function test_purchase_order_form_shows_tax_types_without_advanced_tax_controls(): void
     {
         $administrator = $this->userWithRole('administrator');
         $this->vatSupplier();
@@ -192,10 +220,29 @@ class PurchaseOrderTaxTest extends TestCase
         $this->actingAs($administrator)->get(route('purchasing.orders.create'))
             ->assertOk()
             ->assertSee('Tax type')
-            ->assertSee('VAT exclusive')
-            ->assertSee('VAT inclusive')
-            ->assertSee('Advanced tax settings')
-            ->assertDontSee('name="allow_vat"', false);
+            ->assertSee('VAT Exclusive')
+            ->assertSee('VAT Inclusive')
+            ->assertSee('VAT Exempt')
+            ->assertSee('Zero-Rated')
+            ->assertSee('Item tax override')
+            ->assertDontSee('Advanced tax settings')
+            ->assertDontSee('name="allow_vat"', false)
+            ->assertDontSee('Tax rate (%)')
+            ->assertDontSee('Unit cost pricing');
+    }
+
+    public function test_purchase_order_requires_a_tax_type_on_the_server(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $supplier = $this->vatSupplier();
+        $product = $this->product('REQUIRED-TAX-TYPE');
+
+        $this->actingAs($administrator)->from(route('purchasing.orders.create'))->post(route('purchasing.orders.store'), [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '100.00']],
+        ])->assertRedirect(route('purchasing.orders.create'))->assertSessionHasErrors('tax_type');
+
+        $this->assertDatabaseCount('purchase_orders', 0);
     }
 
     public function test_admin_can_change_the_default_standard_rate_and_audit_it(): void

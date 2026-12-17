@@ -63,6 +63,7 @@ class PurchasingWorkflowTest extends TestCase
         $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
             'submission_key' => $key,
             'supplier_id' => $supplier->id,
+            'tax_type' => 'vat_exclusive',
             'intent' => 'submit',
             'items' => [['product_id' => $product->id, 'quantity' => '2', 'unit_cost' => '100.00']],
         ])->assertRedirect(route('purchasing.orders.show', $order));
@@ -275,6 +276,7 @@ class PurchasingWorkflowTest extends TestCase
     {
         $this->actingAs($user)->post(route('purchasing.orders.store'), [
             'supplier_id' => $supplier->id,
+            'tax_type' => 'non_vat',
             'items' => [['product_id' => $product->id, 'quantity' => (string) $quantity, 'unit_cost' => $unitCost]],
         ])->assertRedirect();
 

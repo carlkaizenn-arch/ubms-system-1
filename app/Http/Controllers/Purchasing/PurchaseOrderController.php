@@ -153,7 +153,7 @@ class PurchaseOrderController extends Controller
                 ->where('is_active', true)
                 ->where('tracks_inventory', true)
                 ->orderBy('name')
-                ->get(['id', 'sku', 'name', 'purchase_price', 'purchase_tax_classification', 'purchase_tax_rate', 'purchase_price_includes_tax']),
+                ->get(['id', 'sku', 'name', 'purchase_price']),
             'standardVatRate' => SystemSetting::purchaseStandardVatRate(),
             'canOverridePurchaseTax' => $request->user()->hasPermission('settings.manage'),
         ]);
@@ -171,19 +171,16 @@ class PurchaseOrderController extends Controller
             'receiving_location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
             'payment_terms_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
             'discount_amount' => ['nullable', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
-            'tax_type' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', Rule::in(['non_vat', 'vat_exclusive', 'vat_inclusive'])],
-            'allow_vat' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', 'in:0,1'],
+            'tax_type' => ['required', Rule::in(['non_vat', 'vat_inclusive', 'vat_exclusive', 'vat_exempt', 'zero_rated'])],
             'intent' => ['nullable', Rule::in(['draft', 'submit'])],
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1', 'max:40'],
-            'items.*' => ['required', 'array:product_id,quantity,unit_cost,discount_amount,tax_classification,tax_rate,price_includes_tax'],
+            'items.*' => ['required', 'array:product_id,quantity,unit_cost,discount_amount,tax_classification'],
             'items.*.product_id' => ['required', 'integer', 'distinct', 'exists:products,id'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3'],
             'items.*.unit_cost' => ['required', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
             'items.*.discount_amount' => ['nullable', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
             'items.*.tax_classification' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', Rule::in(PurchaseTaxCalculator::CLASSIFICATIONS)],
-            'items.*.tax_rate' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
-            'items.*.price_includes_tax' => [Rule::prohibitedIf(! $canOverrideTax), 'nullable', 'boolean'],
         ]);
 
         $existingOrder = isset($validated['submission_key'])
@@ -225,10 +222,13 @@ class PurchaseOrderController extends Controller
             }
 
             $standardVatRate = SystemSetting::purchaseStandardVatRate();
-            $taxType = ($canOverrideTax ? ($validated['tax_type'] ?? null) : null) ?? ($supplier->default_tax_classification === 'standard_vat'
-                ? ($supplier->default_pricing_mode === 'inclusive' ? 'vat_inclusive' : 'vat_exclusive')
-                : 'non_vat');
-            $allowVat = $taxType !== 'non_vat';
+            $taxType = $validated['tax_type'];
+            $defaultClassification = match ($taxType) {
+                'vat_inclusive', 'vat_exclusive' => 'standard_vat',
+                'vat_exempt' => 'vat_exempt',
+                'zero_rated' => 'zero_rated',
+                default => 'non_vat',
+            };
             $lines = [];
             $discountableNetCents = 0;
 
@@ -248,43 +248,24 @@ class PurchaseOrderController extends Controller
                 );
                 $quantityMilliUnits = (int) round((float) $item['quantity'] * 1000);
                 $unitCostCents = (int) round((float) $item['unit_cost'] * 100);
-                $productClassification = $product->purchase_tax_classification;
                 $classification = $canOverrideTax && ! empty($item['tax_classification'])
                     ? $item['tax_classification']
-                    : (in_array($productClassification, ['zero_rated', 'vat_exempt'], true)
-                        ? $productClassification
-                        : (! $canOverrideTax && in_array($supplier->default_tax_classification, ['zero_rated', 'vat_exempt'], true)
-                            ? $supplier->default_tax_classification
-                            : ($allowVat ? 'standard_vat' : 'non_vat')));
-                $taxRate = $canOverrideTax && isset($item['tax_rate']) && $item['tax_rate'] !== ''
-                    ? (float) $item['tax_rate']
-                    : (float) ($product->purchase_tax_rate ?? SystemSetting::purchaseStandardVatRate());
-                if ($canOverrideTax && $classification !== 'standard_vat') {
-                    $taxRate = 0.0;
-                }
-                if ($canOverrideTax && $classification === 'standard_vat' && $taxRate <= 0) {
-                    throw ValidationException::withMessages([
-                        "items.{$index}.tax_rate" => 'Standard VAT lines need a positive rate. Set the rate or use the configured standard VAT rate.',
-                    ]);
-                }
+                    : $defaultClassification;
+                $taxRate = $classification === 'standard_vat' ? (float) SystemSetting::purchaseStandardVatRate() : 0.0;
                 if ($classification === 'standard_vat' && ! $supplier->vat_registered) {
                     throw ValidationException::withMessages([
-                        "items.{$index}.tax_classification" => 'This supplier is not marked VAT registered. Review the supplier profile before applying VAT treatment.',
+                        'tax_type' => 'This supplier is not marked VAT registered. Review the supplier profile or choose the tax type shown on its quotation.',
                     ]);
                 }
                 if ($classification === 'zero_rated' && ! $supplier->vat_registered) {
                     throw ValidationException::withMessages([
-                        "items.{$index}.tax_classification" => 'Zero-rated treatment requires a VAT-registered supplier.',
+                        'tax_type' => 'Zero-rated treatment requires a VAT-registered supplier.',
                     ]);
                 }
-                if ($classification !== 'standard_vat') {
-                    $taxRate = 0.0;
-                }
-                $priceIncludesTax = $canOverrideTax && array_key_exists('price_includes_tax', $item) && $item['price_includes_tax'] !== ''
-                    ? (bool) $item['price_includes_tax']
-                    : ($taxType === 'vat_inclusive');
+                $priceIncludesTax = $taxType === 'vat_inclusive';
                 $rateBasisPoints = (int) round($taxRate * 100);
-                $base = $taxCalculator->calculateLine($quantityMilliUnits, $unitCostCents, 0, $classification, $rateBasisPoints, $priceIncludesTax, $allowVat);
+                $lineAllowsVat = $classification === 'standard_vat';
+                $base = $taxCalculator->calculateLine($quantityMilliUnits, $unitCostCents, 0, $classification, $rateBasisPoints, $priceIncludesTax, $lineAllowsVat);
                 $lineDiscountCents = (int) round((float) ($item['discount_amount'] ?? 0) * 100);
                 if ($lineDiscountCents > $base['discount_limit_cents']) {
                     throw ValidationException::withMessages([
@@ -300,10 +281,13 @@ class PurchaseOrderController extends Controller
                     'tax_rate' => $taxRate,
                     'rate_basis_points' => $rateBasisPoints,
                     'price_includes_tax' => $priceIncludesTax,
+                    'allow_vat' => $lineAllowsVat,
                     'base' => $base,
                     'line_discount_cents' => $lineDiscountCents,
                 ];
             }
+
+            $allowVat = collect($lines)->contains(fn (array $line): bool => $line['allow_vat']);
 
             $orderDiscountCents = (int) round((float) ($validated['discount_amount'] ?? 0) * 100);
             if (collect($lines)->sum(fn (array $line): int => $line['base']['net_before_discount_cents']) > PurchaseTaxCalculator::MAX_CENTS) {
@@ -330,7 +314,7 @@ class PurchaseOrderController extends Controller
                     $line['classification'],
                     $line['rate_basis_points'],
                     $line['price_includes_tax'],
-                    $allowVat,
+                    $line['allow_vat'],
                 );
                 $lineTaxSnapshots[] = $line + ['calculated' => $calculated];
             }
@@ -342,7 +326,7 @@ class PurchaseOrderController extends Controller
                 'tax_cents' => $line['calculated']['tax_cents'],
                 'total_cents' => $line['calculated']['total_cents'],
                 'classification' => $line['classification'],
-                'taxable' => $allowVat && $line['classification'] === 'standard_vat',
+                'taxable' => $line['allow_vat'],
             ], $lineTaxSnapshots);
             $summary = $taxCalculator->summarize($summaryLines);
             $subtotalCents = $summary['subtotal_cents'];

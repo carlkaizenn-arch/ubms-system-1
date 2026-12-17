@@ -33,6 +33,7 @@ class PurchaseOrderReceivingTest extends TestCase
 
         $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
             'supplier_id' => $supplier->id,
+            'tax_type' => 'non_vat',
             'expected_at' => today()->addDays(3)->toDateString(),
             'items' => [
                 ['product_id' => $product->id, 'quantity' => '3', 'unit_cost' => '120.50'],
@@ -229,6 +230,7 @@ class PurchaseOrderReceivingTest extends TestCase
     {
         $this->actingAs($user)->post(route('purchasing.orders.store'), [
             'supplier_id' => $supplier->id,
+            'tax_type' => 'non_vat',
             'items' => [
                 ['product_id' => $product->id, 'quantity' => (string) $quantity, 'unit_cost' => '100'],
             ],
