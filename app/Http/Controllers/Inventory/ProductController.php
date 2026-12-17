@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\InventoryMovement;
 use App\Models\Product;
+use App\Models\ServicePartUsed;
 use App\Models\Unit;
 use App\Models\WarehouseLocation;
 use App\Services\Images\ProductImageOptimizer;
@@ -245,6 +247,36 @@ class ProductController extends Controller
                 ->orderBy('location_type')
                 ->orderBy('name')
                 ->get(),
+        ]);
+    }
+
+    public function quickView(Product $product): View
+    {
+        $product->load([
+            'category:id,name',
+            'brand:id,name',
+            'unit:id,name,abbreviation',
+            'inventoryBalances.location:id,code,name,location_type',
+        ]);
+        $movements = InventoryMovement::query()
+            ->where('product_id', $product->id)
+            ->with(['fromLocation:id,name', 'toLocation:id,name', 'performedBy:id,name'])
+            ->latest('created_at')
+            ->latest('id')
+            ->limit(8)
+            ->get();
+        $reservedByLocation = ServicePartUsed::query()
+            ->where('product_id', $product->id)
+            ->whereNull('inventory_movement_id')
+            ->whereNull('removed_at')
+            ->selectRaw('warehouse_location_id, SUM(quantity) as reserved_quantity')
+            ->groupBy('warehouse_location_id')
+            ->pluck('reserved_quantity', 'warehouse_location_id');
+
+        return view('inventory.products.quick-view', [
+            'product' => $product,
+            'movements' => $movements,
+            'reservedByLocation' => $reservedByLocation,
         ]);
     }
 

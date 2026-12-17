@@ -34,6 +34,15 @@
                 @csrf
                 <label>Action<select name="action"><option value="void">Void sale</option><option value="refund">Record full refund</option></select></label>
                 <label>Reason<textarea name="reason" maxlength="500" required></textarea></label>
+                @if ($sale->items->contains(fn ($item) => $item->item_type === 'product'))
+                    <fieldset class="sale-restock-select">
+                        <legend>Return these items to sellable stock</legend>
+                        <p>Only check products that were inspected and approved as sellable. Unchecked items will not be added back to stock.</p>
+                        @foreach ($sale->items->where('item_type', 'product') as $item)
+                            <label><input type="checkbox" name="restock_product_ids[]" value="{{ $item->product_id }}"><span>{{ $item->description }} · {{ number_format((float) $item->quantity, 3) }} {{ $item->product?->unit?->abbreviation }}</span></label>
+                        @endforeach
+                    </fieldset>
+                @endif
                 <p>Complete any e-wallet, card, or bank reversal with the provider before recording the refund.</p>
                 <button class="button button-primary" type="submit">Confirm reversal</button>
                 <button class="button button-secondary" type="button" data-panel-close>Cancel</button>

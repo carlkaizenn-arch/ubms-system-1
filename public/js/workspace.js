@@ -597,6 +597,44 @@
 
     const pendingForms = new WeakSet();
     document.addEventListener('click', async (event) => {
+        const stockSummary = event.target.closest('[data-stock-summary]');
+        if (stockSummary) {
+            event.preventDefault();
+            const region = stockSummary.closest('[data-panel-region]');
+            const drawer = region?.querySelector('[data-stock-drawer]');
+            const content = drawer?.querySelector('[data-stock-drawer-content]');
+            const template = region?.querySelector('template[data-stock-summary-template]');
+            if (drawer && content && template) {
+                content.replaceChildren(template.content.cloneNode(true));
+                drawer.showModal();
+            }
+            return;
+        }
+
+        const stockDetail = event.target.closest('a[data-stock-detail]');
+        if (stockDetail && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+            event.preventDefault();
+            const region = stockDetail.closest('[data-panel-region]');
+            const drawer = region?.querySelector('[data-stock-drawer]');
+            const content = drawer?.querySelector('[data-stock-drawer-content]');
+            if (!drawer || !content) return;
+            drawer.showModal();
+            drawer.setAttribute('aria-busy', 'true');
+            content.textContent = 'Loading product details…';
+            try {
+                const response = await fetch(stockDetail.href, { headers: { Accept: 'text/html' } });
+                const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const detail = page.querySelector('[data-stock-detail-fragment]');
+                if (!response.ok || !detail) throw new Error('Product details could not be loaded.');
+                content.replaceChildren(detail);
+            } catch (error) {
+                content.textContent = error.message;
+            } finally {
+                drawer.removeAttribute('aria-busy');
+            }
+            return;
+        }
+
         const open = event.target.closest('[data-panel-open]');
         if (open) {
             document.getElementById(open.dataset.panelOpen)?.showModal();
@@ -613,6 +651,7 @@
         }
         event.preventDefault();
         const region = link.closest('[data-panel-region]');
+        link.closest('[data-stock-drawer]')?.close();
         const dialog = region.querySelector('dialog[data-panel-loader]');
         if (dialog.open) {
             return;

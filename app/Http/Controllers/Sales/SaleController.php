@@ -459,7 +459,7 @@ class SaleController extends Controller
 
     public function show(Sale $sale): View
     {
-        $sale->load(['customer', 'cashier', 'serviceJob', 'items.product', 'payments.receivedBy']);
+        $sale->load(['customer', 'cashier', 'serviceJob', 'items.product.unit', 'payments.receivedBy']);
         $amountPaidCents = (int) round((float) $sale->payments
             ->where('status', 'completed')
             ->sum(fn (Payment $payment): float => (float) $payment->amount) * 100);
@@ -480,6 +480,15 @@ class SaleController extends Controller
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:500'],
             'action' => ['required', Rule::in(['void', 'refund'])],
+            'restock_product_ids' => ['sometimes', 'array', 'max:40'],
+            'restock_product_ids.*' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists('sale_items', 'product_id')->where(fn ($query) => $query
+                    ->where('sale_id', $sale->id)
+                    ->where('item_type', 'product')),
+            ],
         ]);
 
         DB::transaction(function () use ($request, $sale, $ledger, $data): void {
@@ -487,14 +496,26 @@ class SaleController extends Controller
             if ($sale->status !== 'completed' || $sale->checkout_token === null || $sale->service_job_id !== null) {
                 throw ValidationException::withMessages(['reason' => 'Only a completed POS sale can be reversed here.']);
             }
+            $restockProductIds = collect($data['restock_product_ids'] ?? [])->map(fn ($id): int => (int) $id)->all();
+            $sellableProductIds = SaleItem::query()
+                ->where('sale_id', $sale->id)
+                ->where('item_type', 'product')
+                ->whereIn('product_id', $restockProductIds)
+                ->pluck('product_id')
+                ->all();
+            if (array_diff($restockProductIds, $sellableProductIds) !== []) {
+                throw ValidationException::withMessages(['restock_product_ids' => 'Only products on this sale can be marked sellable.']);
+            }
+
             $movements = InventoryMovement::query()->where('reference_type', Sale::class)
                 ->where('reference_id', $sale->id)->where('movement_type', 'sale')->where('quantity', '<', 0)
+                ->whereIn('product_id', $restockProductIds)
                 ->orderBy('product_id')->get();
             $products = Product::query()->whereKey($movements->pluck('product_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $store = WarehouseLocation::query()->where('location_type', WarehouseLocation::TYPE_STORE)->lockForUpdate()->firstOrFail();
             foreach ($movements as $movement) {
                 $ledger->change($products->get($movement->product_id), $store, (int) round(abs((float) $movement->quantity) * 1000),
-                    'sale_return', $request->user(), 'Reversed '.$sale->sale_number, Sale::class, $sale->id, toLocation: $store);
+                    'sale_return', $request->user(), 'Sellable return from '.$sale->sale_number, Sale::class, $sale->id, toLocation: $store);
             }
             $status = $data['action'] === 'refund' ? 'refunded' : 'voided';
             foreach ($sale->payments()->where('status', 'completed')->get() as $payment) {
@@ -507,10 +528,10 @@ class SaleController extends Controller
             ActivityLog::query()->create([
                 'user_id' => $request->user()->id, 'action' => 'sales.'.$status,
                 'subject_type' => Sale::class, 'subject_id' => $sale->id,
-                'details' => ['reason' => $data['reason'], 'total' => $sale->total],
+                'details' => ['reason' => $data['reason'], 'total' => $sale->total, 'restocked_product_ids' => $restockProductIds],
             ]);
         }, 3);
 
-        return redirect()->route('sales.show', $sale)->with('status', 'Sale reversed and stock restored.');
+        return redirect()->route('sales.show', $sale)->with('status', 'Sale reversed. Only items marked sellable were returned to stock.');
     }
 }

@@ -396,13 +396,34 @@ class PointOfSaleCheckoutTest extends TestCase
         $this->assertDatabaseHas('payments', ['sale_id' => $sale->id, 'method' => 'mobile_wallet', 'amount' => 100, 'reference_number' => 'GC-101']);
         $this->assertSame('4.000', $first->fresh()->stock_on_hand);
         $this->assertSame('3.000', $second->fresh()->stock_on_hand);
+        $this->actingAs($admin)->get(route('sales.show', $sale))
+            ->assertOk()
+            ->assertSee('Return these items to sellable stock')
+            ->assertSee('Only check products that were inspected and approved as sellable.');
 
         $this->actingAs($this->userWithRole('cashier'))->post(route('sales.reverse', $sale), ['action' => 'refund', 'reason' => 'Returned'])->assertForbidden();
-        $this->actingAs($admin)->post(route('sales.reverse', $sale), ['action' => 'refund', 'reason' => 'Returned'])
+        $this->actingAs($admin)->post(route('sales.reverse', $sale), [
+            'action' => 'refund',
+            'reason' => 'Returned; first product approved as sellable.',
+            'restock_product_ids' => [$first->id],
+        ])
             ->assertRedirect(route('sales.show', $sale));
         $this->assertSame('refunded', $sale->fresh()->status);
         $this->assertSame('5.000', $first->fresh()->stock_on_hand);
-        $this->assertSame('4.000', $second->fresh()->stock_on_hand);
+        $this->assertSame('3.000', $second->fresh()->stock_on_hand);
+        $this->assertDatabaseHas('inventory_movements', [
+            'reference_type' => Sale::class,
+            'reference_id' => $sale->id,
+            'product_id' => $first->id,
+            'movement_type' => 'sale_return',
+            'quantity' => 1,
+        ]);
+        $this->assertDatabaseMissing('inventory_movements', [
+            'reference_type' => Sale::class,
+            'reference_id' => $sale->id,
+            'product_id' => $second->id,
+            'movement_type' => 'sale_return',
+        ]);
         $this->assertDatabaseMissing('payments', ['sale_id' => $sale->id, 'status' => 'completed']);
         $this->get(route('finance.refunds'))->assertOk()->assertSee($sale->sale_number);
         $this->getJson(route('reports.sales.data'))->assertOk()->assertJsonPath('salesTotal', 0);

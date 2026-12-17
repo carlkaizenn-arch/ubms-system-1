@@ -2,14 +2,14 @@
 
 namespace Tests\Feature;
 
-use App\Models\Role;
 use App\Models\Product;
+use App\Models\Role;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\WarehouseLocation;
+use App\Services\Inventory\StockLedger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use App\Services\Inventory\StockLedger;
 use Tests\TestCase;
 
 class InventorySimplifiedNavigationTest extends TestCase
@@ -37,7 +37,7 @@ class InventorySimplifiedNavigationTest extends TestCase
 
         $this->actingAs($administrator)->get(route('inventory.stock-management.index'))
             ->assertSee('No products match these filters.')
-            ->assertSee('Stock count is not currently implemented');
+            ->assertSee('Stock counts');
         $this->actingAs($administrator)->get(route('inventory.movements.index'))
             ->assertSee('No stock movements match these filters.')
             ->assertSee('Before → after');
@@ -83,7 +83,7 @@ class InventorySimplifiedNavigationTest extends TestCase
         $this->actingAs($administrator)->get(route('inventory.stock-management.index', ['search' => 'INVENTORY-UI-TEST']))
             ->assertOk()
             ->assertSee('Inventory UI test product')
-            ->assertSee('5.000 pc')
+            ->assertSee('5 pc')
             ->assertSee('Low stock');
         $this->actingAs($administrator)->get(route('inventory.locations.index', ['search' => 'WH-001']))
             ->assertOk()

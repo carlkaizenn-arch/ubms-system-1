@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Inventory;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\PurchaseOrder;
+use App\Models\ServicePartUsed;
+use App\Models\StockCount;
 use App\Models\WarehouseLocation;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -20,7 +23,9 @@ class WarehouseInventoryController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
-            'stock' => ['nullable', Rule::in(['all', 'low', 'out'])],
+            'stock' => ['nullable', Rule::in(['all', 'in', 'low', 'out'])],
+            'tab' => ['nullable', Rule::in(['current', 'incoming', 'counts'])],
+            'count_id' => ['nullable', 'integer', 'exists:stock_counts,id'],
         ]);
         $locations = WarehouseLocation::query()
             ->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
@@ -31,9 +36,22 @@ class WarehouseInventoryController extends Controller
         $visibleLocationIds = $selectedLocation === null ? $locationIds : [(int) $selectedLocation];
         $search = trim($filters['search'] ?? '');
         $stockFilter = $filters['stock'] ?? 'all';
+        $tab = $filters['tab'] ?? 'current';
 
-        $balancesAtLocations = fn (Builder $query) => $query->whereIn('location_id', $visibleLocationIds);
-        $products = Product::query()
+        $balancesForAvailableStock = DB::table('inventory_balances')
+            ->selectRaw('COALESCE(SUM(quantity), 0)')
+            ->whereColumn('inventory_balances.product_id', 'products.id')
+            ->whereIn('inventory_balances.location_id', $visibleLocationIds);
+        $reservationsForAvailableStock = ServicePartUsed::query()
+            ->selectRaw('COALESCE(SUM(quantity), 0)')
+            ->whereColumn('service_parts_used.product_id', 'products.id')
+            ->whereIn('service_parts_used.warehouse_location_id', $visibleLocationIds)
+            ->whereNull('service_parts_used.inventory_movement_id')
+            ->whereNull('service_parts_used.removed_at');
+        $availableStockSql = '('.$balancesForAvailableStock->toSql().') - ('.$reservationsForAvailableStock->toSql().')';
+        $availableStockBindings = [...$balancesForAvailableStock->getBindings(), ...$reservationsForAvailableStock->getBindings()];
+
+        $productQuery = Product::query()
             ->where('tracks_inventory', true)
             ->with(['category:id,name', 'unit:id,name,abbreviation'])
             ->with(['inventoryBalances' => fn ($query) => $query
@@ -45,24 +63,89 @@ class WarehouseInventoryController extends Controller
                     ->orWhere('barcode', 'like', '%'.$search.'%');
             }))
             ->when(isset($filters['category_id']), fn (Builder $query) => $query->where('category_id', $filters['category_id']))
-            ->when($stockFilter === 'low', fn (Builder $query) => $query->whereHas('inventoryBalances', fn (Builder $balances) => $balancesAtLocations($balances)
-                ->where('quantity', '>', 0)->whereColumn('inventory_balances.quantity', '<=', 'products.reorder_level')))
-            ->when($stockFilter === 'out', fn (Builder $query) => $query->whereDoesntHave('inventoryBalances', fn (Builder $balances) => $balancesAtLocations($balances)->where('quantity', '>', 0)))
-            ->orderBy('name')->paginate(20)->withQueryString();
+            ->when($stockFilter === 'in', fn (Builder $query) => $query->whereRaw("{$availableStockSql} > products.reorder_level", $availableStockBindings))
+            ->when($stockFilter === 'low', fn (Builder $query) => $query->whereRaw("{$availableStockSql} > 0 AND {$availableStockSql} <= products.reorder_level", [...$availableStockBindings, ...$availableStockBindings]))
+            ->when($stockFilter === 'out', fn (Builder $query) => $query->whereRaw("{$availableStockSql} <= 0", $availableStockBindings))
+            ->orderBy('name');
+        if ($tab !== 'current') {
+            $productQuery->whereRaw('1 = 0');
+        }
+        $products = $productQuery->paginate(20)->withQueryString();
 
         $trackedProducts = Product::query()->where('is_active', true)->where('tracks_inventory', true);
-        $lowStockCount = (clone $trackedProducts)->whereHas('inventoryBalances', fn (Builder $query) => $query
-            ->whereIn('location_id', $locationIds)->where('quantity', '>', 0)
-            ->whereColumn('inventory_balances.quantity', '<=', 'products.reorder_level'))->count();
-        $outOfStockCount = (clone $trackedProducts)->whereDoesntHave('inventoryBalances', fn (Builder $query) => $query
-            ->whereIn('location_id', $locationIds)->where('quantity', '>', 0))->count();
+        $allBalancesForAvailableStock = DB::table('inventory_balances')
+            ->selectRaw('COALESCE(SUM(quantity), 0)')
+            ->whereColumn('inventory_balances.product_id', 'products.id')
+            ->whereIn('inventory_balances.location_id', $locationIds);
+        $allReservationsForAvailableStock = ServicePartUsed::query()
+            ->selectRaw('COALESCE(SUM(quantity), 0)')
+            ->whereColumn('service_parts_used.product_id', 'products.id')
+            ->whereIn('service_parts_used.warehouse_location_id', $locationIds)
+            ->whereNull('service_parts_used.inventory_movement_id')
+            ->whereNull('service_parts_used.removed_at');
+        $allAvailableStockSql = '('.$allBalancesForAvailableStock->toSql().') - ('.$allReservationsForAvailableStock->toSql().')';
+        $allAvailableStockBindings = [...$allBalancesForAvailableStock->getBindings(), ...$allReservationsForAvailableStock->getBindings()];
+        $lowStockCount = (clone $trackedProducts)->whereRaw("{$allAvailableStockSql} > 0 AND {$allAvailableStockSql} <= products.reorder_level", [...$allAvailableStockBindings, ...$allAvailableStockBindings])->count();
+        $outOfStockCount = (clone $trackedProducts)->whereRaw("{$allAvailableStockSql} <= 0", $allAvailableStockBindings)->count();
         $stockByUnit = DB::table('inventory_balances')
             ->join('products', 'products.id', '=', 'inventory_balances.product_id')
             ->join('units', 'units.id', '=', 'products.unit_id')
             ->join('warehouse_locations', 'warehouse_locations.id', '=', 'inventory_balances.location_id')
+            ->where('products.is_active', true)->where('products.tracks_inventory', true)
             ->whereIn('warehouse_locations.location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
-            ->select('units.abbreviation')->selectRaw('SUM(inventory_balances.quantity) as total_quantity')
-            ->groupBy('units.abbreviation')->orderBy('units.abbreviation')->get();
+            ->select('units.id as unit_id', 'units.name as unit_name', 'units.abbreviation')
+            ->selectRaw('SUM(inventory_balances.quantity) as total_quantity')
+            ->groupBy('units.id', 'units.name', 'units.abbreviation')->orderBy('units.name')->get();
+
+        $stockByLocation = DB::table('inventory_balances')
+            ->join('products', 'products.id', '=', 'inventory_balances.product_id')
+            ->join('units', 'units.id', '=', 'products.unit_id')
+            ->join('warehouse_locations', 'warehouse_locations.id', '=', 'inventory_balances.location_id')
+            ->where('products.is_active', true)->where('products.tracks_inventory', true)
+            ->whereIn('warehouse_locations.location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
+            ->select('warehouse_locations.id as location_id', 'warehouse_locations.code', 'warehouse_locations.name as location_name', 'units.abbreviation')
+            ->selectRaw('SUM(inventory_balances.quantity) as total_quantity')
+            ->groupBy('warehouse_locations.id', 'warehouse_locations.code', 'warehouse_locations.name', 'units.abbreviation')
+            ->orderBy('warehouse_locations.name')->orderBy('units.abbreviation')->get();
+
+        $reservedRows = $tab === 'current' ? ServicePartUsed::query()
+            ->whereIn('product_id', $products->getCollection()->modelKeys())
+            ->whereIn('warehouse_location_id', $visibleLocationIds)
+            ->whereNull('inventory_movement_id')
+            ->whereNull('removed_at')
+            ->selectRaw('product_id, warehouse_location_id, SUM(quantity) as reserved_quantity')
+            ->groupBy('product_id', 'warehouse_location_id')
+            ->get() : collect();
+        $reservedByProductLocation = $reservedRows->mapWithKeys(fn ($row): array => [
+            $row->product_id.':'.$row->warehouse_location_id => (float) $row->reserved_quantity,
+        ]);
+        foreach ($products as $product) {
+            $reservedQuantity = (float) $reservedRows->where('product_id', $product->id)->sum('reserved_quantity');
+            $onHandQuantity = (float) $product->inventoryBalances->sum('quantity');
+            $product->setAttribute('visible_stock_on_hand', $onHandQuantity);
+            $product->setAttribute('visible_reserved_quantity', $reservedQuantity);
+            $product->setAttribute('visible_available_quantity', max(0, $onHandQuantity - $reservedQuantity));
+        }
+
+        $incomingOrders = $tab === 'incoming'
+            ? PurchaseOrder::query()
+                ->whereIn('status', ['ordered', 'partially_received'])
+                ->whereHas('items', fn (Builder $query) => $query->whereColumn('quantity_ordered', '>', 'quantity_received'))
+                ->with([
+                    'supplier:id,name',
+                    'receivingLocation:id,code,name',
+                    'items' => fn ($query) => $query->whereColumn('quantity_ordered', '>', 'quantity_received')->with(['product:id,name,sku,unit_id', 'product.unit:id,abbreviation']),
+                ])
+                ->orderByRaw('CASE WHEN expected_at IS NULL THEN 1 ELSE 0 END')
+                ->orderBy('expected_at')->orderBy('id')
+                ->paginate(12, ['*'], 'incoming_page')->withQueryString()
+            : collect();
+        $stockCounts = $tab === 'counts'
+            ? StockCount::query()->with(['location:id,code,name', 'createdBy:id,name', 'approvedBy:id,name'])->withCount('items')->latest('created_at')->paginate(12, ['*'], 'counts_page')->withQueryString()
+            : collect();
+        $selectedCount = $tab === 'counts' && isset($filters['count_id'])
+            ? StockCount::query()->with(['location:id,code,name', 'createdBy:id,name', 'approvedBy:id,name', 'items.product:id,name,sku,unit_id', 'items.product.unit:id,abbreviation'])->findOrFail($filters['count_id'])
+            : null;
 
         return view('inventory.stock-management.index', [
             'products' => $products,
@@ -73,9 +156,18 @@ class WarehouseInventoryController extends Controller
             'locationFilter' => (string) ($selectedLocation ?? ''),
             'stockFilter' => $stockFilter,
             'productCount' => (clone $trackedProducts)->count(),
+            'awaitingCount' => PurchaseOrder::query()->whereIn('status', ['ordered', 'partially_received'])
+                ->whereHas('items', fn (Builder $query) => $query->whereColumn('quantity_ordered', '>', 'quantity_received'))
+                ->count(),
             'stockByUnit' => $stockByUnit,
+            'stockByLocation' => $stockByLocation,
+            'reservedByProductLocation' => $reservedByProductLocation,
             'lowStockCount' => $lowStockCount,
             'outOfStockCount' => $outOfStockCount,
+            'tab' => $tab,
+            'incomingOrders' => $incomingOrders,
+            'stockCounts' => $stockCounts,
+            'selectedCount' => $selectedCount,
         ]);
     }
 
