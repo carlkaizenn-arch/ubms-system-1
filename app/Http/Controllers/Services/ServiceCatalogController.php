@@ -18,7 +18,7 @@ class ServiceCatalogController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
-            'job_type' => ['nullable', Rule::in(['all', 'repair', 'installation'])],
+            'job_type' => ['nullable', 'string', 'max:80'],
         ]);
         $search = trim($filters['search'] ?? '');
         $jobType = $filters['job_type'] ?? 'all';
@@ -40,11 +40,13 @@ class ServiceCatalogController extends Controller
             'services' => $services,
             'search' => $search,
             'jobType' => $jobType,
+            'jobTypes' => Service::query()->distinct()->orderBy('job_type')->pluck('job_type'),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
+        $request->mergeIfMissing(['pricing_method' => 'fixed']);
         $validated = $request->validate($this->rules());
 
         $service = DB::transaction(function () use ($validated, $request): Service {
@@ -59,6 +61,7 @@ class ServiceCatalogController extends Controller
 
     public function update(Request $request, Service $service): RedirectResponse
     {
+        $request->mergeIfMissing(['pricing_method' => $service->pricing_method ?: 'fixed']);
         $validated = $request->validate($this->rules($service));
 
         DB::transaction(function () use ($validated, $service, $request): void {
@@ -84,9 +87,10 @@ class ServiceCatalogController extends Controller
             ],
             'name' => ['required', 'string', 'max:255'],
             'category' => ['required', 'string', 'max:80'],
-            'job_type' => ['required', Rule::in(['repair', 'installation'])],
+            'job_type' => ['required', 'string', 'max:80'],
             'description' => ['nullable', 'string', 'max:2000'],
             'default_price' => ['required', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
+            'pricing_method' => ['required', Rule::in(['fixed', 'per_piece', 'per_page', 'measurement', 'custom'])],
             'estimated_minutes' => ['nullable', 'integer', 'between:1,10080'],
             'is_active' => ['required', 'boolean'],
         ];
@@ -101,9 +105,11 @@ class ServiceCatalogController extends Controller
             'subject_id' => $service->id,
             'details' => [
                 'service_code' => $service->service_code,
+                'name' => $service->name,
                 'job_type' => $service->job_type,
                 'category' => $service->category,
                 'default_price' => $service->default_price,
+                'pricing_method' => $service->pricing_method,
                 'is_active' => $service->is_active,
             ],
             'ip_address' => $request->ip(),

@@ -8,6 +8,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\ServiceJob;
 use App\Models\ServiceJobInstalledUnit;
+use App\Models\ServiceJobLine;
 use App\Models\ServicePartUsed;
 use App\Models\User;
 use App\Models\WarehouseLocation;
@@ -83,6 +84,11 @@ class ServiceJobBillingService
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get();
+            $serviceLines = ServiceJobLine::query()
+                ->where('service_job_id', $job->id)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
             $productIds = $parts->pluck('product_id')->unique()->values();
             $products = Product::query()
                 ->whereKey($productIds)
@@ -128,8 +134,12 @@ class ServiceJobBillingService
             /** @var list<array{part: ServicePartUsed, product: Product, location: WarehouseLocation|null, quantity_milli_units: int, unit_price_cents: int, unit_cost_cents: int, line_total_cents: int}> $lines */
             $lines = [];
             $grossTotalCents = 0;
-            $servicePriceCents = (int) round((float) $job->service_price * 100);
-            $serviceDiscountCents = (int) round((float) $job->service_discount * 100);
+            $servicePriceCents = $serviceLines->isEmpty()
+                ? (int) round((float) $job->service_price * 100)
+                : (int) $serviceLines->sum(fn (ServiceJobLine $line): int => (int) round((float) $line->line_amount * 100));
+            $serviceDiscountCents = $serviceLines->isEmpty()
+                ? (int) round((float) $job->service_discount * 100)
+                : (int) $serviceLines->sum(fn (ServiceJobLine $line): int => (int) round((float) $line->discount_amount * 100));
             $additionalChargeCents = (int) round((float) $job->additional_charge_amount * 100);
 
             if ($serviceDiscountCents > $servicePriceCents) {
@@ -226,7 +236,28 @@ class ServiceJobBillingService
             $sale->sale_number = 'SVC-'.now()->format('Ymd').'-'.str_pad((string) $sale->id, 8, '0', STR_PAD_LEFT);
             $sale->save();
 
-            if ($servicePriceCents > 0 || $serviceDiscountCents > 0) {
+            if ($serviceLines->isNotEmpty()) {
+                foreach ($serviceLines as $serviceLine) {
+                    $description = $serviceLine->service_name;
+                    if ($serviceLine->width !== null && $serviceLine->height !== null) {
+                        $description .= ' · '.$serviceLine->width.' × '.$serviceLine->height.' m';
+                    }
+
+                    SaleItem::query()->create([
+                        'sale_id' => $sale->id,
+                        'item_type' => 'service',
+                        'service_id' => $serviceLine->service_id,
+                        'description' => $description,
+                        'quantity' => $serviceLine->quantity,
+                        'unit_price' => $serviceLine->quantity > 0
+                            ? round((float) $serviceLine->line_amount / (float) $serviceLine->quantity, 2)
+                            : $serviceLine->line_amount,
+                        'unit_cost' => 0,
+                        'discount_amount' => $serviceLine->discount_amount,
+                        'line_total' => $serviceLine->line_total,
+                    ]);
+                }
+            } elseif ($servicePriceCents > 0 || $serviceDiscountCents > 0) {
                 SaleItem::query()->create([
                     'sale_id' => $sale->id,
                     'item_type' => 'service',

@@ -75,6 +75,11 @@ class ServiceJob extends Model
         return $this->belongsTo(Service::class);
     }
 
+    public function serviceLines(): HasMany
+    {
+        return $this->hasMany(ServiceJobLine::class)->orderBy('id');
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

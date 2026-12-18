@@ -5,16 +5,16 @@
 @section('content')
     <section class="page-heading">
         <div>
-            <p class="eyebrow">REPAIR &amp; INSTALLATION SERVICE</p>
+            <p class="eyebrow">SERVICE OPERATIONS</p>
             <h1>Service Job Orders</h1>
-            <p>Track repairs and installations from intake through completion.</p>
+            <p>Record and track repairs, installations, printing, customization, and design services.</p>
         </div>
         <div class="page-heading-actions">
             @if (auth()->user()->hasPermission('services.create'))
                 <a class="button button-primary" href="{{ route('services.create') }}">＋ Create job order</a>
             @endif
             @if (auth()->user()->hasPermission('services.manage'))
-                <a class="button button-secondary" href="{{ route('services.catalog.index') }}">Manage service rates</a>
+                <a class="button button-secondary" href="{{ route('services.catalog.index') }}">Manage service catalog</a>
             @endif
         </div>
     </section>
@@ -73,14 +73,14 @@
                 <input type="hidden" name="technician" value="{{ $technicianId }}">
                 <a class="filter-reset" href="{{ route('services.index') }}">Show all employees</a>
             @endif
-            <label class="search-control"><span aria-hidden="true">⌕</span><input type="search" name="search" value="{{ $search }}" placeholder="Search job, customer, device, or serial"></label>
+            <label class="search-control"><span aria-hidden="true">⌕</span><input type="search" name="search" value="{{ $search }}" placeholder="Search job, customer, service, or device"></label>
             <select name="job_type" aria-label="Filter by job type">
-                @foreach (['all' => 'All job types', 'repair' => 'Repair', 'installation' => 'Installation'] as $value => $label)
+                @foreach (['all' => 'All job types', 'repair' => 'Repair', 'installation' => 'Installation', 'service' => 'Catalog services'] as $value => $label)
                     <option value="{{ $value }}" @selected($jobType === $value)>{{ $label }}</option>
                 @endforeach
             </select>
             <select name="status" aria-label="Filter by service job status">
-                @foreach (['all' => 'All statuses', 'pending' => 'Pending', 'assigned' => 'Assigned', 'scheduled' => 'Scheduled', 'diagnosed' => 'Diagnosed', 'in_progress' => 'In progress', 'waiting_for_parts' => 'Waiting for parts', 'awaiting_payment' => 'Awaiting payment', 'completed' => 'Completed', 'sales_order_created' => 'Legacy sales order created', 'closed' => 'Legacy closed', 'released' => 'Released', 'cancelled' => 'Cancelled'] as $value => $label)
+                @foreach (['all' => 'All statuses', 'pending' => 'Pending', 'assigned' => 'Assigned', 'scheduled' => 'Scheduled', 'diagnosed' => 'Diagnosed', 'in_progress' => 'In progress', 'waiting_for_parts' => 'Waiting for parts', 'service_finished' => 'Service finished', 'awaiting_payment' => 'Awaiting payment', 'completed' => 'Completed', 'sales_order_created' => 'Legacy sales order created', 'closed' => 'Closed', 'released' => 'Released', 'cancelled' => 'Cancelled'] as $value => $label)
                     <option value="{{ $value }}" @selected($status === $value)>{{ $label }}</option>
                 @endforeach
             </select>
@@ -89,7 +89,7 @@
         </form>
         <div class="table-scroll">
             <table class="data-table service-job-table">
-                <thead><tr><th>Job</th><th>Customer</th><th>Type</th><th>Device / installation</th><th>Assigned employees</th><th>Scheduled / expected</th><th>Status</th><th>Action</th></tr></thead>
+                <thead><tr><th>Job</th><th>Customer</th><th>Type</th><th>Device / service</th><th>Assigned employees</th><th>Scheduled / expected</th><th>Job status</th><th>Payment status</th><th>Action</th></tr></thead>
                 <tbody>
                     @forelse ($jobs as $job)
                         <tr data-service-job-id="{{ $job->id }}">
@@ -102,8 +102,13 @@
                                     {{ $job->installation_address }}
                                     <small>{{ $job->scheduled_at?->setTimezone(config('app.business_timezone'))->format('M j, Y g:i A') ?? 'Not scheduled' }}</small>
                                 @else
-                                    {{ trim($job->device_brand.' '.$job->device_model) ?: $job->device_type }}
-                                    <small>{{ $job->device_type }} · {{ $job->serial_number ?: 'No serial' }}</small>
+                                    @if ($job->job_type === 'service')
+                                        {{ $job->requested_service ?: 'Catalog service order' }}
+                                        <small>{{ $job->service_category }} · {{ $job->scheduled_at?->setTimezone(config('app.business_timezone'))->format('M j, Y g:i A') ?? 'Immediate service' }}</small>
+                                    @else
+                                        {{ trim($job->device_brand.' '.$job->device_model) ?: $job->device_type }}
+                                        <small>{{ $job->device_type }} · {{ $job->serial_number ?: 'No serial' }}</small>
+                                    @endif
                                 @endif
                             </td>
                             <td>
@@ -115,10 +120,11 @@
                             </td>
                             <td>{{ ($job->scheduled_at ?? $job->expected_completion_at)?->setTimezone(config('app.business_timezone'))->format('M j, Y') ?? '—' }}</td>
                             <td><span data-service-job-status class="status-badge {{ in_array($job->status, ['completed', 'sales_order_created', 'closed', 'released']) ? 'status-active' : (in_array($job->status, ['awaiting_payment', 'waiting_for_parts']) ? 'status-pending' : 'status-inactive') }}">{{ str($job->status)->replace('_', ' ')->title() }}</span></td>
+                            <td><span class="status-badge {{ $job->payment_status === 'paid' ? 'status-active' : ($job->payment_status === 'partial' ? 'status-pending' : 'status-inactive') }}">{{ str($job->payment_status)->replace('_', ' ')->title() }}</span></td>
                             <td><a class="table-action" href="{{ route('services.show', $job) }}">Open job</a></td>
                         </tr>
                     @empty
-                        <tr><td class="table-empty" colspan="8">No service jobs match this filter.</td></tr>
+                        <tr><td class="table-empty" colspan="9">No service jobs match this filter.</td></tr>
                     @endforelse
                 </tbody>
             </table>

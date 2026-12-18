@@ -6,8 +6,15 @@
     @php
         $businessTimezone = config('app.business_timezone');
         $activeAssignments = $job->assignments->whereNull('ended_at');
-        $isClosed = in_array($job->status, ['service_finished', 'awaiting_payment', 'completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true);
-        $progressSteps = [
+        $isClosed = $job->job_type === 'service'
+            ? in_array($job->status, ['closed', 'cancelled'], true)
+            : in_array($job->status, ['service_finished', 'awaiting_payment', 'completed', 'sales_order_created', 'closed', 'released', 'cancelled'], true);
+        $progressSteps = $job->job_type === 'service' ? [
+            'pending' => 'Pending',
+            'in_progress' => 'In progress',
+            'completed' => 'Completed',
+            'closed' => 'Closed',
+        ] : [
             'pending' => 'Pending',
             'assigned' => 'Assigned',
             'scheduled' => 'Scheduled',
@@ -34,7 +41,7 @@
     <div class="service-job-page service-page" data-service-job>
         <section class="page-heading no-print">
             <div>
-                <p class="eyebrow">{{ $job->job_type === 'installation' ? 'INSTALLATION SERVICE' : 'REPAIR SERVICE' }}</p>
+                <p class="eyebrow">{{ $job->job_type === 'installation' ? 'INSTALLATION SERVICE' : ($job->job_type === 'service' ? 'CATALOG SERVICE ORDER' : 'REPAIR SERVICE') }}</p>
                 <h1>{{ $job->job_number }}</h1>
                 <p>{{ $job->customer->name }} · {{ $job->service?->name ?? $job->device_type }} · {{ str($job->status)->replace('_', ' ')->title() }}</p>
             </div>
@@ -120,6 +127,7 @@
                 'billing' => 'Billing and Payment',
                 'activity' => 'Activity History',
             ] as $tab => $label)
+                @if ($job->job_type !== 'service' || $tab !== 'personnel')
                 <button
                     class="service-tab-button"
                     id="service-tab-{{ $tab }}"
@@ -130,19 +138,23 @@
                     tabindex="{{ $initialTab === $tab ? '0' : '-1' }}"
                     data-service-tab="{{ $tab }}"
                 >{{ $label }}</button>
+                @endif
             @endforeach
         </nav>
 
         <section class="service-tab-panel" id="service-panel-overview" role="tabpanel" aria-labelledby="service-tab-overview" data-service-panel="overview" @if ($initialTab !== 'overview') hidden @endif>
             <div class="service-overview-grid">
                 <article class="panel service-detail-card">
-                    <h2>{{ $job->job_type === 'installation' ? 'Installation overview' : 'Repair overview' }}</h2>
+                    <h2>{{ $job->job_type === 'installation' ? 'Installation overview' : ($job->job_type === 'service' ? 'Service order overview' : 'Repair overview') }}</h2>
                     <dl>
                         <div><dt>Customer</dt><dd>{{ $job->customer->name }}</dd></div>
                         <div><dt>Contact</dt><dd>{{ $job->customer_contact ?? $job->customer->phone ?? '—' }}</dd></div>
                         <div><dt>Service</dt><dd>{{ $job->service?->name ?? ($job->service_category ? str($job->service_category)->replace('_', ' ')->title() : '—') }}</dd></div>
                         <div><dt>Category</dt><dd>{{ $job->service?->category ?? ($job->service_category ? str($job->service_category)->replace('_', ' ')->title() : '—') }}</dd></div>
-                        @if ($job->job_type === 'installation')
+                        @if ($job->job_type === 'service')
+                            <div><dt>Job specifications</dt><dd>{{ $job->reported_problem ?: '—' }}</dd></div>
+                            <div><dt>Scheduled</dt><dd>{{ $job->scheduled_at?->setTimezone($businessTimezone)->format('M j, Y g:i A') ?? 'Immediate service' }}</dd></div>
+                        @elseif ($job->job_type === 'installation')
                             <div><dt>Installation type</dt><dd>{{ str($job->installation_category)->replace('_', ' ')->title() ?: '—' }}</dd></div>
                             <div><dt>Product or equipment</dt><dd>{{ $job->device_type ?: '—' }}</dd></div>
                             <div><dt>Installation address</dt><dd>{{ $job->installation_address ?: '—' }}</dd></div>
@@ -168,6 +180,24 @@
                             <div><dt>Completed by</dt><dd>{{ $job->completedBy?->name ?? '—' }} · {{ $job->completed_at->setTimezone($businessTimezone)->format('M j, Y g:i A') }}</dd></div>
                         @endif
                     </dl>
+                    @if ($job->job_type === 'service' && $job->serviceLines->isNotEmpty())
+                        <div class="table-scroll service-job-lines-table">
+                            <table class="data-table">
+                                <thead><tr><th>Service</th><th>Category</th><th>Quantity / size</th><th>Pricing</th><th>Total</th></tr></thead>
+                                <tbody>
+                                    @foreach ($job->serviceLines as $serviceLine)
+                                        <tr>
+                                            <td>{{ $serviceLine->service_name }}</td>
+                                            <td>{{ $serviceLine->category }}</td>
+                                            <td>{{ number_format((float) $serviceLine->quantity, 3) }}@if ($serviceLine->width !== null && $serviceLine->height !== null) · {{ $serviceLine->width }} × {{ $serviceLine->height }} m @endif</td>
+                                            <td>{{ str($serviceLine->pricing_method)->replace('_', ' ')->title() }}</td>
+                                            <td>₱{{ number_format((float) $serviceLine->line_total, 2) }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
                     @if ($job->service_notes)
                         <div class="service-overview-notes"><strong>Additional notes</strong><p>{{ $job->service_notes }}</p></div>
                     @endif
@@ -237,6 +267,7 @@
             @endif
         </section>
 
+        @if ($job->job_type !== 'service')
         <section class="service-tab-panel" id="service-panel-personnel" role="tabpanel" aria-labelledby="service-tab-personnel" data-service-panel="personnel" @if ($initialTab !== 'personnel') hidden @endif>
             @if (auth()->user()->hasPermission('services.assign') && in_array($job->status, ['pending', 'assigned', 'scheduled'], true))
                 <section class="panel service-history-panel">
@@ -328,6 +359,7 @@
                 @endif
             </div>
         </section>
+        @endif
 
         <section class="service-tab-panel" id="service-panel-products" role="tabpanel" aria-labelledby="service-tab-products" data-service-panel="products" @if ($initialTab !== 'products') hidden @endif>
             @if ($job->installedUnits->isNotEmpty())
@@ -349,10 +381,10 @@
                 </section>
             @endif
 
-            @if (auth()->user()->hasPermission('services.parts.record') && ! $isClosed)
+            @if (auth()->user()->hasPermission('services.parts.record') && ! $isClosed && $job->sale_id === null)
                 <form method="POST" action="{{ route('services.parts.store', $job) }}" class="panel service-action-panel service-part-form">
                     @csrf
-                    <h2>{{ $job->job_type === 'installation' ? 'Products and materials' : 'Repair parts' }}</h2>
+                    <h2>{{ $job->job_type === 'installation' ? 'Products and materials' : ($job->job_type === 'service' ? 'Materials used' : 'Repair parts') }}</h2>
                     <p class="muted-copy">Select the authorized source location. Reserved stock is tracked with the job and will not be deducted twice.</p>
                     <label class="form-field">
                         <span>Inventory item</span>
@@ -396,10 +428,12 @@
                             </select>
                         </label>
                         <label class="form-field" id="installation-serial-field" hidden><span>Serial numbers (one per unit)</span><textarea name="serial_numbers" rows="3" maxlength="4000" placeholder="Enter one serial number per line"></textarea></label>
+                    @elseif ($job->job_type === 'service')
+                        <input type="hidden" name="usage_type" value="material">
                     @endif
                     <label class="form-field"><span>Quantity</span><input name="quantity" id="service-part-quantity" type="number" min="0.001" step="0.001" value="{{ old('quantity') }}" required></label>
                     <label class="form-field"><span>Usage note</span><input name="notes" maxlength="1000" required></label>
-                    <button class="button button-primary" id="service-part-submit" type="submit">Reserve inventory</button>
+                    <button class="button button-primary" id="service-part-submit" type="submit">{{ $job->job_type === 'service' ? 'Record material use' : 'Reserve inventory' }}</button>
                 </form>
             @endif
 
@@ -470,7 +504,17 @@
                     @endif
                 </section>
             @else
-                @if (auth()->user()->hasPermission('services.bill') && ! $isClosed)
+                @if ($job->job_type === 'service')
+                    <section class="panel service-history-panel">
+                        <h2>Service billing</h2>
+                        <p class="muted-copy">Catalog line totals and discounts are saved with this job. Its VAT inclusive sales order is created automatically when the service is completed.</p>
+                        <div class="service-payment-summary">
+                            <div><span>Services</span><strong>₱{{ number_format((float) $job->service_price, 2) }}</strong></div>
+                            <div><span>Discounts</span><strong>₱{{ number_format((float) $job->service_discount, 2) }}</strong></div>
+                            <div><span>Additional fees</span><strong>₱{{ number_format((float) $job->additional_charge_amount, 2) }}</strong></div>
+                        </div>
+                    </section>
+                @elseif (auth()->user()->hasPermission('services.bill') && ! $isClosed)
                     <form method="POST" action="{{ route('services.billing.update', $job) }}" class="panel service-billing-form">
                         @csrf
                         @method('PUT')
@@ -489,7 +533,7 @@
                     <section class="panel service-history-panel"><h2>Billing and payment</h2><p class="muted-copy">There is no linked sales order. Billing is unavailable for this job status.</p></section>
                 @endif
 
-                @if (in_array($job->status, ['service_finished', 'awaiting_payment', 'completed'], true) && auth()->user()->hasPermission('services.bill'))
+                @if ($job->job_type !== 'service' && in_array($job->status, ['service_finished', 'awaiting_payment', 'completed'], true) && auth()->user()->hasPermission('services.bill'))
                     <section class="panel service-history-panel">
                         <h2>Create linked sales order</h2>
                         <p>The service is finished. Creating its linked order will charge recorded products and materials without deducting inventory twice.</p>

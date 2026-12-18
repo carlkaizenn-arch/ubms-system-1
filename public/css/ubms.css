@@ -725,6 +725,18 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .service-job-create-form .service-section-heading h2 { margin: 0; color: #203550; font-size: 16px; }
 .service-job-create-form .service-section-heading p { margin: 4px 0 0; color: #7c8aa0; font-size: 11px; }
 .service-job-create-form .service-availability-message { margin: -4px 0 0; color: #718096; font-size: 11px; line-height: 1.45; }
+.service-job-lines { display: flex; flex-direction: column; gap: 10px; }
+.service-job-line-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 13px; border: 1px solid #e2e8f1; border-radius: 10px; background: #fff; }
+.service-job-line-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 10px; }
+.service-job-line-fields .form-field { min-width: 0; margin: 0; }
+.service-job-line-fields select, .service-job-line-fields input { width: 100%; min-width: 0; }
+.service-job-line-summary { display: flex; align-items: center; gap: 12px; color: #718096; font-size: 11px; }
+.service-job-line-summary > span { flex: 1; }
+.service-job-line-summary strong { color: #26364d; font-size: 14px; font-variant-numeric: tabular-nums; }
+.service-job-line-summary .button { min-height: 34px; padding: 6px 10px; }
+.service-job-total { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 14px; padding: 12px 14px; border-radius: 9px; background: #f7f9fc; color: #718096; font-size: 11px; }
+.service-job-total strong { color: #26364d; font-size: 13px; font-variant-numeric: tabular-nums; }
+.service-job-lines-table { margin-top: 15px; }
 .service-catalog-entry h2 { margin: 0 0 15px; color: #203550; font-size: 17px; }
 .service-catalog-form { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
 .service-catalog-form > .button { justify-self: start; }
@@ -853,6 +865,10 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .service-job-create-form { padding: 15px; }
     .service-catalog-form { grid-template-columns: 1fr; }
     .service-catalog-form > .service-full-field { grid-column: auto; }
+    .service-job-line-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .service-job-total { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .service-job-line-summary { align-items: flex-start; flex-wrap: wrap; }
+    .service-job-line-summary > span { flex-basis: 100%; }
     .service-catalog-form > .button { justify-self: stretch; }
     .page-footer { flex-direction: column; gap: 5px; }
 }

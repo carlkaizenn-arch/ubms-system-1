@@ -5,9 +5,9 @@
 @section('content')
     <section class="page-heading">
         <div>
-            <p class="eyebrow">REPAIR &amp; INSTALLATION SERVICE</p>
+            <p class="eyebrow">SERVICE JOB ORDERS</p>
             <h1>New service job</h1>
-            <p>Register the customer and capture the repair or installation details. Actual service fees are recorded after the job is created.</p>
+            <p>Record repair, installation, printing, customization, design, and other catalog services.</p>
         </div>
         <a class="button button-secondary" href="{{ route('services.index') }}">Back to jobs</a>
     </section>
@@ -34,6 +34,7 @@
             <select name="job_type" id="service-job-type" required>
                 <option value="repair" @selected(old('job_type', 'repair') === 'repair')>Repair</option>
                 <option value="installation" @selected(old('job_type') === 'installation')>Installation</option>
+                <option value="service" @selected(old('job_type') === 'service')>Printing, design &amp; custom services</option>
             </select>
         </label>
 
@@ -171,6 +172,41 @@
             </div>
         </section>
 
+        <section class="service-form-section service-type-fields" id="catalog-service-fields" data-job-type-fields="service" hidden>
+            <div class="service-section-heading">
+                <h2>Job specifications and services</h2>
+                <p>Choose job type, category, and service from the active catalog. Add multiple services to one order.</p>
+            </div>
+            @if ($catalogServices->isEmpty())
+                <p class="notice notice-error" role="status">No active catalog services are configured. Ask an administrator to add or activate services in the Service Catalog.</p>
+            @endif
+            <label class="form-field service-full-field"><span>Job specifications</span><textarea name="job_specifications" rows="3" maxlength="5000" placeholder="Sizes, colors, wording, design notes, or other instructions">{{ old('job_specifications') }}</textarea></label>
+            <div class="service-job-lines" id="service-job-lines" data-line-template="service-job-line-template"></div>
+            <template id="service-job-line-template">
+                <div class="service-job-line-card" data-service-job-line>
+                    <div class="service-job-line-fields">
+                        <label class="form-field"><span>Job type</span><select data-line-job-type required></select></label>
+                        <label class="form-field"><span>Service category</span><select data-line-category required><option value="">Choose category</option></select></label>
+                        <label class="form-field"><span>Service</span><select data-line-service required><option value="">Choose service</option></select></label>
+                        <label class="form-field"><span>Quantity</span><input data-line-quantity type="number" min="0.001" step="0.001" value="1" required></label>
+                        <label class="form-field" data-line-measurement hidden><span>Width (m)</span><input data-line-width type="number" min="0.001" step="0.001"></label>
+                        <label class="form-field" data-line-measurement hidden><span>Height (m)</span><input data-line-height type="number" min="0.001" step="0.001"></label>
+                        <label class="form-field"><span data-line-rate-label>Rate override (optional)</span><input data-line-rate type="number" min="0" step="0.01" placeholder="Use catalog rate"></label>
+                        <label class="form-field"><span>Line discount (₱)</span><input data-line-discount type="number" min="0" step="0.01" value="0"></label>
+                    </div>
+                    <div class="service-job-line-summary"><span data-line-pricing-hint>Choose a service to view its pricing method.</span><strong data-line-total>₱0.00</strong><button class="button button-secondary" type="button" data-remove-line>Remove</button></div>
+                </div>
+            </template>
+            <button class="button button-secondary" type="button" id="add-service-job-line">+ Add service</button>
+            <div class="service-job-total" aria-live="polite">
+                <span>Service subtotal</span><strong id="service-lines-subtotal">₱0.00</strong>
+                <span>Discounts</span><strong id="service-lines-discount">₱0.00</strong>
+                <span>Additional fees</span><strong id="service-lines-extra-charge">₱0.00</strong>
+                <span>VAT included (12%)</span><strong id="service-lines-vat">₱0.00</strong>
+                <span>Total due</span><strong id="service-lines-total">₱0.00</strong>
+            </div>
+        </section>
+
         <datalist id="repair-service-categories">
             @foreach ($services->where('job_type', 'repair')->pluck('category')->unique()->sort() as $category)
                 <option value="{{ $category }}"></option>
@@ -195,8 +231,35 @@
             </div>
         </section>
 
+        @if ($canTakePayment)
+            <section class="service-form-section" id="service-payment-fields" hidden>
+                <div class="service-section-heading">
+                    <h2>Payment</h2>
+                    <p>Optional: collect a payment now for an immediate service. VAT is included in the service prices.</p>
+                </div>
+                <div class="service-form-grid">
+                    <label class="form-field"><span>Payment method</span><select name="payment_method" id="service-payment-method"><option value="">Record payment later</option><option value="cash">Cash</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="mobile_wallet">GCash / e-wallet</option></select></label>
+                    <label class="form-field"><span>Amount tendered (₱)</span><input name="amount_tendered" id="service-payment-amount" type="number" min="0.01" step="0.01" disabled></label>
+                    <label class="form-field" id="service-payment-reference-field" hidden><span>Payment reference</span><input name="reference_number" id="service-payment-reference" maxlength="120" disabled></label>
+                    <input type="hidden" name="idempotency_key" value="{{ $paymentIdempotencyKey }}">
+                </div>
+            </section>
+        @endif
+
         <button class="button button-primary" type="submit">Create service job</button>
     </form>
+
+    @php
+        $catalogServiceOptions = $catalogServices->map(fn ($service) => [
+            'id' => $service->id,
+            'jobType' => $service->job_type,
+            'category' => $service->category,
+            'name' => $service->name,
+            'code' => $service->service_code,
+            'price' => (float) $service->default_price,
+            'pricingMethod' => $service->pricing_method,
+        ])->values();
+    @endphp
 
     <script>
         const serviceJobForm = document.querySelector('.service-job-create-form');
@@ -217,11 +280,24 @@
         const typeFields = {
             repair: document.querySelector('#repair-fields'),
             installation: document.querySelector('#installation-fields'),
+            service: document.querySelector('#catalog-service-fields'),
         };
         const serviceCategoryInputs = {
             repair: document.querySelector('#repair-service-category'),
             installation: document.querySelector('#installation-service-category'),
         };
+        const catalogServices = @json($catalogServiceOptions);
+        const catalogJobTypes = [...new Set(catalogServices.map((service) => service.jobType))].sort();
+        const serviceJobLines = document.querySelector('#service-job-lines');
+        const serviceLineTemplate = document.querySelector('#service-job-line-template');
+        const repairFields = typeFields.repair;
+        const installationFields = typeFields.installation;
+        const legacyCatalogField = serviceCatalogSelection.closest('.form-field');
+        const servicePaymentFields = document.querySelector('#service-payment-fields');
+        const servicePaymentMethod = document.querySelector('#service-payment-method');
+        const servicePaymentAmount = document.querySelector('#service-payment-amount');
+        const servicePaymentReference = document.querySelector('#service-payment-reference');
+        const servicePaymentReferenceField = document.querySelector('#service-payment-reference-field');
         const personnelPickers = {
             repair: document.querySelector('[data-personnel-picker="repair"]'),
             installation: document.querySelector('[data-personnel-picker="installation"]'),
@@ -493,13 +569,232 @@
                 container.hidden = !active;
                 setFieldsEnabled(container, active);
             });
+            legacyCatalogField.hidden = jobType === 'service';
+            serviceCatalogSelection.disabled = jobType === 'service';
             Array.from(serviceCatalogSelection.options).forEach((option) => {
-                option.hidden = option.value !== '' && option.dataset.jobType !== jobType;
+                option.hidden = option.value !== '' && (jobType === 'service' || option.dataset.jobType !== jobType);
             });
             updateCategoryField();
             updateCustomerDefaults();
             refreshAvailableEmployees();
+            if (servicePaymentFields) {
+                servicePaymentFields.hidden = jobType !== 'service' || scheduleOption.value !== 'service_now';
+                if (servicePaymentFields.hidden) {
+                    servicePaymentMethod.value = '';
+                    servicePaymentMethod.disabled = true;
+                    servicePaymentAmount.disabled = true;
+                    servicePaymentAmount.required = false;
+                    servicePaymentReference.disabled = true;
+                    servicePaymentReference.required = false;
+                } else {
+                    servicePaymentMethod.disabled = false;
+                }
+            }
         };
+
+        const setOptions = (select, items, placeholder, getLabel, getValue) => {
+            select.replaceChildren(new Option(placeholder, ''));
+            items.forEach((item) => select.add(new Option(getLabel(item), String(getValue(item)))));
+        };
+
+        const selectedLineService = (line) => catalogServices.find((service) => service.id === Number(line.querySelector('[data-line-service]').value));
+
+        const formatPeso = (amount) => new Intl.NumberFormat('en-PH', {
+            style: 'currency',
+            currency: 'PHP',
+            minimumFractionDigits: 2,
+        }).format(amount || 0);
+
+        const updateServiceLinePrice = (line) => {
+            const service = selectedLineService(line);
+            const quantity = Number(line.querySelector('[data-line-quantity]').value) || 0;
+            const rateInput = line.querySelector('[data-line-rate]');
+            const rate = rateInput.value === '' ? Number(service?.price || 0) : Number(rateInput.value || 0);
+            const width = Number(line.querySelector('[data-line-width]').value) || 0;
+            const height = Number(line.querySelector('[data-line-height]').value) || 0;
+            const measured = service?.pricingMethod === 'measurement';
+            const lineAmount = service
+                ? rate * quantity * (measured ? width * height : 1)
+                : 0;
+            const discountInput = line.querySelector('[data-line-discount]');
+            const discount = Math.min(lineAmount, Number(discountInput.value) || 0);
+            const dimensions = line.querySelectorAll('[data-line-measurement]');
+            dimensions.forEach((field) => {
+                field.hidden = !measured;
+                const input = field.querySelector('input');
+                input.required = measured;
+                if (!measured) {
+                    input.value = '';
+                }
+            });
+            rateInput.required = service?.pricingMethod === 'custom';
+            line.querySelector('[data-line-rate-label]').textContent = service?.pricingMethod === 'custom'
+                ? 'Agreed rate (required)'
+                : 'Rate override (optional)';
+            line.querySelector('[data-line-pricing-hint]').textContent = service
+                ? `${service.pricingMethod.replaceAll('_', ' ')} · Catalog rate ${formatPeso(service.price)}${measured ? ' per m²' : ''}`
+                : 'Choose a service to view its pricing method.';
+            line.querySelector('[data-line-total]').textContent = formatPeso(Math.max(0, lineAmount - discount));
+            line.dataset.amount = String(lineAmount);
+            line.dataset.discount = String(discount);
+            updateServiceLineTotals();
+        };
+
+        const updateServiceLineTotals = () => {
+            if (!serviceJobLines) {
+                return;
+            }
+            const subtotal = [...serviceJobLines.querySelectorAll('[data-service-job-line]')]
+                .reduce((total, line) => total + Number(line.dataset.amount || 0), 0);
+            const discount = [...serviceJobLines.querySelectorAll('[data-service-job-line]')]
+                .reduce((total, line) => total + Number(line.dataset.discount || 0), 0);
+            const extraCharge = Number(serviceJobForm.elements.additional_charge_amount.value) || 0;
+            const grandTotal = Math.max(0, subtotal - discount + extraCharge);
+            document.querySelector('#service-lines-subtotal').textContent = formatPeso(subtotal);
+            document.querySelector('#service-lines-discount').textContent = formatPeso(discount);
+            document.querySelector('#service-lines-extra-charge').textContent = formatPeso(extraCharge);
+            document.querySelector('#service-lines-vat').textContent = formatPeso(grandTotal - grandTotal / 1.12);
+            document.querySelector('#service-lines-total').textContent = formatPeso(grandTotal);
+            if (servicePaymentAmount && (!servicePaymentAmount.value || Number(servicePaymentAmount.value) === Number(servicePaymentAmount.dataset.lastTotal || 0))) {
+                servicePaymentAmount.value = grandTotal.toFixed(2);
+            }
+            if (servicePaymentAmount) {
+                servicePaymentAmount.dataset.lastTotal = grandTotal.toFixed(2);
+            }
+        };
+
+        const updateServiceLineOptions = (line, preserveService = false) => {
+            const typeSelect = line.querySelector('[data-line-job-type]');
+            [
+                typeSelect,
+                line.querySelector('[data-line-category]'),
+                line.querySelector('[data-line-service]'),
+                line.querySelector('[data-line-quantity]'),
+            ].forEach((input) => {
+                input.dataset.required = 'true';
+            });
+            const categorySelect = line.querySelector('[data-line-category]');
+            const serviceSelect = line.querySelector('[data-line-service]');
+            const oldService = preserveService ? serviceSelect.value : '';
+            const servicesForType = catalogServices.filter((service) => service.jobType === typeSelect.value);
+            const categories = [...new Set(servicesForType.map((service) => service.category))].sort();
+            setOptions(categorySelect, categories, 'Choose category', (category) => category, (category) => category);
+            if (categories.includes(line.dataset.category)) {
+                categorySelect.value = line.dataset.category;
+            }
+            const servicesForCategory = servicesForType.filter((service) => service.category === categorySelect.value);
+            setOptions(serviceSelect, servicesForCategory, 'Choose service', (service) => `${service.name} · ${formatPeso(service.price)}`, (service) => service.id);
+            if (servicesForCategory.some((service) => String(service.id) === oldService)) {
+                serviceSelect.value = oldService;
+            }
+            updateServiceLinePrice(line);
+        };
+
+        const addServiceJobLine = (service = null) => {
+            const fragment = serviceLineTemplate.content.cloneNode(true);
+            const line = fragment.querySelector('[data-service-job-line]');
+            const index = serviceJobLines.querySelectorAll('[data-service-job-line]').length;
+            const typeSelect = line.querySelector('[data-line-job-type]');
+            setOptions(typeSelect, catalogJobTypes, 'Choose job type', (type) => type.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()), (type) => type);
+            typeSelect.name = `job_lines[${index}][job_type]`;
+            line.querySelector('[data-line-category]').name = `job_lines[${index}][category]`;
+            line.querySelector('[data-line-service]').name = `job_lines[${index}][service_id]`;
+            line.querySelector('[data-line-quantity]').name = `job_lines[${index}][quantity]`;
+            line.querySelector('[data-line-width]').name = `job_lines[${index}][width]`;
+            line.querySelector('[data-line-height]').name = `job_lines[${index}][height]`;
+            line.querySelector('[data-line-rate]').name = `job_lines[${index}][unit_rate]`;
+            line.querySelector('[data-line-discount]').name = `job_lines[${index}][discount_amount]`;
+            if (service) {
+                typeSelect.value = service.jobType;
+                line.dataset.category = service.category;
+            }
+            serviceJobLines.append(line);
+            updateServiceLineOptions(line);
+            if (service) {
+                line.querySelector('[data-line-category]').value = service.category;
+                updateServiceLineOptions(line);
+                line.querySelector('[data-line-service]').value = String(service.id);
+                updateServiceLinePrice(line);
+            }
+        };
+
+        serviceJobLines?.addEventListener('change', (event) => {
+            const line = event.target.closest('[data-service-job-line]');
+            if (!line) {
+                return;
+            }
+            if (event.target.matches('[data-line-job-type]')) {
+                line.dataset.category = '';
+                updateServiceLineOptions(line);
+            } else if (event.target.matches('[data-line-category]')) {
+                line.dataset.category = event.target.value;
+                updateServiceLineOptions(line);
+            } else if (event.target.matches('[data-line-service]')) {
+                const service = selectedLineService(line);
+                line.querySelector('[data-line-rate]').value = '';
+                line.querySelector('[data-line-pricing-hint]').dataset.pricingMethod = service?.pricingMethod || '';
+                updateServiceLinePrice(line);
+            } else {
+                updateServiceLinePrice(line);
+            }
+        });
+        serviceJobLines?.addEventListener('input', (event) => {
+            const line = event.target.closest('[data-service-job-line]');
+            if (line) {
+                updateServiceLinePrice(line);
+            }
+        });
+        serviceJobLines?.addEventListener('click', (event) => {
+            if (!event.target.matches('[data-remove-line]')) {
+                return;
+            }
+            event.target.closest('[data-service-job-line]').remove();
+            [...serviceJobLines.querySelectorAll('[data-service-job-line]')].forEach((line, index) => {
+                line.querySelectorAll('select, input').forEach((input) => {
+                    const field = input.matches('[data-line-job-type]') ? 'job_type'
+                        : input.matches('[data-line-category]') ? 'category'
+                            : input.matches('[data-line-service]') ? 'service_id'
+                                : input.matches('[data-line-quantity]') ? 'quantity'
+                                    : input.matches('[data-line-width]') ? 'width'
+                                        : input.matches('[data-line-height]') ? 'height'
+                                            : input.matches('[data-line-rate]') ? 'unit_rate' : 'discount_amount';
+                    input.name = `job_lines[${index}][${field}]`;
+                });
+            });
+            if (serviceJobLines.children.length === 0) {
+                addServiceJobLine();
+            }
+            updateServiceLineTotals();
+        });
+        document.querySelector('#add-service-job-line')?.addEventListener('click', () => addServiceJobLine());
+        serviceJobForm.elements.additional_charge_amount.addEventListener('input', updateServiceLineTotals);
+
+        const updateImmediatePaymentFields = () => {
+            if (!servicePaymentMethod) {
+                return;
+            }
+            const paymentSelected = servicePaymentMethod.value !== '' && !servicePaymentMethod.disabled;
+            servicePaymentAmount.disabled = !paymentSelected;
+            servicePaymentAmount.required = paymentSelected;
+            const requiresReference = paymentSelected && servicePaymentMethod.value !== 'cash';
+            servicePaymentReferenceField.hidden = !requiresReference;
+            servicePaymentReference.disabled = !requiresReference;
+            servicePaymentReference.required = requiresReference;
+            if (!requiresReference) {
+                servicePaymentReference.value = '';
+            }
+        };
+        servicePaymentMethod?.addEventListener('change', updateImmediatePaymentFields);
+        scheduleOption.addEventListener('change', () => {
+            if (jobTypeSelect.value === 'service' && servicePaymentFields) {
+                servicePaymentFields.hidden = scheduleOption.value !== 'service_now';
+                if (servicePaymentFields.hidden) {
+                    servicePaymentMethod.value = '';
+                }
+                servicePaymentMethod.disabled = servicePaymentFields.hidden;
+                updateImmediatePaymentFields();
+            }
+        });
 
         customerModeInputs.forEach((input) => input.addEventListener('change', updateCustomerFields));
         existingCustomerSelect.addEventListener('change', updateCustomerDefaults);
@@ -539,6 +834,8 @@
         });
         updateCustomerFields();
         updateScheduleFields();
+        addServiceJobLine();
         updateJobType();
+        updateImmediatePaymentFields();
     </script>
 @endsection

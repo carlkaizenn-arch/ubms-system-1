@@ -1648,6 +1648,181 @@ class ServiceJobWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_catalog_service_order_supports_multiple_lines_vat_and_immediate_payment(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $customer = $this->customer();
+        $measurementService = Service::query()->create([
+            'service_code' => 'TEST-PRINT-MEASURE',
+            'name' => 'Test measured print',
+            'category' => 'Test printing',
+            'job_type' => 'printing',
+            'default_price' => '500.00',
+            'pricing_method' => 'measurement',
+            'is_active' => true,
+        ]);
+        $pageService = Service::query()->create([
+            'service_code' => 'TEST-PRINT-PAGE',
+            'name' => 'Test document print',
+            'category' => 'Test printing',
+            'job_type' => 'printing',
+            'default_price' => '10.00',
+            'pricing_method' => 'per_page',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($cashier)->post(route('services.store'), [
+            'job_type' => 'service',
+            'schedule_option' => 'service_now',
+            'customer_mode' => 'existing',
+            'customer_id' => $customer->id,
+            'job_lines' => [
+                [
+                    'job_type' => 'printing',
+                    'category' => 'Test printing',
+                    'service_id' => $measurementService->id,
+                    'quantity' => '2.000',
+                    'width' => '2.000',
+                    'height' => '1.000',
+                    'unit_rate' => '500.00',
+                    'discount_amount' => '100.00',
+                ],
+                [
+                    'job_type' => 'printing',
+                    'category' => 'Test printing',
+                    'service_id' => $pageService->id,
+                    'quantity' => '5.000',
+                    'unit_rate' => '',
+                    'discount_amount' => '0.00',
+                ],
+            ],
+            'payment_method' => 'cash',
+            'amount_tendered' => '2000.00',
+            'idempotency_key' => (string) Str::uuid(),
+        ])->assertRedirect();
+
+        $job = ServiceJob::query()->where('job_type', 'service')->firstOrFail();
+        $sale = Sale::query()->where('service_job_id', $job->id)->firstOrFail();
+        $this->assertSame('completed', $job->status);
+        $this->assertSame('paid', $job->payment_status);
+        $this->assertSame('2050.00', $job->service_price);
+        $this->assertSame('100.00', $job->service_discount);
+        $this->assertSame('1950.00', $sale->total);
+        $this->assertSame('1741.07', $sale->subtotal);
+        $this->assertSame('208.93', $sale->tax_amount);
+        $this->assertSame(2, $job->serviceLines()->count());
+        $this->assertSame(2, $sale->items()->where('item_type', 'service')->whereNull('product_id')->count());
+        $this->assertDatabaseHas('payments', [
+            'sale_id' => $sale->id,
+            'method' => 'cash',
+            'amount' => '1950.00',
+            'tendered_amount' => '2000.00',
+            'change_amount' => '50.00',
+        ]);
+        $this->assertSame(1, Sale::query()->where('service_job_id', $job->id)->count());
+    }
+
+    public function test_scheduled_catalog_service_completes_once_and_creates_its_order(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $service = Service::query()->create([
+            'service_code' => 'TEST-LOGO-DESIGN',
+            'name' => 'Test logo design',
+            'category' => 'Test design',
+            'job_type' => 'design',
+            'default_price' => '1200.00',
+            'pricing_method' => 'fixed',
+            'is_active' => true,
+        ]);
+        $scheduledAt = now(config('app.business_timezone'))->addDay()->startOfHour();
+
+        $this->actingAs($cashier)->post(route('services.store'), [
+            'job_type' => 'service',
+            'schedule_option' => 'schedule_later',
+            'scheduled_at' => $scheduledAt->format('Y-m-d\\TH:i'),
+            'customer_mode' => 'existing',
+            'customer_id' => $this->customer()->id,
+            'job_lines' => [[
+                'job_type' => 'design',
+                'category' => 'Test design',
+                'service_id' => $service->id,
+                'quantity' => '1.000',
+                'unit_rate' => '',
+                'discount_amount' => '0.00',
+            ]],
+        ])->assertRedirect();
+
+        $job = ServiceJob::query()->where('job_type', 'service')->firstOrFail();
+        $this->assertSame('pending', $job->status);
+        $this->assertSame('unpaid', $job->payment_status);
+        $this->assertNotNull($job->scheduled_at);
+
+        $this->actingAs($cashier)->post(route('services.updates.store', $job), [
+            'status' => 'in_progress',
+            'notes' => 'Design work started.',
+        ])->assertRedirect();
+        $this->actingAs($cashier)->post(route('services.updates.store', $job), [
+            'status' => 'completed',
+            'notes' => 'Design delivered.',
+        ])->assertRedirect();
+        $this->actingAs($cashier)->post(route('services.updates.store', $job), [
+            'status' => 'completed',
+            'notes' => 'Confirm completion.',
+        ])->assertRedirect();
+
+        $job->refresh();
+        $this->assertSame('completed', $job->status);
+        $this->assertSame('unpaid', $job->payment_status);
+        $this->assertSame(1, Sale::query()->where('service_job_id', $job->id)->count());
+    }
+
+    public function test_catalog_service_rejects_missing_measurements_and_zero_rate(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $service = Service::query()->create([
+            'service_code' => 'TEST-ZERO-RATE',
+            'name' => 'Test tarpaulin',
+            'category' => 'Test format',
+            'job_type' => 'printing',
+            'default_price' => '0.00',
+            'pricing_method' => 'measurement',
+            'is_active' => true,
+        ]);
+
+        $this->from(route('services.create'))->actingAs($cashier)->post(route('services.store'), [
+            'job_type' => 'service',
+            'schedule_option' => 'service_now',
+            'customer_mode' => 'existing',
+            'customer_id' => $this->customer()->id,
+            'job_lines' => [[
+                'service_id' => $service->id,
+                'quantity' => '1.000',
+                'unit_rate' => '',
+                'discount_amount' => '0.00',
+            ]],
+        ])->assertRedirect(route('services.create'))
+            ->assertSessionHasErrors(['job_lines.0.width']);
+
+        $this->from(route('services.create'))->actingAs($cashier)->post(route('services.store'), [
+            'job_type' => 'service',
+            'schedule_option' => 'service_now',
+            'customer_mode' => 'existing',
+            'customer_id' => $this->customer()->id,
+            'job_lines' => [[
+                'service_id' => $service->id,
+                'quantity' => '1.000',
+                'width' => '2.000',
+                'height' => '1.000',
+                'unit_rate' => '',
+                'discount_amount' => '0.00',
+            ]],
+        ])->assertRedirect(route('services.create'))
+            ->assertSessionHasErrors(['job_lines.0.unit_rate']);
+
+        $this->assertSame(0, ServiceJob::query()->where('job_type', 'service')->count());
+        $this->assertSame(0, Sale::query()->count());
+    }
+
     private function userWithRole(string $roleName): User
     {
         $user = User::factory()->create();

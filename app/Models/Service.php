@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'job_type',
     'description',
     'default_price',
+    'pricing_method',
     'estimated_minutes',
     'is_active',
 ])]
@@ -22,6 +23,7 @@ class Service extends Model
     {
         return [
             'default_price' => 'decimal:2',
+            'pricing_method' => 'string',
             'estimated_minutes' => 'integer',
             'is_active' => 'boolean',
         ];

@@ -16,6 +16,7 @@ use App\Models\Service;
 use App\Models\ServiceAssignment;
 use App\Models\ServiceJob;
 use App\Models\ServiceJobInstalledUnit;
+use App\Models\ServiceJobLine;
 use App\Models\ServiceJobUpdate;
 use App\Models\ServicePartUsed;
 use App\Models\User;
@@ -24,6 +25,7 @@ use App\Models\WorkSchedule;
 use App\Services\Hr\EmployeeServiceFeeAccrual;
 use App\Services\Inventory\QuantityPrecision;
 use App\Services\Inventory\StockLedger;
+use App\Services\SalePaymentService;
 use App\Services\Sales\CustomerRegistrationService;
 use App\Services\ServiceJobAttachmentStorage;
 use App\Services\ServiceJobBillingService;
@@ -45,18 +47,26 @@ class ServiceJobController extends Controller
 {
     private const STATUS_LABELS = [
         'pending' => 'Pending',
+        'in_progress' => 'In progress',
+        'completed' => 'Completed',
+        'closed' => 'Closed',
+        'cancelled' => 'Cancelled',
         'assigned' => 'Assigned',
         'scheduled' => 'Scheduled',
         'diagnosed' => 'Diagnosed',
-        'in_progress' => 'In progress',
         'waiting_for_parts' => 'Waiting for parts',
         'service_finished' => 'Service finished',
         'awaiting_payment' => 'Awaiting payment',
-        'completed' => 'Completed',
         'sales_order_created' => 'Sales order created',
-        'closed' => 'Closed',
         'released' => 'Released',
-        'cancelled' => 'Cancelled',
+    ];
+
+    private const CATALOG_SERVICE_STATUS_TRANSITIONS = [
+        'pending' => ['in_progress', 'completed', 'cancelled'],
+        'in_progress' => ['completed', 'cancelled'],
+        'completed' => ['closed'],
+        'closed' => [],
+        'cancelled' => [],
     ];
 
     private const REPAIR_STATUS_TRANSITIONS = [
@@ -92,7 +102,7 @@ class ServiceJobController extends Controller
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'string', 'in:all,pending,assigned,scheduled,diagnosed,in_progress,waiting_for_parts,service_finished,awaiting_payment,completed,sales_order_created,closed,released,cancelled'],
-            'job_type' => ['nullable', 'string', 'in:all,repair,installation'],
+            'job_type' => ['nullable', 'string', 'in:all,repair,installation,service'],
             'scheduled_date' => ['nullable', 'date'],
             'technician' => ['nullable', 'integer', 'min:1'],
         ]);
@@ -110,6 +120,7 @@ class ServiceJobController extends Controller
                     $query->where('job_number', 'like', '%'.$search.'%')
                         ->orWhere('device_type', 'like', '%'.$search.'%')
                         ->orWhere('serial_number', 'like', '%'.$search.'%')
+                        ->orWhere('requested_service', 'like', '%'.$search.'%')
                         ->orWhereHas('customer', fn (Builder $customers) => $customers
                             ->where('name', 'like', '%'.$search.'%'));
                 });
@@ -200,15 +211,20 @@ class ServiceJobController extends Controller
 
     public function create(): View
     {
+        $services = Service::query()
+            ->where('is_active', true)
+            ->orderBy('job_type')
+            ->orderBy('category')
+            ->orderBy('name')
+            ->get(['id', 'service_code', 'name', 'category', 'job_type', 'default_price', 'pricing_method', 'estimated_minutes']);
+
         return view('services.create', [
             'customers' => Customer::query()->orderBy('name')->get(['id', 'customer_number', 'name', 'phone', 'address']),
-            'services' => Service::query()
-                ->where('is_active', true)
-                ->orderBy('job_type')
-                ->orderBy('category')
-                ->orderBy('name')
-                ->get(['id', 'service_code', 'name', 'category', 'job_type', 'default_price', 'estimated_minutes']),
+            'services' => $services,
+            'catalogServices' => $services->whereNotIn('job_type', ['repair', 'installation'])->values(),
             'canAssign' => request()->user()->hasPermission('services.assign'),
+            'canTakePayment' => request()->user()->hasPermission('sales.create'),
+            'paymentIdempotencyKey' => (string) Str::uuid(),
         ]);
     }
 
@@ -271,7 +287,21 @@ class ServiceJobController extends Controller
         Request $request,
         ServiceJobAttachmentStorage $attachmentStorage,
         CustomerRegistrationService $customerRegistration,
+        ServiceJobBillingService $billing,
+        SalePaymentService $payments,
+        EmployeeServiceFeeAccrual $serviceFeeAccrual,
     ): RedirectResponse {
+        if ($request->input('job_type') === 'service') {
+            return $this->storeCatalogJob(
+                $request,
+                $attachmentStorage,
+                $customerRegistration,
+                $billing,
+                $payments,
+                $serviceFeeAccrual,
+            );
+        }
+
         $request->mergeIfMissing(['job_type' => 'repair']);
         $request->mergeIfMissing([
             'schedule_option' => $request->filled('scheduled_at') ? 'schedule_later' : 'pending_schedule',
@@ -563,12 +593,307 @@ class ServiceJobController extends Controller
             ->with('status', 'Service job created.');
     }
 
+    private function storeCatalogJob(
+        Request $request,
+        ServiceJobAttachmentStorage $attachmentStorage,
+        CustomerRegistrationService $customerRegistration,
+        ServiceJobBillingService $billing,
+        SalePaymentService $payments,
+        EmployeeServiceFeeAccrual $serviceFeeAccrual,
+    ): RedirectResponse {
+        $request->mergeIfMissing([
+            'schedule_option' => $request->filled('scheduled_at') ? 'schedule_later' : 'service_now',
+            'customer_mode' => $request->filled('customer_id') ? 'existing' : 'new',
+        ]);
+
+        $validated = $request->validate([
+            'job_type' => ['required', Rule::in(['service'])],
+            'schedule_option' => ['required', Rule::in(['service_now', 'schedule_later', 'pending_schedule'])],
+            'scheduled_at' => ['exclude_unless:schedule_option,schedule_later', 'required', 'date'],
+            'customer_mode' => ['required', Rule::in(['existing', 'new'])],
+            'customer_id' => ['exclude_unless:customer_mode,existing', 'required_if:customer_mode,existing', 'integer', 'exists:customers,id'],
+            'customer_name' => ['exclude_unless:customer_mode,new', 'required_if:customer_mode,new', 'string', 'max:255'],
+            'customer_email' => ['exclude_unless:customer_mode,new', 'nullable', 'email', 'max:254'],
+            'customer_phone' => ['exclude_unless:customer_mode,new', 'nullable', 'string', 'max:40'],
+            'customer_address' => ['exclude_unless:customer_mode,new', 'nullable', 'string', 'max:5000'],
+            'customer_contact' => ['nullable', 'string', 'max:40'],
+            'job_specifications' => ['nullable', 'string', 'max:5000'],
+            'job_lines' => ['required', 'array', 'min:1', 'max:30'],
+            'job_lines.*.service_id' => ['required', 'integer', 'exists:services,id'],
+            'job_lines.*.quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,3', 'max:999999999.999'],
+            'job_lines.*.width' => ['nullable', 'numeric', 'gt:0', 'decimal:0,3', 'max:999999.999'],
+            'job_lines.*.height' => ['nullable', 'numeric', 'gt:0', 'decimal:0,3', 'max:999999.999'],
+            'job_lines.*.unit_rate' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
+            'job_lines.*.discount_amount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
+            'additional_charge_amount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
+            'additional_charge_description' => [
+                Rule::requiredIf(fn (): bool => is_numeric($request->input('additional_charge_amount'))
+                    && (float) $request->input('additional_charge_amount') > 0),
+                'nullable', 'string', 'max:255',
+            ],
+            'payment_method' => [
+                Rule::requiredIf($request->filled('amount_tendered')),
+                'nullable',
+                Rule::in(['cash', 'card', 'bank_transfer', 'mobile_wallet']),
+            ],
+            'amount_tendered' => ['exclude_without:payment_method', 'required_with:payment_method', 'numeric', 'gt:0', 'max:999999999999.99', 'decimal:0,2'],
+            'reference_number' => [
+                Rule::requiredIf(in_array($request->input('payment_method'), ['card', 'bank_transfer', 'mobile_wallet'], true)),
+                'nullable', 'string', 'max:120',
+            ],
+            'idempotency_key' => ['nullable', 'uuid'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'attachments' => ['nullable', 'array', 'max:5'],
+            'attachments.*' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,docx', 'extensions:pdf,jpg,jpeg,png,docx', 'max:10240'],
+        ]);
+
+        if ($request->filled('payment_method') && ! $request->user()->hasPermission('sales.create')) {
+            throw ValidationException::withMessages([
+                'payment_method' => 'You do not have permission to record service payments.',
+            ]);
+        }
+        if ($request->filled('payment_method') && $validated['schedule_option'] !== 'service_now') {
+            throw ValidationException::withMessages([
+                'payment_method' => 'Payment can be recorded when the service is completed immediately.',
+            ]);
+        }
+
+        $businessTimezone = (string) config('app.business_timezone');
+        $scheduledAt = match ($validated['schedule_option']) {
+            'service_now' => now($businessTimezone)->utc(),
+            'schedule_later' => Carbon::parse($validated['scheduled_at'], $businessTimezone)->utc(),
+            default => null,
+        };
+        if ($validated['schedule_option'] === 'schedule_later'
+            && $scheduledAt?->copy()->setTimezone($businessTimezone)->startOfMinute()->lt(now($businessTimezone)->startOfMinute())) {
+            throw ValidationException::withMessages([
+                'scheduled_at' => 'Choose the current or a future service minute.',
+            ]);
+        }
+
+        $uploadedAttachments = $validated['attachments'] ?? [];
+        unset($validated['attachments']);
+        $storedPaths = [];
+
+        try {
+            $job = DB::transaction(function () use (
+                $validated,
+                $request,
+                $scheduledAt,
+                $uploadedAttachments,
+                $attachmentStorage,
+                $customerRegistration,
+                $billing,
+                $payments,
+                $serviceFeeAccrual,
+                &$storedPaths,
+            ): ServiceJob {
+                $serviceIds = collect($validated['job_lines'])->pluck('service_id')->map(fn ($id): int => (int) $id)->unique();
+                $services = Service::query()->whereKey($serviceIds)->lockForUpdate()->get()->keyBy('id');
+                if ($services->count() !== $serviceIds->count()) {
+                    throw ValidationException::withMessages(['job_lines' => 'One or more selected services are no longer available.']);
+                }
+
+                $calculatedLines = [];
+                $serviceAmountCents = 0;
+                $serviceDiscountCents = 0;
+                foreach ($validated['job_lines'] as $index => $line) {
+                    $service = $services->get((int) $line['service_id']);
+                    if (! $service instanceof Service || ! $service->is_active || in_array($service->job_type, ['repair', 'installation'], true)) {
+                        throw ValidationException::withMessages([
+                            "job_lines.{$index}.service_id" => 'Choose an active catalog service for this service order.',
+                        ]);
+                    }
+
+                    $quantityMilli = (int) round((float) $line['quantity'] * 1000);
+                    $widthMilli = isset($line['width']) ? (int) round((float) $line['width'] * 1000) : null;
+                    $heightMilli = isset($line['height']) ? (int) round((float) $line['height'] * 1000) : null;
+                    if ($service->pricing_method === 'measurement' && ($widthMilli === null || $heightMilli === null)) {
+                        throw ValidationException::withMessages([
+                            "job_lines.{$index}.width" => 'Enter both width and height for measurement-based pricing.',
+                        ]);
+                    }
+
+                    $defaultRateCents = (int) round((float) $service->default_price * 100);
+                    $rateCents = isset($line['unit_rate']) && $line['unit_rate'] !== ''
+                        ? (int) round((float) $line['unit_rate'] * 100)
+                        : $defaultRateCents;
+                    if ($service->pricing_method === 'custom' && (! isset($line['unit_rate']) || $line['unit_rate'] === '')) {
+                        throw ValidationException::withMessages([
+                            "job_lines.{$index}.unit_rate" => 'Enter the agreed price for custom pricing.',
+                        ]);
+                    }
+                    if ($rateCents <= 0) {
+                        throw ValidationException::withMessages([
+                            "job_lines.{$index}.unit_rate" => 'Set a positive catalog rate or enter an agreed price.',
+                        ]);
+                    }
+
+                    $lineAmountCents = $service->pricing_method === 'measurement'
+                        ? (int) round($rateCents * $quantityMilli * $widthMilli * $heightMilli / 1_000_000_000)
+                        : (int) round($rateCents * $quantityMilli / 1000);
+                    $discountCents = (int) round((float) ($line['discount_amount'] ?? 0) * 100);
+                    if ($discountCents > $lineAmountCents) {
+                        throw ValidationException::withMessages([
+                            "job_lines.{$index}.discount_amount" => 'The line discount cannot exceed its calculated amount.',
+                        ]);
+                    }
+
+                    $serviceAmountCents += $lineAmountCents;
+                    $serviceDiscountCents += $discountCents;
+                    $calculatedLines[] = [
+                        'service' => $service,
+                        'quantity' => $quantityMilli / 1000,
+                        'width' => $widthMilli === null ? null : $widthMilli / 1000,
+                        'height' => $heightMilli === null ? null : $heightMilli / 1000,
+                        'unit_rate' => $rateCents / 100,
+                        'line_amount' => $lineAmountCents / 100,
+                        'discount_amount' => $discountCents / 100,
+                        'line_total' => ($lineAmountCents - $discountCents) / 100,
+                    ];
+                }
+
+                if ($serviceAmountCents - $serviceDiscountCents + (int) round((float) ($validated['additional_charge_amount'] ?? 0) * 100) <= 0) {
+                    throw ValidationException::withMessages(['job_lines' => 'The service order needs a positive billable total.']);
+                }
+
+                if ($validated['customer_mode'] === 'existing') {
+                    $customer = Customer::query()->lockForUpdate()->findOrFail($validated['customer_id']);
+                } else {
+                    $customer = $customerRegistration->registerOrReuse([
+                        'name' => $validated['customer_name'],
+                        'email' => $validated['customer_email'] ?? null,
+                        'phone' => $validated['customer_phone'] ?? null,
+                        'address' => $validated['customer_address'] ?? null,
+                    ], $request);
+                }
+
+                $firstLine = $calculatedLines[0];
+                $isImmediate = $validated['schedule_option'] === 'service_now';
+                $job = ServiceJob::query()->create([
+                    'job_number' => 'JOB-'.now()->format('Ymd').'-'.Str::upper((string) Str::ulid()),
+                    'job_type' => 'service',
+                    'customer_id' => $customer->id,
+                    'service_id' => $firstLine['service']->id,
+                    'service_category' => $firstLine['service']->category,
+                    'customer_contact' => ($validated['customer_contact'] ?? null) ?: $customer->phone,
+                    'device_type' => 'service',
+                    'reported_problem' => ($validated['job_specifications'] ?? '') ?: 'Service order',
+                    'requested_service' => collect($calculatedLines)->map(fn (array $line): string => $line['service']->name)->join(', '),
+                    'service_price' => $serviceAmountCents / 100,
+                    'service_discount' => $serviceDiscountCents / 100,
+                    'additional_charge_description' => (float) ($validated['additional_charge_amount'] ?? 0) > 0
+                        ? $validated['additional_charge_description']
+                        : null,
+                    'additional_charge_amount' => $validated['additional_charge_amount'] ?? 0,
+                    'scheduled_at' => $validated['schedule_option'] === 'schedule_later' ? $scheduledAt : null,
+                    'service_notes' => $validated['notes'] ?? null,
+                    'status' => $isImmediate ? 'completed' : 'pending',
+                    'payment_status' => 'unpaid',
+                    'completed_at' => $isImmediate ? now() : null,
+                    'completed_by' => $isImmediate ? $request->user()->id : null,
+                    'created_by' => $request->user()->id,
+                ]);
+
+                foreach ($calculatedLines as $line) {
+                    ServiceJobLine::query()->create([
+                        'service_job_id' => $job->id,
+                        'service_id' => $line['service']->id,
+                        'job_type' => $line['service']->job_type,
+                        'category' => $line['service']->category,
+                        'service_code' => $line['service']->service_code,
+                        'service_name' => $line['service']->name,
+                        'pricing_method' => $line['service']->pricing_method,
+                        'quantity' => $line['quantity'],
+                        'width' => $line['width'],
+                        'height' => $line['height'],
+                        'unit_rate' => $line['unit_rate'],
+                        'line_amount' => $line['line_amount'],
+                        'discount_amount' => $line['discount_amount'],
+                        'line_total' => $line['line_total'],
+                    ]);
+                }
+
+                ServiceJobUpdate::query()->create([
+                    'service_job_id' => $job->id,
+                    'user_id' => $request->user()->id,
+                    'status' => $job->status,
+                    'notes' => $isImmediate ? 'Service completed at intake.' : 'Service job created.',
+                    'metadata' => [
+                        'service_lines' => collect($calculatedLines)->map(fn (array $line): array => [
+                            'service_id' => $line['service']->id,
+                            'service_code' => $line['service']->service_code,
+                            'service_name' => $line['service']->name,
+                            'job_type' => $line['service']->job_type,
+                            'category' => $line['service']->category,
+                            'pricing_method' => $line['service']->pricing_method,
+                            'quantity' => $line['quantity'],
+                            'width' => $line['width'],
+                            'height' => $line['height'],
+                            'unit_rate' => $line['unit_rate'],
+                            'line_amount' => $line['line_amount'],
+                            'discount_amount' => $line['discount_amount'],
+                            'line_total' => $line['line_total'],
+                        ])->all(),
+                        'additional_charge_amount' => (float) ($validated['additional_charge_amount'] ?? 0),
+                    ],
+                ]);
+
+                $attachmentStorage->storeMany($job, $uploadedAttachments, $request->user(), $storedPaths);
+                ActivityLog::query()->create([
+                    'user_id' => $request->user()->id,
+                    'action' => 'services.job_created',
+                    'subject_type' => ServiceJob::class,
+                    'subject_id' => $job->id,
+                    'details' => [
+                        'job_number' => $job->job_number,
+                        'customer_id' => $customer->id,
+                        'service_line_count' => count($calculatedLines),
+                        'service_total' => $job->service_price,
+                        'discount_total' => $job->service_discount,
+                    ],
+                    'ip_address' => $request->ip(),
+                    'user_agent' => $request->userAgent(),
+                ]);
+
+                if ($isImmediate) {
+                    $sale = $billing->createOrder($job, $request->user(), $request->ip(), $request->userAgent());
+                    if ($request->filled('payment_method')) {
+                        $payments->recordPayment(
+                            $sale,
+                            $validated['payment_method'],
+                            $validated['amount_tendered'],
+                            $validated['reference_number'] ?? null,
+                            $validated['idempotency_key'] ?? (string) Str::uuid(),
+                            $request->user(),
+                            $request->ip(),
+                            $request->userAgent(),
+                            $serviceFeeAccrual,
+                        );
+                    }
+                }
+
+                return $job;
+            });
+        } catch (Throwable $exception) {
+            $attachmentStorage->deleteStoredPaths($storedPaths);
+            throw $exception;
+        }
+
+        return redirect()
+            ->route('services.show', $job)
+            ->with('status', $job->status === 'completed'
+                ? 'Service completed and recorded in sales.'
+                : 'Service job created.');
+    }
+
     public function show(Request $request, ServiceJob $serviceJob): View
     {
         $this->authorizeJobAccess($serviceJob, $request->user(), 'services.view');
         $serviceJob->load([
             'customer',
             'service',
+            'serviceLines',
             'creator',
             'completedBy',
             'sale.payments.receivedBy',
@@ -591,7 +916,7 @@ class ServiceJobController extends Controller
                 && ((int) $assignment->technician_id === (int) $request->user()->id
                     || (int) $assignment->employee?->user_id === (int) $request->user()->id));
 
-        $technicians = $request->user()->hasPermission('services.assign')
+        $technicians = $request->user()->hasPermission('services.assign') && $serviceJob->job_type !== 'service'
             ? $this->serviceEmployeeRoster(
                 $serviceJob->job_type === 'installation' ? 'INSTALLER' : 'TECHNICIAN',
                 $serviceJob,
@@ -657,6 +982,12 @@ class ServiceJobController extends Controller
 
     public function assign(Request $request, ServiceJob $serviceJob): RedirectResponse
     {
+        if ($serviceJob->job_type === 'service') {
+            throw ValidationException::withMessages([
+                'assignee' => 'Catalog service jobs do not require technician assignment.',
+            ]);
+        }
+
         $validated = $serviceJob->job_type === 'installation'
             ? $request->validate([
                 'assignees' => ['required', 'array', 'min:1'],
@@ -1101,6 +1432,7 @@ class ServiceJobController extends Controller
     ): RedirectResponse {
         $validated = $request->validate([
             'status' => ['required', Rule::in([
+                'pending',
                 'assigned',
                 'scheduled',
                 'diagnosed',
@@ -1133,8 +1465,12 @@ class ServiceJobController extends Controller
 
             $isFinishingService = $validated['status'] === 'service_finished'
                 && $job->status !== 'service_finished';
+            $isCompletingCatalogService = $job->job_type === 'service'
+                && $validated['status'] === 'completed'
+                && $job->status !== 'completed';
             $activeAssignments = $job->assignments()->whereNull('ended_at')->get();
-            if (in_array($validated['status'], ['assigned', 'scheduled', 'diagnosed', 'in_progress', 'waiting_for_parts', 'service_finished'], true)
+            if ($job->job_type !== 'service'
+                && in_array($validated['status'], ['assigned', 'scheduled', 'diagnosed', 'in_progress', 'waiting_for_parts', 'service_finished'], true)
                 && $activeAssignments->isEmpty()) {
                 throw ValidationException::withMessages([
                     'status' => 'Assign at least one service employee before progressing this job.',
@@ -1220,7 +1556,31 @@ class ServiceJobController extends Controller
                 ]);
             } else {
                 $job->status = $validated['status'];
+                if ($isCompletingCatalogService) {
+                    $job->completed_at = now();
+                    $job->completed_by = $request->user()->id;
+                }
                 $job->save();
+            }
+
+            if ($isCompletingCatalogService) {
+                $sale = $billing->createOrder(
+                    $job,
+                    $request->user(),
+                    $request->ip(),
+                    $request->userAgent(),
+                );
+                $createdSaleNumber = $sale->sale_number;
+                $job->sale_id = $sale->id;
+                $job->payment_status = 'unpaid';
+                $job->save();
+                ServiceJobUpdate::query()->create([
+                    'service_job_id' => $job->id,
+                    'user_id' => $request->user()->id,
+                    'status' => 'completed',
+                    'notes' => 'Service completed; sales order '.$sale->sale_number.' created.',
+                    'metadata' => ['sale_id' => $sale->id],
+                ]);
             }
 
             if (! $isFinishingService && $job->status === 'cancelled') {
@@ -1229,7 +1589,7 @@ class ServiceJobController extends Controller
                 $job->assignments()->whereNull('ended_at')->update(['ended_at' => now()]);
             }
 
-            if (! $isFinishingService) {
+            if (! $isFinishingService && ! $isCompletingCatalogService) {
                 ServiceJobUpdate::query()->create([
                     'service_job_id' => $job->id,
                     'user_id' => $request->user()->id,
@@ -1254,7 +1614,9 @@ class ServiceJobController extends Controller
             'status',
             $createdSaleNumber === null
                 ? 'Service job updated.'
-                : 'Work marked finished. Sales order '.$createdSaleNumber.' is awaiting payment.',
+                : ($serviceJob->job_type === 'service'
+                    ? 'Service completed. Sales order '.$createdSaleNumber.' is ready for payment.'
+                    : 'Work marked finished. Sales order '.$createdSaleNumber.' is awaiting payment.'),
         );
     }
 
@@ -1345,7 +1707,7 @@ class ServiceJobController extends Controller
         QuantityPrecision $quantityPrecision,
     ): RedirectResponse {
         $request->mergeIfMissing([
-            'usage_type' => $serviceJob->job_type === 'installation' ? 'material' : 'repair_part',
+            'usage_type' => in_array($serviceJob->job_type, ['installation', 'service'], true) ? 'material' : 'repair_part',
         ]);
         $validated = $request->validate([
             'product_id' => ['required', 'integer', 'exists:products,id'],
@@ -1355,7 +1717,7 @@ class ServiceJobController extends Controller
             'usage_type' => ['required', Rule::in(
                 $serviceJob->job_type === 'installation'
                     ? ['installed_product', 'material']
-                    : ['repair_part'],
+                    : ($serviceJob->job_type === 'service' ? ['material'] : ['repair_part']),
             )],
             'serial_numbers' => ['nullable', 'string', 'max:4000'],
         ]);
@@ -1370,6 +1732,7 @@ class ServiceJobController extends Controller
                 ]);
             }
             if (($job->job_type === 'installation' && ! in_array($validated['usage_type'], ['installed_product', 'material'], true))
+                || ($job->job_type === 'service' && $validated['usage_type'] !== 'material')
                 || ($job->job_type === 'repair' && $validated['usage_type'] !== 'repair_part')) {
                 throw ValidationException::withMessages([
                     'usage_type' => 'Choose an inventory line type that matches this job.',
@@ -1697,7 +2060,7 @@ class ServiceJobController extends Controller
             $this->statusTransitions($serviceJob)[$serviceJob->status] ?? [],
         );
 
-        if (! $hasActiveAssignment) {
+        if (! $hasActiveAssignment && $serviceJob->job_type !== 'service') {
             $statuses = array_values(array_filter(
                 $statuses,
                 fn (string $status): bool => $status !== 'completed',
@@ -1714,9 +2077,11 @@ class ServiceJobController extends Controller
      */
     private function statusTransitions(ServiceJob $serviceJob): array
     {
-        return $serviceJob->job_type === 'installation'
-            ? self::INSTALLATION_STATUS_TRANSITIONS
-            : self::REPAIR_STATUS_TRANSITIONS;
+        return match ($serviceJob->job_type) {
+            'installation' => self::INSTALLATION_STATUS_TRANSITIONS,
+            'service' => self::CATALOG_SERVICE_STATUS_TRANSITIONS,
+            default => self::REPAIR_STATUS_TRANSITIONS,
+        };
     }
 
     private function returnIssuedParts(
