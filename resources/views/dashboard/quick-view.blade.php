@@ -133,7 +133,7 @@
         <a class="button button-secondary" href="{{ route('inventory.products.index', $low ? ['stock' => 'low'] : []) }}">{{ $low ? 'View inventory' : 'View all products' }}</a>
     @endif
 
-    @if ($rows->hasPages())
+    @if ($rows instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator && $rows->hasPages())
         <nav class="pagination-wrap" aria-label="Quick view pages">
             @if ($rows->previousPageUrl())<a class="page-button" data-dashboard-quick-page href="{{ $rows->previousPageUrl() }}">Previous</a>@endif
             <span class="page-count">Page {{ $rows->currentPage() }} of {{ $rows->lastPage() }}</span>
