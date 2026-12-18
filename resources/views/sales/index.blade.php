@@ -55,7 +55,7 @@
                             <td>{{ str($sale->payment_status)->replace('_', ' ')->title() }}</td>
                             <td>₱{{ number_format((float) $sale->total, 2) }}</td>
                             <td><span class="status-badge {{ $sale->status === 'completed' ? 'status-active' : 'status-inactive' }}">{{ str($sale->status)->title() }}</span></td>
-                            <td>{{ $sale->completed_at?->format('M j, Y g:i A') ?? '—' }}</td>
+                            <td>{{ $sale->completed_at?->setTimezone($businessTimezone)->format('M j, Y g:i A') ?? '—' }}</td>
                         </tr>
                     @empty
                         <tr><td class="table-empty" colspan="7">No sales recorded yet. Start a checkout to create the first sale.</td></tr>

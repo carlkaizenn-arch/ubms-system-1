@@ -17,6 +17,7 @@ use App\Services\Inventory\StockLedger;
 use App\Services\Sales\CustomerRegistrationService;
 use App\Services\Sales\PromotionPricingService;
 use App\Services\VatCalculator;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -50,11 +51,14 @@ class SaleController extends Controller
             ->paginate(15)
             ->withQueryString();
 
-        $day = today();
+        $businessTimezone = (string) config('app.business_timezone');
+        $day = CarbonImmutable::now($businessTimezone)->startOfDay();
+        $from = $day->setTimezone((string) config('app.timezone'));
+        $until = $day->addDay()->setTimezone((string) config('app.timezone'));
         $completedSalesToday = Sale::query()->toBase()
             ->where('status', 'completed')
-            ->where('completed_at', '>=', $day)
-            ->where('completed_at', '<', $day->copy()->addDay())
+            ->where('completed_at', '>=', $from)
+            ->where('completed_at', '<', $until)
             ->selectRaw('COUNT(*) as sale_count, COALESCE(SUM(total), 0) as sales_total')
             ->first();
 
@@ -63,6 +67,7 @@ class SaleController extends Controller
             'search' => $search,
             'saleCountToday' => (int) $completedSalesToday->sale_count,
             'salesTotalToday' => $completedSalesToday->sales_total,
+            'businessTimezone' => $businessTimezone,
         ]);
     }
 

@@ -16,6 +16,7 @@ use App\Models\ServicePartUsed;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\WarehouseLocation;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -320,6 +321,27 @@ class PointOfSaleCheckoutTest extends TestCase
         $response->assertSee('Walk-in customer');
         $this->getJson(route('sales.pos.products', ['q' => $product->sku]))
             ->assertOk()->assertJsonPath('0.id', $product->id)->assertJsonPath('0.stock', 5);
+    }
+
+    public function test_sales_list_shows_completed_time_and_today_totals_in_business_timezone(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $this->travelTo(CarbonImmutable::parse('2026-12-17 18:30:00', 'UTC'));
+        Sale::query()->create([
+            'sale_number' => 'POS-TIMEZONE-TEST',
+            'cashier_id' => $cashier->id,
+            'status' => 'completed',
+            'subtotal' => 100,
+            'total' => 112,
+            'payment_status' => 'paid',
+            'completed_at' => now(),
+        ]);
+
+        $this->actingAs($cashier)->get(route('sales.index'))
+            ->assertOk()
+            ->assertSee('Dec 18, 2026 2:30 AM')
+            ->assertSee('Completed today')
+            ->assertSee('₱112.00');
     }
 
     public function test_cashier_can_register_or_reuse_a_customer_during_pos_checkout(): void

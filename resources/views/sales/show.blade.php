@@ -7,7 +7,7 @@
         <div>
             <p class="eyebrow">{{ $sale->service_job_id ? 'SERVICE ORDER' : 'POINT OF SALE' }}</p>
             <h1>{{ $sale->service_job_id ? 'Sales order' : 'Sale receipt' }}</h1>
-            <p>{{ $sale->sale_number }} · {{ ($sale->completed_at ?? $sale->created_at)?->format('M j, Y g:i A') }}</p>
+            <p>{{ $sale->sale_number }} · {{ ($sale->completed_at ?? $sale->created_at)?->setTimezone(config('app.business_timezone'))->format('M j, Y g:i A') }}</p>
         </div>
         <div class="page-heading-actions">
             @if ($sale->serviceJob && auth()->user()->hasPermission('services.view'))
@@ -65,7 +65,7 @@
         <div class="receipt-meta">
             <div><span>Customer</span><strong>{{ $sale->customer?->name ?? 'Walk-in customer' }}</strong></div>
             <div><span>Cashier</span><strong>{{ $sale->cashier->name }}</strong></div>
-            <div><span>Date</span><strong>{{ ($sale->completed_at ?? $sale->created_at)?->format('M j, Y g:i A') }}</strong></div>
+            <div><span>Date</span><strong>{{ ($sale->completed_at ?? $sale->created_at)?->setTimezone(config('app.business_timezone'))->format('M j, Y g:i A') }}</strong></div>
             <div><span>Payment status</span><strong>{{ str($sale->payment_status)->replace('_', ' ')->title() }}</strong></div>
         </div>
         <div class="table-scroll">
