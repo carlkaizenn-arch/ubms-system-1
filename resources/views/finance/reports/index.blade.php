@@ -8,7 +8,7 @@
         <div>
             <p class="eyebrow">FINANCE · REPORTING</p>
             <h1>Reports</h1>
-            <p>Profit and loss from completed sales and approved expenses, with employee receivables reported separately.</p>
+                <p>Net sales revenue, recorded refunds, historical product and service material costs, and approved expenses.</p>
         </div>
     </section>
 
@@ -22,18 +22,19 @@
             <div>
                 <span class="panel-kicker">PROFIT &amp; LOSS</span>
                 <h2>{{ $period->from->format('M j, Y') }} – {{ $period->to->format('M j, Y') }}</h2>
-                <p>Revenue excludes VAT. COGS uses historical product unit costs.</p>
+                <p>Revenue excludes VAT and recorded sale reversals. Costs use historical product and issued service part costs.</p>
             </div>
         </div>
         <div class="table-scroll">
             <table class="data-table finance-table finance-table--report">
                 <thead><tr><th>Account</th><th class="finance-amount">Amount</th></tr></thead>
                 <tbody>
-                    <tr><td>Sales revenue · VAT excluded</td><td class="finance-amount">₱{{ number_format($summary['revenue'], 2) }}</td></tr>
+                    <tr><td>Net sales revenue · VAT excluded</td><td class="finance-amount">₱{{ number_format($summary['revenue'], 2) }}</td></tr>
+                    <tr><td>VAT collected · net of full reversals</td><td class="finance-amount">₱{{ number_format($summary['vat'], 2) }}</td></tr>
                     <tr><td>Cost of goods sold</td><td class="finance-amount">₱{{ number_format($summary['cogs'], 2) }}</td></tr>
                     <tr><td><strong>Gross profit</strong></td><td class="finance-amount"><strong>₱{{ number_format($summary['gross_profit'], 2) }}</strong></td></tr>
                     <tr><td>Approved operating expenses</td><td class="finance-amount">₱{{ number_format($summary['operating_expenses'], 2) }}</td></tr>
-                    <tr><td><strong>Net profit before untracked ledgers</strong></td><td class="finance-amount"><strong>₱{{ number_format($summary['net_profit'], 2) }}</strong></td></tr>
+                    <tr><td><strong>Net profit after recorded refunds and expenses</strong></td><td class="finance-amount"><strong>₱{{ number_format($summary['net_profit'], 2) }}</strong></td></tr>
                 </tbody>
             </table>
         </div>

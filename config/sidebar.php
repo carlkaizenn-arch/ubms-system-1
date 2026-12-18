@@ -52,16 +52,10 @@ return [
         'items' => [
             $item('Finance', 'book', permission: 'finance.view', active: 'finance.*') + [
                 'key' => 'finance', 'children' => [
-                    $item('Receivables', '◈', 'finance.overview', active: 'finance.overview*'),
-                    $item('Payables', '◀', 'finance.purchases-payables'),
+                    $item('Overview', '▦', 'finance.overview', active: 'finance.overview*'),
+                    $item('Transactions', '⇄', 'finance.transactions', active: 'finance.transactions*'),
+                    $item('Receivables & Payables', '◈', 'finance.purchases-payables', active: 'finance.purchases-payables', query: ['tab' => 'receivables']),
                     $item('Expenses', '−', 'finance.expenses', active: 'finance.expenses*'),
-                    $item('Ledger', '≡'),
-                    $item('Daily reconciliation', '∑'),
-                    $item('Month-end close', '⊣'),
-                    $item('Sales revenue', '↗', 'finance.sales-revenue'),
-                    $item('Payments', '⇆', 'finance.payments'),
-                    $item('Refunds', '↩', 'finance.refunds'),
-                    $item('Cash advances', '◒', 'finance.cash-advances.index', 'cash_advances.view', 'finance.cash-advances.*'),
                     $item('Finance reports', '▧', 'finance.reports'),
                 ],
             ],

@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Http\Controllers\Controller;
+use App\Models\CashAdvance;
 use App\Models\PurchaseOrder;
+use App\Models\Sale;
 use App\Models\SupplierPayment;
 use App\Services\Purchasing\SupplierPayableLedger;
 use App\Support\FinancePeriod;
@@ -20,10 +22,75 @@ class PurchasesController extends Controller
         $filters = $request->validate(array_merge(FinancePeriod::validationRules(), [
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', Rule::in(['all', 'draft', 'ordered', 'partially_received', 'received', 'cancelled'])],
+            'tab' => ['nullable', Rule::in(['receivables', 'payables'])],
         ]));
         $period = FinancePeriod::resolve($filters, (string) config('app.business_timezone'));
         $search = trim($filters['search'] ?? '');
         $status = $filters['status'] ?? 'all';
+        $tab = $filters['tab'] ?? 'payables';
+
+        if ($tab === 'receivables') {
+            $completedPayments = DB::table('payments')
+                ->select('sale_id')
+                ->where('status', 'completed')
+                ->selectRaw('SUM(amount) as paid_amount')
+                ->groupBy('sale_id');
+            $openCustomerBalances = DB::table('sales as open_sales')
+                ->leftJoinSub($completedPayments, 'completed_payments', 'completed_payments.sale_id', '=', 'open_sales.id')
+                ->where('open_sales.status', 'pending_payment')
+                ->whereNotNull('open_sales.service_job_id')
+                ->whereRaw('open_sales.total > COALESCE(completed_payments.paid_amount, 0)');
+            $customerReceivableTotal = (float) (clone $openCustomerBalances)
+                ->sum(DB::raw('open_sales.total - COALESCE(completed_payments.paid_amount, 0)'));
+            $customerReceivableCount = (clone $openCustomerBalances)->count();
+            $employeeAdvanceTotal = (float) CashAdvance::query()
+                ->whereIn('status', ['released', 'partially_paid'])
+                ->where('balance', '>', 0)
+                ->sum('balance');
+
+            $customerReceivables = Sale::query()
+                ->leftJoinSub($completedPayments, 'completed_payments', 'completed_payments.sale_id', '=', 'sales.id')
+                ->select('sales.*')
+                ->addSelect(DB::raw('COALESCE(completed_payments.paid_amount, 0) as paid_amount'))
+                ->where('sales.status', 'pending_payment')
+                ->whereNotNull('sales.service_job_id')
+                ->whereRaw('sales.total > COALESCE(completed_payments.paid_amount, 0)')
+                ->with(['customer:id,name,phone', 'serviceJob:id,job_number'])
+                ->when($search !== '', fn (Builder $query): Builder => $query->where(function (Builder $query) use ($search): void {
+                    $query->where('sales.sale_number', 'like', '%'.$search.'%')
+                        ->orWhereHas('customer', fn (Builder $customers): Builder => $customers
+                            ->where('name', 'like', '%'.$search.'%'));
+                }))
+                ->orderByDesc('sales.completed_at')
+                ->orderByDesc('sales.id')
+                ->paginate(15, ['*'], 'receivables_page')
+                ->withQueryString();
+
+            $employeeAdvances = CashAdvance::query()
+                ->with('employee:id,employee_number,first_name,middle_name,last_name')
+                ->whereIn('status', ['released', 'partially_paid'])
+                ->where('balance', '>', 0)
+                ->when($search !== '', fn (Builder $query): Builder => $query->whereHas('employee', fn (Builder $employees): Builder => $employees
+                    ->where(fn (Builder $name): Builder => $name
+                        ->where('employee_number', 'like', '%'.$search.'%')
+                        ->orWhere('first_name', 'like', '%'.$search.'%')
+                        ->orWhere('last_name', 'like', '%'.$search.'%'))))
+                ->orderByDesc('released_at')
+                ->orderByDesc('id')
+                ->paginate(10, ['*'], 'advances_page')
+                ->withQueryString();
+
+            return view('finance.purchases.index', [
+                'tab' => $tab,
+                'period' => $period,
+                'search' => $search,
+                'customerReceivables' => $customerReceivables,
+                'employeeAdvances' => $employeeAdvances,
+                'customerReceivableTotal' => $customerReceivableTotal,
+                'customerReceivableCount' => $customerReceivableCount,
+                'employeeAdvanceTotal' => $employeeAdvanceTotal,
+            ]);
+        }
 
         $received = DB::table('purchase_receipt_items')->join('purchase_order_items', 'purchase_order_items.id', '=', 'purchase_receipt_items.purchase_order_item_id')
             ->join('purchase_orders as receipt_orders', 'receipt_orders.id', '=', 'purchase_order_items.purchase_order_id')
@@ -64,6 +131,7 @@ class PurchasesController extends Controller
             ->latest('paid_at')->limit(20)->get();
 
         return view('finance.purchases.index', [
+            'tab' => $tab,
             'period' => $period, 'purchases' => $purchases, 'search' => $search, 'status' => $status,
             'outstandingPayables' => $payables->totalBalance() / 100,
             'supplierPayments' => $supplierPayments,

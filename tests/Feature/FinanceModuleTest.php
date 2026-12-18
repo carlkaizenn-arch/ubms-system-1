@@ -3,13 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\Expense;
+use App\Models\InventoryMovement;
 use App\Models\Payment;
 use App\Models\Permission;
+use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\Role;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Supplier;
+use App\Models\Unit;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -62,6 +65,8 @@ class FinanceModuleTest extends TestCase
             ->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertJsonPath('revenue', 500)
+            ->assertJsonPath('vat', 50)
+            ->assertJsonPath('refunds', 0)
             ->assertJsonPath('cogs', 200)
             ->assertJsonPath('gross_profit', 300)
             ->assertJsonPath('operating_expenses', 50)
@@ -86,7 +91,7 @@ class FinanceModuleTest extends TestCase
             ->assertOk()
             ->assertSee('FIN-SALE-001')
             ->assertSee('FIN-EXP-001')
-            ->assertSee('Coming soon')
+            ->assertSee('Not tracked')
             ->assertSee('open', false);
     }
 
@@ -96,12 +101,8 @@ class FinanceModuleTest extends TestCase
         $this->actingAs($administrator);
         $routes = [
             'finance.overview',
-            'finance.sales-revenue',
-            'finance.purchases-payables',
+            'finance.transactions',
             'finance.expenses',
-            'finance.cash-advances.index',
-            'finance.refunds',
-            'finance.payments',
             'finance.reports',
         ];
 
@@ -113,29 +114,29 @@ class FinanceModuleTest extends TestCase
                 ->assertSee('aria-current="page"', false);
         }
 
-        $this->get(route('finance.refunds'))
+        $this->get(route('finance.purchases-payables', ['tab' => 'receivables']))
             ->assertOk()
-            ->assertSee('No POS refunds have been recorded.');
+            ->assertSee('Open service orders')
+            ->assertSee('Released cash advances');
 
-        $this->get(route('finance.payments'))
+        $this->get(route('finance.purchases-payables', ['tab' => 'payables']))
             ->assertOk()
-            ->assertSee('CUSTOMER RECEIVABLES')
-            ->assertSee('SUPPLIER PAYMENTS')
-            ->assertSee('Coming soon');
+            ->assertSee('Supplier payables outstanding');
+
+        $this->get(route('finance.sales-revenue'))->assertRedirect(route('finance.transactions', ['type' => 'sale']));
+        $this->get(route('finance.payments'))->assertRedirect(route('finance.transactions', ['type' => 'payment']));
+        $this->get(route('finance.refunds'))->assertRedirect(route('finance.transactions', ['type' => 'refund']));
     }
 
     public function test_finance_sidebar_lists_separate_links_with_icons_in_the_expected_order(): void
     {
         $administrator = $this->userWithRole('administrator');
         $financeLinks = [
-            'finance.overview' => 'Receivables',
-            'finance.purchases-payables' => 'Payables',
-            'finance.expenses' => 'Expenses',
-            'finance.sales-revenue' => 'Sales revenue',
-            'finance.payments' => 'Payments',
-            'finance.refunds' => 'Refunds',
-            'finance.cash-advances.index' => 'Cash advances',
-            'finance.reports' => 'Finance reports',
+            ['route' => 'finance.overview', 'parameters' => [], 'label' => 'Overview'],
+            ['route' => 'finance.transactions', 'parameters' => [], 'label' => 'Transactions'],
+            ['route' => 'finance.purchases-payables', 'parameters' => ['tab' => 'receivables'], 'label' => 'Receivables & Payables'],
+            ['route' => 'finance.expenses', 'parameters' => [], 'label' => 'Expenses'],
+            ['route' => 'finance.reports', 'parameters' => [], 'label' => 'Finance reports'],
         ];
 
         $response = $this->actingAs($administrator)->get(route('dashboard'))->assertOk();
@@ -145,19 +146,19 @@ class FinanceModuleTest extends TestCase
         $financeNav = substr($html, $financeNavStart, $financeNavEnd - $financeNavStart);
         $positions = [];
 
-        foreach ($financeLinks as $routeName => $label) {
-            $response->assertSee('href="'.route($routeName).'"', false);
-            $response->assertSee($label);
-            $position = strpos($financeNav, '<span class="finance-subnav-label">'.e($label).'</span>');
+        foreach ($financeLinks as $link) {
+            $response->assertSee('href="'.route($link['route'], $link['parameters']).'"', false);
+            $response->assertSee($link['label']);
+            $position = strpos($financeNav, '<span class="finance-subnav-label">'.e($link['label']).'</span>');
             $positions[] = $position;
         }
 
         $sortedPositions = $positions;
         sort($sortedPositions);
 
-        $this->assertSame(8, count(array_filter($positions, 'is_int')));
+        $this->assertSame(5, count(array_filter($positions, 'is_int')));
         $this->assertSame($sortedPositions, $positions);
-        $this->assertSame(11, substr_count($financeNav, 'class="finance-subnav-icon"'));
+        $this->assertSame(5, substr_count($financeNav, 'class="finance-subnav-icon"'));
         $response->assertSee('<details class="finance-nav-group"', false);
     }
 
@@ -170,6 +171,7 @@ class FinanceModuleTest extends TestCase
 
         foreach ([
             'finance.overview',
+            'finance.transactions',
             'finance.sales-revenue',
             'finance.purchases-payables',
             'finance.expenses',
@@ -363,15 +365,18 @@ class FinanceModuleTest extends TestCase
         ];
 
         $this->actingAs($administrator)->get(route('finance.sales-revenue', $filters))
+            ->assertRedirect(route('finance.transactions', [...$filters, 'type' => 'sale']));
+
+        $this->get(route('finance.transactions', [...$filters, 'type' => 'sale']))
             ->assertOk()
             ->assertSee('FIN-SALE-002')
-            ->assertSee('₱300.00');
+            ->assertSee('₱330.00');
 
         $this->get(route('finance.purchases-payables', $filters))
             ->assertOk()
             ->assertSee('FIN-PO-001')
             ->assertSee('Finance Supplier')
-            ->assertSee('Received inventory, supplier settlements, and balances from the purchasing subledger.')
+            ->assertSee('Purchase orders are not operating expenses.')
             ->assertSee('Supplier payables outstanding');
 
         $this->get(route('finance.overview', $filters))
@@ -379,10 +384,78 @@ class FinanceModuleTest extends TestCase
             ->assertSee('FIN-PO-001');
 
         $this->get(route('finance.payments', $filters))
+            ->assertRedirect(route('finance.transactions', [...$filters, 'type' => 'payment']));
+
+        $this->get(route('finance.transactions', [...$filters, 'type' => 'payment']))
             ->assertOk()
             ->assertSee('FIN-SALE-002')
             ->assertSee('₱330.00')
             ->assertSee('Cash');
+    }
+
+    public function test_transactions_show_refunds_as_negative_events_and_reports_reverse_vat_and_returned_costs(): void
+    {
+        config(['app.business_timezone' => 'Asia/Manila']);
+        $this->travelTo(CarbonImmutable::parse('2026-03-10 12:00:00', 'Asia/Manila'));
+        $administrator = $this->userWithRole('administrator');
+        $cashier = $this->userWithRole('cashier');
+        $product = Product::query()->create([
+            'unit_id' => Unit::query()->where('abbreviation', 'pc')->value('id'),
+            'sku' => 'FIN-RETURN-001',
+            'name' => 'Returned finance item',
+            'purchase_price' => 25,
+            'selling_price' => 55,
+            'stock_on_hand' => 0,
+            'reorder_level' => 0,
+            'tracks_inventory' => true,
+            'is_active' => true,
+        ]);
+        $sale = $this->sale($cashier, 'FIN-REFUND-001', 'refunded', '2026-03-09 16:30:00', 100, 110);
+        $sale->update(['voided_at' => '2026-03-10 04:00:00', 'payment_status' => 'refunded']);
+        SaleItem::query()->create([
+            'sale_id' => $sale->id,
+            'item_type' => 'product',
+            'product_id' => $product->id,
+            'description' => $product->name,
+            'quantity' => 2,
+            'unit_price' => 55,
+            'unit_cost' => 25,
+            'line_total' => 110,
+        ]);
+        Payment::query()->create([
+            'sale_id' => $sale->id,
+            'method' => 'cash',
+            'amount' => 110,
+            'status' => 'refunded',
+            'paid_at' => '2026-03-09 16:30:00',
+        ]);
+        InventoryMovement::query()->create([
+            'product_id' => $product->id,
+            'movement_type' => 'sale_return',
+            'quantity' => 2,
+            'unit_cost' => 25,
+            'reference_type' => Sale::class,
+            'reference_id' => $sale->id,
+            'performed_by' => $administrator->id,
+        ]);
+        $filters = ['period' => 'custom', 'from' => '2026-03-10', 'to' => '2026-03-10'];
+
+        $this->actingAs($administrator)->get(route('finance.transactions', [...$filters, 'type' => 'refund']))
+            ->assertOk()
+            ->assertSee('FIN-REFUND-001')
+            ->assertSee('−₱110.00')
+            ->assertSee('Full POS refund');
+        $this->get(route('finance.transactions.show', ['type' => 'refund', 'sale' => $sale->id]))
+            ->assertOk()
+            ->assertSee('Returned finance item')
+            ->assertSee('PAYMENT HISTORY');
+        $this->getJson(route('finance.overview.data', $filters))
+            ->assertOk()
+            ->assertJsonPath('revenue', 0)
+            ->assertJsonPath('vat', 0)
+            ->assertJsonPath('refunds', 110)
+            ->assertJsonPath('cogs', 0)
+            ->assertJsonPath('net_profit', 0);
     }
 
     private function sale(

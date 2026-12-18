@@ -12,11 +12,10 @@ use App\Http\Controllers\DashboardQuickViewController;
 use App\Http\Controllers\Finance\CashAdvanceController;
 use App\Http\Controllers\Finance\ExpenseController;
 use App\Http\Controllers\Finance\OverviewController as FinanceOverviewController;
-use App\Http\Controllers\Finance\PaymentController as FinancePaymentController;
 use App\Http\Controllers\Finance\PurchasesController as FinancePurchasesController;
-use App\Http\Controllers\Finance\RefundController as FinanceRefundController;
+use App\Http\Controllers\Finance\ReceivablePaymentController;
 use App\Http\Controllers\Finance\ReportController as FinanceReportController;
-use App\Http\Controllers\Finance\SalesRevenueController;
+use App\Http\Controllers\Finance\TransactionsController;
 use App\Http\Controllers\Hr\AttendanceController;
 use App\Http\Controllers\Hr\EmployeeController;
 use App\Http\Controllers\Hr\EmployeeDocumentController;
@@ -111,11 +110,16 @@ Route::middleware(['auth', 'permission:finance.view'])
     ->group(function (): void {
         Route::get('/', [FinanceOverviewController::class, 'index'])->name('overview');
         Route::get('/overview/data', [FinanceOverviewController::class, 'data'])->name('overview.data');
-        Route::get('/sales-revenue', [SalesRevenueController::class, 'index'])->name('sales-revenue');
+        Route::get('/transactions', [TransactionsController::class, 'index'])->name('transactions');
+        Route::get('/transactions/{type}/{sale}', [TransactionsController::class, 'show'])
+            ->whereIn('type', ['sale', 'payment', 'refund', 'receivable'])
+            ->whereNumber('sale')
+            ->name('transactions.show');
+        Route::get('/sales-revenue', fn () => redirect()->route('finance.transactions', [...request()->query(), 'type' => 'sale']))->name('sales-revenue');
         Route::get('/purchases-payables', [FinancePurchasesController::class, 'index'])->name('purchases-payables');
         Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses');
-        Route::get('/refunds', [FinanceRefundController::class, 'index'])->name('refunds');
-        Route::get('/payments', [FinancePaymentController::class, 'index'])->name('payments');
+        Route::get('/refunds', fn () => redirect()->route('finance.transactions', [...request()->query(), 'type' => 'refund']))->name('refunds');
+        Route::get('/payments', fn () => redirect()->route('finance.transactions', [...request()->query(), 'type' => 'payment']))->name('payments');
         Route::get('/reports', [FinanceReportController::class, 'index'])->name('reports');
 
         Route::middleware('permission:cash_advances.view')
@@ -155,6 +159,12 @@ Route::middleware(['auth', 'permission:finance.view'])
             });
 
         Route::middleware('permission:finance.manage')->group(function (): void {
+            Route::get('/receivables/{sale}/payments/create', [ReceivablePaymentController::class, 'create'])
+                ->whereNumber('sale')
+                ->name('receivables.payments.create');
+            Route::post('/receivables/{sale}/payments', [ReceivablePaymentController::class, 'store'])
+                ->whereNumber('sale')
+                ->name('receivables.payments.store');
             Route::get('/expenses/create', [ExpenseController::class, 'create'])->name('expenses.create');
             Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
             Route::get('/expenses/{expense}/edit', [ExpenseController::class, 'edit'])->name('expenses.edit');

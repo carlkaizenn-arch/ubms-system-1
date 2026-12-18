@@ -8,7 +8,7 @@
         <div>
             <p class="eyebrow">FINANCE</p>
             <h1>Overview</h1>
-            <p>Recorded sales, product costs, operating expenses, and employee receivables.</p>
+            <p>Live sales, receipts, refunds, costs, expenses, and outstanding balances from existing modules.</p>
         </div>
     </section>
 
@@ -21,17 +21,17 @@
         <article>
             <span>Total revenue</span>
             <strong data-finance-value="revenue">₱{{ number_format($summary['revenue'], 2) }}</strong>
-            <small>Completed sales, excluding VAT</small>
+            <small>Sales less full reversals, excluding VAT</small>
         </article>
         <article>
-            <span>Cost of goods sold</span>
+            <span>Direct costs</span>
             <strong data-finance-value="cogs">₱{{ number_format($summary['cogs'], 2) }}</strong>
-            <small>Historical product unit costs</small>
+            <small>Historical product and issued service-part costs</small>
         </article>
         <article>
             <span>Gross profit</span>
             <strong data-finance-value="gross_profit">₱{{ number_format($summary['gross_profit'], 2) }}</strong>
-            <small>Revenue less product costs</small>
+            <small>Net sales revenue less direct costs</small>
         </article>
         <article>
             <span>Operating expenses</span>
@@ -41,22 +41,27 @@
         <article>
             <span>Net profit</span>
             <strong data-finance-value="net_profit">₱{{ number_format($summary['net_profit'], 2) }}</strong>
-            <small>Before refunds and other untracked ledgers</small>
+            <small>After recorded refunds and direct costs</small>
         </article>
         <article>
             <span>Refunds</span>
-            <strong class="finance-pending-value">Coming soon</strong>
-            <small>Refund records are not yet tracked.</small>
+            <strong data-finance-value="refunds">₱{{ number_format($summary['refunds'], 2) }}</strong>
+            <small>Full POS refunds recorded in this period</small>
         </article>
         <article>
-            <span>Cash balance</span>
-            <strong class="finance-pending-value">Coming soon</strong>
-            <small>No cash ledger or opening balance is recorded.</small>
+            <span>VAT collected</span>
+            <strong data-finance-value="vat">₱{{ number_format($summary['vat'], 2) }}</strong>
+            <small>Recorded sales VAT less reversals</small>
         </article>
         <article>
             <span>Customer receivables</span>
-            <strong class="finance-pending-value">Coming soon</strong>
-            <small>Receivable balances are not yet tracked.</small>
+            <strong data-finance-value="customer_receivables_outstanding">₱{{ number_format($summary['customer_receivables_outstanding'], 2) }}</strong>
+            <small>Unpaid service orders less completed payments</small>
+        </article>
+        <article>
+            <span>Cash balance</span>
+            <strong class="finance-pending-value">Not tracked</strong>
+            <small>No cash-account ledger or opening balance exists.</small>
         </article>
         <article>
             <span>Supplier payables</span>

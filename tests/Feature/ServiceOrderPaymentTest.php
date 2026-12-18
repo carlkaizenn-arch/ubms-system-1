@@ -165,6 +165,48 @@ class ServiceOrderPaymentTest extends TestCase
         $this->assertSame('unpaid', $sale->fresh()->payment_status);
     }
 
+    public function test_finance_staff_can_record_partial_and_final_receivable_payments_without_duplicates(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $job = $this->completeServiceJob($cashier);
+        $sale = Sale::query()->findOrFail($job->sale_id);
+        $financeUser = $this->userWithRole('finance_staff');
+        $paymentKey = (string) Str::uuid();
+
+        $this->actingAs($financeUser)->get(route('finance.purchases-payables', ['tab' => 'receivables']))
+            ->assertOk()
+            ->assertSee($sale->sale_number)
+            ->assertSee('Service Payment Customer');
+
+        $this->post(route('finance.receivables.payments.store', $sale), [
+            'idempotency_key' => $paymentKey,
+            'payment_method' => 'cash',
+            'amount_tendered' => '75.00',
+        ])->assertRedirect(route('finance.purchases-payables', ['tab' => 'receivables']));
+
+        $this->post(route('finance.receivables.payments.store', $sale), [
+            'idempotency_key' => $paymentKey,
+            'payment_method' => 'cash',
+            'amount_tendered' => '75.00',
+        ])->assertRedirect(route('finance.purchases-payables', ['tab' => 'receivables']));
+
+        $this->get(route('finance.purchases-payables', ['tab' => 'receivables']))
+            ->assertOk()
+            ->assertSee('₱75.00')
+            ->assertSee('₱125.00');
+
+        $this->post(route('finance.receivables.payments.store', $sale), [
+            'idempotency_key' => (string) Str::uuid(),
+            'payment_method' => 'cash',
+            'amount_tendered' => '125.00',
+        ])->assertRedirect(route('finance.purchases-payables', ['tab' => 'receivables']));
+
+        $this->assertSame(2, Payment::query()->where('sale_id', $sale->id)->count());
+        $this->assertSame(200.0, (float) Payment::query()->where('sale_id', $sale->id)->sum('amount'));
+        $this->assertSame('completed', $sale->fresh()->status);
+        $this->assertSame('paid', $sale->fresh()->payment_status);
+    }
+
     private function completeServiceJob(User $cashier): ServiceJob
     {
         $customer = Customer::query()->create([
