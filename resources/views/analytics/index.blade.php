@@ -32,7 +32,8 @@
         @endforeach
         @php
             $requirements = [
-                'sales' => ['revenue_7d' => 'completed sales on at least 14 distinct days', 'revenue_30d' => 'completed sales on at least 14 distinct days'],
+                'sales' => ['revenue_7d' => 'completed sales on at least 14 distinct days', 'revenue_30d' => 'completed sales on at least 14 distinct days',
+                    'promotion_savings_history_90d' => 'a generated sales snapshot with recorded promotion discount history'],
                 'inventory' => ['stockout_days' => 'stock usage on at least 14 days per active product',
                     'reorder_quantity' => 'recorded supplier deliveries for products with usage history',
                     'next_order' => 'purchase orders on at least 15 distinct dates per supplier',
