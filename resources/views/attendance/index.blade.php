@@ -66,12 +66,12 @@
                                         <form method="POST" action="{{ route('attendance.punch', $employee) }}" data-panel-submit>
                                             @csrf
                                             @unless ($record?->time_in)
-                                                <button class="button button-primary" type="submit" name="punch" value="in">Time in</button>
+                                                <button class="button attendance-time-in" type="submit" name="punch" value="in">Time in</button>
                                             @endunless
-                                            <button class="button button-secondary" type="submit" name="punch" value="out">Time out</button>
+                                            <button class="button attendance-time-out" type="submit" name="punch" value="out">Time out</button>
                                         </form>
                                     @endif
-                                    <button type="button" class="button button-secondary attendance-correct-action" data-panel-open="{{ $formId }}">Correct</button>
+                                    <button type="button" class="button attendance-correct-action" data-panel-open="{{ $formId }}">Correct</button>
                                     </div>
                                     <dialog id="{{ $formId }}" class="panel panel-dialog" aria-labelledby="{{ $formId }}-title">
                                         <h2 id="{{ $formId }}-title">Correct attendance for {{ $employee->first_name }}</h2>
