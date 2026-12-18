@@ -10,7 +10,12 @@
             <p>Track sales, service orders, payments, and outstanding balances.</p>
         </div>
         @if (auth()->user()->hasPermission('sales.create'))
-            <a class="button button-primary" href="{{ route('sales.create') }}">＋ New sale</a>
+            <div class="page-heading-actions">
+                @if (auth()->user()->hasRole('administrator'))
+                    <a class="button button-secondary" href="{{ route('sales.promotions.index') }}">Discounts &amp; promotions</a>
+                @endif
+                <a class="button button-primary" href="{{ route('sales.create') }}">＋ New sale</a>
+            </div>
         @endif
     </section>
 

@@ -15,6 +15,7 @@ use App\Models\WarehouseLocation;
 use App\Services\Inventory\QuantityPrecision;
 use App\Services\Inventory\StockLedger;
 use App\Services\Sales\CustomerRegistrationService;
+use App\Services\Sales\PromotionPricingService;
 use App\Services\VatCalculator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -65,30 +66,43 @@ class SaleController extends Controller
         ]);
     }
 
-    public function create(): View
+    public function create(PromotionPricingService $promotionPricing): View
     {
         return view('sales.create', [
             'vatRatePercent' => VatCalculator::RATE_PERCENT,
             'checkoutToken' => (string) Str::uuid(),
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
+            'transactionPromotions' => $promotionPricing->activeTransactionPromotions()
+                ->map(fn ($promotion): array => [
+                    'id' => $promotion->id,
+                    'name' => $promotion->name,
+                    'discount_type' => $promotion->discount_type,
+                    'discount_value' => (float) $promotion->discount_value,
+                    'ends_at' => $promotion->ends_at->toIso8601String(),
+                ])->values(),
         ]);
     }
 
-    public function products(Request $request): JsonResponse
+    public function products(Request $request, PromotionPricingService $promotionPricing): JsonResponse
     {
         $filters = $request->validate([
-            'q' => ['nullable', 'string', 'max:100'], 'category' => ['nullable', 'integer'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'category' => ['nullable', 'integer'],
+            'ids' => ['sometimes', 'array', 'max:64'],
+            'ids.*' => ['required', 'integer', 'distinct', 'exists:products,id'],
         ]);
         $q = trim($filters['q'] ?? '');
         $store = WarehouseLocation::query()->where('location_type', WarehouseLocation::TYPE_STORE)->firstOrFail();
         $products = Product::query()->where('is_active', true)
-            ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', $category))
-            ->when($q !== '', fn ($query) => $query->where(fn ($match) => $match
+            ->when(isset($filters['ids']), fn ($query) => $query->whereKey($filters['ids']))
+            ->when(! isset($filters['ids']) && ($filters['category'] ?? null), fn ($query, $category) => $query->where('category_id', $category))
+            ->when(! isset($filters['ids']) && $q !== '', fn ($query) => $query->where(fn ($match) => $match
                 ->whereLike('name', '%'.$q.'%')->orWhereLike('sku', '%'.$q.'%')->orWhereLike('barcode', '%'.$q.'%')))
             ->orderByRaw('CASE WHEN barcode = ? OR sku = ? THEN 0 ELSE 1 END', [$q, $q])
             ->orderBy('name')->orderBy('id')->limit(24)
             ->with(['unit:id,abbreviation', 'inventoryBalances' => fn ($query) => $query->where('location_id', $store->id)])
-            ->get(['id', 'name', 'sku', 'barcode', 'unit_id', 'selling_price', 'tracks_inventory', 'reorder_level']);
+            ->get(['id', 'name', 'sku', 'barcode', 'unit_id', 'category_id', 'selling_price', 'tracks_inventory', 'reorder_level']);
+        $productPromotions = $promotionPricing->activeProductPromotionsFor($products);
         $reserved = DB::table('service_parts_used')->whereIn('product_id', $products->modelKeys())
             ->where('warehouse_location_id', $store->id)->whereNull('inventory_movement_id')->whereNull('removed_at')
             ->selectRaw('product_id, SUM(quantity) as reserved')->groupBy('product_id')->pluck('reserved', 'product_id');
@@ -100,7 +114,28 @@ class SaleController extends Controller
                 - (float) $reserved->get($product->id, 0)), 3) : null,
             'reorder_level' => (float) $product->reorder_level,
             'statutory_eligible' => in_array($product->sku, config('pos.statutory_eligible_skus', []), true),
+            'promotion_options' => $productPromotions->get((int) $product->id, collect())->map(fn ($promotion): array => [
+                'id' => $promotion->id,
+                'name' => $promotion->name,
+                'scope' => $promotion->scope,
+                'discount_type' => $promotion->discount_type,
+                'discount_value' => (float) $promotion->discount_value,
+                'ends_at' => $promotion->ends_at->toIso8601String(),
+            ])->values(),
         ])->values())->header('Cache-Control', 'no-store, private');
+    }
+
+    public function promotions(PromotionPricingService $promotionPricing): JsonResponse
+    {
+        $promotions = $promotionPricing->activeTransactionPromotions()->map(fn ($promotion): array => [
+            'id' => $promotion->id,
+            'name' => $promotion->name,
+            'discount_type' => $promotion->discount_type,
+            'discount_value' => (float) $promotion->discount_value,
+            'ends_at' => $promotion->ends_at->toIso8601String(),
+        ])->values();
+
+        return response()->json($promotions)->header('Cache-Control', 'no-store, private');
     }
 
     public function customers(Request $request): JsonResponse
@@ -119,6 +154,7 @@ class SaleController extends Controller
         StockLedger $stockLedger,
         QuantityPrecision $quantityPrecision,
         CustomerRegistrationService $customerRegistration,
+        PromotionPricingService $promotionPricing,
     ): JsonResponse|RedirectResponse {
         $request->mergeIfMissing([
             'customer_mode' => $request->filled('customer_name')
@@ -178,6 +214,7 @@ class SaleController extends Controller
             $validated['discount_type'] = 'percent';
             $validated['discount_value'] = $validated['preset_percent'];
         }
+        $hasManualDiscount = $hasCustomDiscount || isset($validated['preset_percent']) || isset($validated['discount_program']);
 
         $cashierId = (int) $request->user()->id;
         $sale = DB::transaction(function () use (
@@ -188,6 +225,8 @@ class SaleController extends Controller
             $stockLedger,
             $quantityPrecision,
             $customerRegistration,
+            $promotionPricing,
+            $hasManualDiscount,
         ): Sale {
             $existingSale = $this->findExistingCheckout($validated['checkout_token'], $cashierId);
 
@@ -214,6 +253,18 @@ class SaleController extends Controller
                     'items' => 'A selected product is no longer available.',
                 ]);
             }
+
+            $quantityMilliUnitsByProduct = collect($validated['items'])->mapWithKeys(fn (array $item): array => [
+                (int) $item['product_id'] => (int) round((float) $item['quantity'] * 1000),
+            ])->all();
+            $productPromotions = $hasManualDiscount ? collect() : $promotionPricing->activeProductPromotionsFor($products->values(), true);
+            $transactionPromotions = $hasManualDiscount ? collect() : $promotionPricing->activeTransactionPromotions(true);
+            $promotionSelection = $hasManualDiscount ? null : $promotionPricing->bestPromotionForCart(
+                $products->values(),
+                $quantityMilliUnitsByProduct,
+                $transactionPromotions,
+                $productPromotions,
+            );
 
             $store = WarehouseLocation::query()
                 ->where('location_type', WarehouseLocation::TYPE_STORE)
@@ -254,9 +305,15 @@ class SaleController extends Controller
                 $lineTotalCents = (int) round($quantityMilliUnits * $unitPriceCents / 1000);
                 $discount = $vatCalculator->discount($lineTotalCents, $item['discount_type'] ?? null, $item['discount_value'] ?? 0, "items.{$index}.discount_value");
                 $eligible = isset($validated['discount_program']) && in_array($product->sku, config('pos.statutory_eligible_skus', []), true);
+                $linePromotionDiscount = 0;
+                $linePromotion = null;
                 if ($eligible) {
                     $lineTotalCents = $vatCalculator->splitInclusiveAmount($lineTotalCents)['subtotal_cents'];
                     $discount = $vatCalculator->discount($lineTotalCents, 'percent', 20, 'discount_program');
+                } elseif ($promotionSelection !== null && isset($promotionSelection['line_discounts'][$product->id])) {
+                    $linePromotionDiscount = $promotionSelection['line_discounts'][$product->id];
+                    $discount = $linePromotionDiscount;
+                    $linePromotion = $promotionSelection['promotion'];
                 }
                 $grossTotalCents += $lineTotalCents - $discount;
                 $lines[] = [
@@ -264,6 +321,8 @@ class SaleController extends Controller
                     'quantity_milli_units' => $quantityMilliUnits,
                     'line_total_cents' => $lineTotalCents - $discount,
                     'discount_cents' => $discount,
+                    'promotion_discount_cents' => $linePromotionDiscount,
+                    'promotion' => $linePromotion,
                     'vat_exempt' => $eligible,
                     'unit_price_cents' => $unitPriceCents,
                 ];
@@ -271,8 +330,16 @@ class SaleController extends Controller
             if (isset($validated['discount_program']) && ! collect($lines)->contains('vat_exempt', true)) {
                 throw ValidationException::withMessages(['discount_program' => 'No item in this cart is configured for this program.']);
             }
+            $transactionPromotion = $promotionSelection !== null && $promotionSelection['promotion']->scope === 'transaction'
+                ? $promotionSelection['promotion']
+                : null;
+            $transactionPromotionDiscount = $transactionPromotion !== null
+                ? $promotionSelection['transaction_discount_cents']
+                : 0;
             $remainingBase = $grossTotalCents;
-            $remainingDiscount = $vatCalculator->discount($grossTotalCents, $validated['discount_type'] ?? null, $validated['discount_value'] ?? 0, 'discount_value');
+            $remainingDiscount = $transactionPromotion !== null
+                ? $transactionPromotionDiscount
+                : $vatCalculator->discount($grossTotalCents, $validated['discount_type'] ?? null, $validated['discount_value'] ?? 0, 'discount_value');
             foreach ($lines as &$line) {
                 $base = $line['line_total_cents'];
                 $share = $remainingBase > 0 ? (int) round($remainingDiscount * ($base / $remainingBase)) : 0;
@@ -333,6 +400,9 @@ class SaleController extends Controller
                     'status' => 'completed',
                     'subtotal' => $subtotalCents / 100,
                     'discount_amount' => array_sum(array_column($lines, 'discount_cents')) / 100,
+                    'promotion_id' => $transactionPromotion?->id,
+                    'promotion_name' => $transactionPromotion?->name,
+                    'promotion_discount_amount' => $transactionPromotionDiscount / 100,
                     'discount_program' => $validated['discount_program'] ?? null,
                     'discount_credential' => $validated['discount_id'] ?? null,
                     'approved_by' => $cashierId,
@@ -367,6 +437,9 @@ class SaleController extends Controller
                     'unit_price' => $line['unit_price_cents'] / 100,
                     'unit_cost' => $product->purchase_price,
                     'discount_amount' => $line['discount_cents'] / 100,
+                    'promotion_id' => $line['promotion']?->id ?? $transactionPromotion?->id,
+                    'promotion_name' => $line['promotion']?->name ?? $transactionPromotion?->name,
+                    'promotion_discount_amount' => $line['promotion_discount_cents'] / 100,
                     'vat_exempt' => $line['vat_exempt'],
                     'line_total' => $lineTotal,
                 ]);
@@ -459,7 +532,7 @@ class SaleController extends Controller
 
     public function show(Sale $sale): View
     {
-        $sale->load(['customer', 'cashier', 'serviceJob', 'items.product.unit', 'payments.receivedBy']);
+        $sale->load(['customer', 'cashier', 'serviceJob', 'promotion', 'items.product.unit', 'items.promotion', 'payments.receivedBy']);
         $amountPaidCents = (int) round((float) $sale->payments
             ->where('status', 'completed')
             ->sum(fn (Payment $payment): float => (float) $payment->amount) * 100);

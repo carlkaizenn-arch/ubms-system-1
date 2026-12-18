@@ -7,6 +7,7 @@ use App\Models\InventoryBalance;
 use App\Models\InventoryMovement;
 use App\Models\Payment;
 use App\Models\Product;
+use App\Models\Promotion;
 use App\Models\Role;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -16,6 +17,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Models\WarehouseLocation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -75,6 +77,149 @@ class PointOfSaleCheckoutTest extends TestCase
             'amount' => 300,
             'received_by' => $cashier->id,
         ]);
+    }
+
+    public function test_active_product_promotion_is_saved_with_original_price_and_discounted_totals(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $product = $this->productWithStock(5);
+        $promotion = Promotion::query()->create([
+            'name' => 'Product week',
+            'scope' => 'product',
+            'discount_type' => 'percent',
+            'discount_value' => 10,
+            'product_id' => $product->id,
+            'starts_at' => now()->subHour(),
+            'ends_at' => now()->addHour(),
+            'is_active' => true,
+            'created_by' => $cashier->id,
+        ]);
+        $this->actingAs($cashier)->getJson(route('sales.pos.products', ['ids' => [$product->id]]))
+            ->assertOk()->assertJsonPath('0.promotion_options.0.id', $promotion->id);
+
+        $this->actingAs($cashier)->post(route('sales.store'), [
+            'checkout_token' => '710f5b7e-6ea1-4ec3-a07b-22c5d87f02b1',
+            'payment_method' => 'cash',
+            'amount_tendered' => '270.00',
+            'items' => [['product_id' => $product->id, 'quantity' => '2']],
+        ])->assertRedirect();
+
+        $sale = Sale::query()->with('items')->firstOrFail();
+        $item = $sale->items->firstOrFail();
+        $this->assertSame('150.00', $item->unit_price);
+        $this->assertSame('30.00', $item->discount_amount);
+        $this->assertSame('30.00', $item->promotion_discount_amount);
+        $this->assertSame($promotion->id, $item->promotion_id);
+        $this->assertSame('241.07', $sale->subtotal);
+        $this->assertSame('28.93', $sale->tax_amount);
+        $this->assertSame('270.00', $sale->total);
+        $this->assertSame('150.00', $product->fresh()->selling_price);
+        $this->assertSame('3.000', $product->fresh()->stock_on_hand);
+
+        $this->actingAs($cashier)->get(route('sales.show', $sale))
+            ->assertOk()->assertSee('Regular unit price')->assertSee('Product week')->assertSee('Customer savings');
+    }
+
+    public function test_best_active_transaction_promotion_is_used_once_and_saved_for_reporting(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $product = $this->productWithStock(5);
+        $promotion = Promotion::query()->create([
+            'name' => 'Cart offer',
+            'scope' => 'transaction',
+            'discount_type' => 'fixed',
+            'discount_value' => 10,
+            'starts_at' => now()->subHour(),
+            'ends_at' => now()->addHour(),
+            'is_active' => true,
+            'created_by' => $cashier->id,
+        ]);
+        $this->actingAs($cashier)->getJson(route('sales.pos.promotions'))
+            ->assertOk()->assertJsonPath('0.id', $promotion->id);
+
+        $this->actingAs($cashier)->post(route('sales.store'), [
+            'checkout_token' => '15185b7e-6ea1-4ec3-a07b-22c5d87f02b1',
+            'payment_method' => 'cash',
+            'amount_tendered' => '140.00',
+            'items' => [['product_id' => $product->id, 'quantity' => '1']],
+        ])->assertRedirect();
+
+        $sale = Sale::query()->with('items')->firstOrFail();
+        $item = $sale->items->firstOrFail();
+        $this->assertSame($promotion->id, $sale->promotion_id);
+        $this->assertSame('Cart offer', $sale->promotion_name);
+        $this->assertSame('10.00', $sale->promotion_discount_amount);
+        $this->assertSame($promotion->id, $item->promotion_id);
+        $this->assertSame('10.00', $item->discount_amount);
+        $this->assertSame('140.00', $sale->total);
+        $this->assertSame('125.00', $sale->subtotal);
+    }
+
+    public function test_scheduled_or_expired_promotions_are_excluded_from_pos_search(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $product = $this->productWithStock(5);
+        $promotion = Promotion::query()->create([
+            'name' => 'Future offer',
+            'scope' => 'product',
+            'discount_type' => 'percent',
+            'discount_value' => 20,
+            'product_id' => $product->id,
+            'starts_at' => now()->addHour(),
+            'ends_at' => now()->addDay(),
+            'is_active' => true,
+            'created_by' => $cashier->id,
+        ]);
+
+        $this->actingAs($cashier)->getJson(route('sales.pos.products', ['q' => $product->sku]))
+            ->assertOk()->assertJsonPath('0.promotion_options', []);
+
+        $promotion->update(['starts_at' => now()->subDays(2), 'ends_at' => now()->subHour()]);
+        $this->getJson(route('sales.pos.products', ['q' => $product->sku]))
+            ->assertOk()->assertJsonPath('0.promotion_options', []);
+    }
+
+    public function test_administrator_can_manage_scheduled_promotions_while_cashier_cannot(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $cashier = $this->userWithRole('cashier');
+        $product = $this->productWithStock(5);
+        $start = now('Asia/Manila')->addDay()->startOfMinute();
+        $end = $start->copy()->addDays(3);
+
+        $this->actingAs($cashier)->get(route('sales.promotions.index'))->assertForbidden();
+        $this->actingAs($cashier)->post(route('sales.promotions.store'), [])->assertForbidden();
+
+        $this->actingAs($administrator)->post(route('sales.promotions.store'), [
+            'name' => 'Scheduled product offer',
+            'scope' => 'product',
+            'discount_type' => 'fixed',
+            'discount_value' => '15.00',
+            'product_id' => $product->id,
+            'starts_at' => $start->format('Y-m-d\\TH:i'),
+            'ends_at' => $end->format('Y-m-d\\TH:i'),
+        ])->assertRedirect(route('sales.promotions.index'));
+
+        $promotion = Promotion::query()->firstOrFail();
+        $this->assertTrue($promotion->starts_at->greaterThan(now()));
+        $this->assertSame($administrator->id, $promotion->created_by);
+        $this->actingAs($administrator)->get(route('sales.promotions.index'))
+            ->assertOk()->assertSee('Scheduled product offer')->assertSee('CAMPAIGN HISTORY');
+
+        $this->actingAs($administrator)->put(route('sales.promotions.update', $promotion), [
+            'name' => 'Edited offer',
+            'scope' => 'product',
+            'discount_type' => 'percent',
+            'discount_value' => '10',
+            'product_id' => $product->id,
+            'starts_at' => now('Asia/Manila')->subHour()->format('Y-m-d\\TH:i'),
+            'ends_at' => now('Asia/Manila')->addDay()->format('Y-m-d\\TH:i'),
+        ])->assertRedirect();
+        $this->assertSame('Edited offer', $promotion->fresh()->name);
+
+        $this->actingAs($administrator)->patch(route('sales.promotions.status', $promotion), ['is_active' => false])
+            ->assertRedirect();
+        $this->assertFalse($promotion->fresh()->is_active);
     }
 
     public function test_pos_sale_deducts_only_retail_store_stock(): void
@@ -425,10 +570,15 @@ class PointOfSaleCheckoutTest extends TestCase
             'movement_type' => 'sale_return',
         ]);
         $this->assertDatabaseMissing('payments', ['sale_id' => $sale->id, 'status' => 'completed']);
-        $this->get(route('finance.refunds'))->assertOk()->assertSee($sale->sale_number);
-        $this->getJson(route('reports.sales.data'))->assertOk()->assertJsonPath('salesTotal', 0);
-        $this->getJson(route('finance.overview.data'))->assertOk()->assertJsonPath('revenue', 0)
-            ->assertJsonPath('cogs', 0);
+        $this->get(route('finance.refunds'))
+            ->assertRedirect(route('finance.transactions', ['type' => 'refund']));
+        $this->get(route('finance.transactions', ['type' => 'refund']))
+            ->assertOk()->assertSee($sale->sale_number);
+        Cache::flush();
+        $salesReport = $this->getJson(route('reports.sales.data'))->assertOk();
+        $salesReport->assertJsonPath('salesTotal', 0);
+        $financeOverview = $this->getJson(route('finance.overview.data'))->assertOk();
+        $financeOverview->assertJsonPath('revenue', 0)->assertJsonPath('cogs', 100);
     }
 
     public function test_cashier_cannot_issue_custom_discounts_and_pwd_applies_only_to_eligible_items(): void

@@ -36,6 +36,7 @@ use App\Http\Controllers\Purchasing\PurchaseOrderController;
 use App\Http\Controllers\Purchasing\SupplierController;
 use App\Http\Controllers\Reports\SalesReportController;
 use App\Http\Controllers\Sales\CustomerController;
+use App\Http\Controllers\Sales\PromotionController;
 use App\Http\Controllers\Sales\SaleController;
 use App\Http\Controllers\Sales\SalePaymentController;
 use App\Http\Controllers\Services\ServiceCatalogController;
@@ -363,8 +364,13 @@ Route::middleware(['auth', 'permission:sales.create'])
     ->prefix('/sales')
     ->name('sales.')
     ->group(function (): void {
+        Route::get('/promotions', [PromotionController::class, 'index'])->name('promotions.index');
+        Route::post('/promotions', [PromotionController::class, 'store'])->name('promotions.store');
+        Route::put('/promotions/{promotion}', [PromotionController::class, 'update'])->whereNumber('promotion')->name('promotions.update');
+        Route::patch('/promotions/{promotion}/status', [PromotionController::class, 'updateStatus'])->whereNumber('promotion')->name('promotions.status');
         Route::get('/create', [SaleController::class, 'create'])->name('create');
         Route::get('/pos/products', [SaleController::class, 'products'])->name('pos.products');
+        Route::get('/pos/promotions', [SaleController::class, 'promotions'])->name('pos.promotions');
         Route::get('/pos/customers', [SaleController::class, 'customers'])->name('pos.customers');
         Route::post('/', [SaleController::class, 'store'])->name('store');
     });

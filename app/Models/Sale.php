@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'status',
     'subtotal',
     'discount_amount',
+    'promotion_id',
+    'promotion_name',
+    'promotion_discount_amount',
     'discount_program',
     'discount_credential',
     'approved_by',
@@ -38,6 +41,7 @@ class Sale extends Model
         return [
             'subtotal' => 'decimal:2',
             'discount_amount' => 'decimal:2',
+            'promotion_discount_amount' => 'decimal:2',
             'discount_credential' => 'encrypted',
             'tax_amount' => 'decimal:2',
             'total' => 'decimal:2',
@@ -71,5 +75,10 @@ class Sale extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    public function promotion(): BelongsTo
+    {
+        return $this->belongsTo(Promotion::class);
     }
 }

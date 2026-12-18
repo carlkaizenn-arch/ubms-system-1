@@ -3,7 +3,7 @@
 @php
     $user = auth()->user();
     $sections = match ($module) {
-        'sales' => ['revenue_7d' => 'Next 7 days', 'revenue_30d' => 'Next 30 days', 'revenue_90d' => 'Next 90 days',
+        'sales' => ['revenue_7d' => 'Next 7 days', 'revenue_30d' => 'Next 30 days', 'promotion_savings_history_90d' => 'Promotion savings recorded · last 90 days', 'revenue_90d' => 'Next 90 days',
             'forecast_weekly' => 'Weekly forecast', 'forecast_monthly' => '30-day forecast'],
         'inventory' => ['stockout_days' => 'Days until stockout', 'reorder_quantity' => 'Suggested reorder', 'daily_usage' => 'Average daily usage',
             'fast_mover' => 'Fast-moving items (units/day)', 'slow_mover' => 'Slow-moving items (units/day)'],
@@ -30,6 +30,8 @@
             <x-analytics.chart :rows="$reader->rows($user, 'sales', ['actual_daily', 'forecast_daily'], 118)->sortBy('period_start')" type="sales" title="Actual completed sales and forecast" />
         @elseif ($module === 'inventory' && ! $compact && $only === null)
             <x-analytics.chart :rows="$reader->rows($user, 'inventory', ['stockout_days'], 10)" type="stockout" title="Days until stockout" />
+        @elseif ($module === 'sales')
+            <p class="panel-footnote">Revenue forecasts learn from actual completed sale totals after discounts. Promotion savings use the saved sale and item history.</p>
         @elseif ($module === 'finance')
             <p class="panel-footnote">Cash flow uses completed payments, recorded goods costs, approved expenses and supplier obligations. Recorded POS refunds appear in Finance → Refunds. The cash-flow estimate excludes reversed sales and does not model refund payouts or actual supplier payments.</p>
         @elseif ($module === 'purchasing')
@@ -64,6 +66,7 @@
                                     @switch($metric)
                                         @case('next_order') {{ $row->period_start }} @break
                                         @case('revenue_7d') @case('revenue_30d') @case('revenue_90d')
+                                        @case('promotion_savings_history_90d')
                                         @case('forecast_weekly') @case('forecast_monthly')
                                         @case('gross_profit_30d')
                                         @case('expense_30d') @case('cash_flow_30d') @case('purchase_commitment') @case('unpaid_balance') @case('likely_overdue_balance')

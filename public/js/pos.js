@@ -11,6 +11,7 @@
     const status = form.querySelector('[data-pos-status]');
     const fields = form.elements;
     const money = new Intl.NumberFormat('en-PH', {style: 'currency', currency: 'PHP'});
+    let transactionPromotions = JSON.parse(form.dataset.transactionPromotions || '[]');
     const holdKey = 'ubms.pos.hold.' + form.dataset.cashier;
     const cart = new Map();
     let category = '';
@@ -22,6 +23,7 @@
     let customerTimer;
     let busy = false;
     let completed = false;
+    let refreshingPromotions = false;
 
     const showMoney = value => money.format(value / 100);
     const cents = value => Math.round(Number(value || 0) * 100);
@@ -36,6 +38,17 @@
         control.textContent = label;
         control.addEventListener('click', action);
         return control;
+    }
+
+    function productDetail(product) {
+        const stockLabel = product.stock === null ? 'Stock untracked' : product.stock <= 0 ? 'Out of stock'
+            : (product.stock <= product.reorder_level ? 'Low stock · ' : 'In stock · ') + product.stock;
+        const firstPromotion = product.promotion_options?.[0];
+        const unitSaving = firstPromotion ? discount(cents(product.price), firstPromotion.discount_type, firstPromotion.discount_value) : 0;
+
+        return showMoney(cents(product.price))
+            + (unitSaving > 0 ? ' · Promo ' + showMoney(cents(product.price) - unitSaving) + ' · ' + firstPromotion.name : '')
+            + ' · ' + stockLabel;
     }
 
     function selectCustomer(value) {
@@ -65,12 +78,11 @@
             if (cart.size) drawCart();
             products.replaceChildren();
             for (const product of results) {
-                const stockLabel = product.stock === null ? 'Stock untracked' : product.stock <= 0 ? 'Out of stock'
-                    : (product.stock <= product.reorder_level ? 'Low stock · ' : 'In stock · ') + product.stock;
                 const control = button(product.name + ' · ' + product.sku, () => addProduct(product));
+                control.dataset.productId = product.id;
                 control.disabled = product.stock !== null && product.stock <= 0;
                 const detail = document.createElement('small');
-                detail.textContent = showMoney(cents(product.price)) + ' · ' + stockLabel;
+                detail.textContent = productDetail(product);
                 control.append(detail);
                 products.append(control);
             }
@@ -86,6 +98,42 @@
             }
         } catch (error) {
             if (!controller.signal.aborted) products.textContent = error.message;
+        }
+    }
+
+    async function refreshPromotionPrices() {
+        if (busy || completed || refreshingPromotions) return;
+        refreshingPromotions = true;
+
+        try {
+            const promotionResponse = await fetch(form.dataset.promotionsUrl, {headers: {Accept: 'application/json'}, cache: 'no-store'});
+            if (!promotionResponse.ok) throw new Error('Promotion schedule refresh failed.');
+            transactionPromotions = await promotionResponse.json();
+
+            const productIds = new Set([...cart.keys(), ...results.map(product => product.id)]);
+            if (productIds.size) {
+                const url = new URL(form.dataset.productsUrl);
+                for (const id of productIds) url.searchParams.append('ids[]', id);
+                const productsResponse = await fetch(url, {headers: {Accept: 'application/json'}, cache: 'no-store'});
+                if (!productsResponse.ok) throw new Error('Product promotion refresh failed.');
+                const currentProducts = new Map((await productsResponse.json()).map(product => [product.id, product]));
+                for (const [id, item] of cart) {
+                    if (currentProducts.has(id)) item.product = currentProducts.get(id);
+                }
+                results = results.map(product => currentProducts.get(product.id) || product);
+                for (const control of products.querySelectorAll('[data-product-id]')) {
+                    const product = currentProducts.get(Number(control.dataset.productId));
+                    if (!product) continue;
+                    control.disabled = product.stock !== null && product.stock <= 0;
+                    control.querySelector('small').textContent = productDetail(product);
+                }
+            }
+
+            calculate();
+        } catch (error) {
+            if (cart.size) status.textContent = error.message + ' Checkout will revalidate the latest promotion.';
+        } finally {
+            refreshingPromotions = false;
         }
     }
 
@@ -118,43 +166,101 @@
     function calculate() {
         const program = fields.discount_program.value;
         let valid = cart.size > 0;
-        let subtotal = 0;
-        let discounts = 0;
+        let regularSubtotal = 0;
         let exempt = 0;
         let taxable = 0;
         const values = new Map();
+        const lineSavings = new Map();
         let eligible = false;
         const preset = fields.preset_percent?.value;
-        const custom = [...cart.values()].some(item => item.discountType) || Boolean(fields.discount_type?.value || preset);
+        const custom = [...cart.values()].some(item => item.discountType || Number(item.discountValue) > 0)
+            || Boolean(fields.discount_type?.value || preset);
+        const allowPromotions = !program && !custom;
+        const promoCandidates = new Map();
+
         for (const [id, item] of cart) {
-            let base = Math.round(cents(item.product.price) * Math.round(item.quantity * 1000) / 1000);
+            const quantityMilliUnits = Math.round(item.quantity * 1000);
+            const regularLineTotal = Math.round(cents(item.product.price) * quantityMilliUnits / 1000);
+            regularSubtotal += regularLineTotal;
+            let base = regularLineTotal;
             const qualifies = Boolean(program && item.product.statutory_eligible);
             valid &&= item.product.stock === null || item.quantity <= item.product.stock;
             if (qualifies) {
                 eligible = true;
                 base -= vat(base);
             }
-            const deduction = qualifies ? discount(base, 'percent', 20) : discount(base, item.discountType, item.discountValue);
-            valid &&= deduction >= 0 && deduction <= base && Number(item.discountValue) >= 0;
-            subtotal += base;
-            discounts += deduction;
-            if (qualifies) exempt += base - deduction;
-            else taxable += base - deduction;
-            values.set(id, base - deduction);
+            const lineDiscount = qualifies ? discount(base, 'percent', 20)
+                : custom ? discount(base, item.discountType, item.discountValue) : 0;
+            valid &&= lineDiscount >= 0 && lineDiscount <= base && Number(item.discountValue) >= 0;
+
+            if (allowPromotions && !qualifies) {
+                for (const promotion of item.product.promotion_options || []) {
+                    const promoAmount = discount(base, promotion.discount_type,
+                        promotion.discount_type === 'fixed' ? Number(promotion.discount_value) * item.quantity : promotion.discount_value);
+                    if (promoAmount <= 0 || promoAmount > base) continue;
+                    const candidate = promoCandidates.get(promotion.id) || {
+                        promotion,
+                        lineDiscounts: new Map(),
+                        totalDiscount: 0,
+                        specificity: promotion.scope === 'product' ? 2 : 1,
+                    };
+                    candidate.lineDiscounts.set(id, promoAmount);
+                    candidate.totalDiscount += promoAmount;
+                    promoCandidates.set(promotion.id, candidate);
+                }
+            }
+
+            values.set(id, base - lineDiscount);
+            lineSavings.set(id, lineDiscount);
+            if (qualifies) exempt += base - lineDiscount;
+            else taxable += base - lineDiscount;
         }
-        let remainingBase = taxable + exempt;
-        let remainingDiscount = discount(remainingBase, preset ? 'percent' : fields.discount_type?.value,
+
+        if (allowPromotions) {
+            const baseBeforeSaleDiscount = taxable + exempt;
+            for (const promotion of transactionPromotions) {
+                const promoAmount = discount(baseBeforeSaleDiscount, promotion.discount_type, promotion.discount_value);
+                if (promoAmount <= 0 || promoAmount > baseBeforeSaleDiscount) continue;
+                promoCandidates.set(promotion.id, {
+                    promotion,
+                    lineDiscounts: new Map(),
+                    totalDiscount: promoAmount,
+                    transactionDiscount: promoAmount,
+                    specificity: 0,
+                });
+            }
+        }
+
+        const selectedPromotion = [...promoCandidates.values()].sort((left, right) =>
+            right.totalDiscount - left.totalDiscount
+                || right.specificity - left.specificity
+                || Number(left.promotion.id) - Number(right.promotion.id))[0];
+
+        if (selectedPromotion && !selectedPromotion.transactionDiscount) {
+            for (const [id, amount] of selectedPromotion.lineDiscounts) {
+                values.set(id, (values.get(id) || 0) - amount);
+                taxable -= amount;
+                lineSavings.set(id, (lineSavings.get(id) || 0) + amount);
+            }
+        }
+
+        const baseForSaleDiscount = taxable + exempt;
+        const manualSaleDiscount = discount(baseForSaleDiscount, preset ? 'percent' : fields.discount_type?.value,
             preset || fields.discount_value?.value);
-        valid &&= remainingDiscount >= 0 && remainingDiscount <= remainingBase;
-        discounts += remainingDiscount;
-        taxable -= remainingDiscount;
+        const saleDiscount = selectedPromotion?.transactionDiscount || manualSaleDiscount;
+        valid &&= saleDiscount >= 0 && saleDiscount <= baseForSaleDiscount;
+        taxable -= saleDiscount;
+        let remainingBase = baseForSaleDiscount;
+        let remainingDiscount = saleDiscount;
         for (const [id, base] of values) {
             const share = remainingBase > 0 ? Math.round(remainingDiscount * (base / remainingBase)) : 0;
             values.set(id, base - share);
+            lineSavings.set(id, (lineSavings.get(id) || 0) + share);
             remainingDiscount -= share;
             remainingBase -= base;
         }
 
+        const totalDiscounts = [...lineSavings.values()].reduce((sum, amount) => sum + amount, 0);
         const tax = vat(taxable);
         const total = taxable + exempt;
         const method = fields.payment_method.value;
@@ -166,7 +272,7 @@
         valid &&= total > 0 && (!program || (eligible && !custom && Boolean(fields.discount_id.value.trim())))
             && (!split || (wallet > 0 && wallet < total)) && (cash ? tendered + wallet >= total : tendered === total)
             && (method === 'cash' || Boolean(fields.reference_number.value.trim()));
-        const totals = {subtotal, discount: discounts, vatable: taxable - tax, exempt, vat: tax, total,
+        const totals = {subtotal: regularSubtotal, discount: totalDiscounts, vatable: taxable - tax, exempt, vat: tax, total,
             change: cash ? Math.max(0, tendered + wallet - total) : 0};
         for (const [key, value] of Object.entries(totals)) {
             form.querySelector('[data-total="' + key + '"]').textContent = showMoney(value);
@@ -175,6 +281,18 @@
             const cell = cartBody.querySelector('[data-line="' + id + '"]');
             if (cell) cell.textContent = showMoney(value);
         }
+        for (const [id, amount] of lineSavings) {
+            const cell = cartBody.querySelector('[data-line-savings="' + id + '"]');
+            if (cell) {
+                const label = selectedPromotion && allowPromotions ? selectedPromotion.promotion.name + ' · ' : amount > 0 ? 'Discount · ' : '';
+                cell.textContent = amount > 0 ? label + '−' + showMoney(amount) : '—';
+            }
+        }
+        const promotionMessage = form.querySelector('[data-promotion-message]');
+        promotionMessage.hidden = !selectedPromotion || !allowPromotions;
+        promotionMessage.textContent = selectedPromotion && allowPromotions
+            ? 'Promotion applied: ' + selectedPromotion.promotion.name + ' · You save ' + showMoney(selectedPromotion.totalDiscount) + '. Promotions do not stack.'
+            : '';
 
         function fieldVisibility(selector, control, visible, required) {
             form.querySelector(selector).hidden = !visible;
@@ -231,6 +349,10 @@
             stepper.append(decrease, input, increase);
             quantityCell.append(stepper);
             const discountCell = row.insertCell();
+            const savings = document.createElement('small');
+            savings.dataset.lineSavings = id;
+            savings.textContent = '—';
+            discountCell.append(savings);
             if (fields.discount_type) {
                 const type = document.createElement('select');
                 type.setAttribute('aria-label', 'Discount type for ' + item.product.name);
@@ -248,7 +370,7 @@
                 discountControls.className = 'pos-line-discount';
                 discountControls.append(type, amount);
                 discountCell.append(discountControls);
-            } else discountCell.textContent = '—';
+            }
             row.insertCell().dataset.line = id;
             const remove = button('Remove', () => { cart.delete(id); drawCart(); });
             remove.classList.add('pos-cart-remove');
@@ -416,4 +538,5 @@
 
     drawCart();
     lookupProducts();
+    window.setInterval(refreshPromotionPrices, 30000);
 })();

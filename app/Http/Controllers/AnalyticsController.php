@@ -16,7 +16,7 @@ class AnalyticsController extends Controller
         abort_if($availableModules === [], 403);
 
         $tabs = [
-            'sales' => ['label' => 'Sales', 'groups' => ['sales' => ['revenue_7d', 'revenue_30d']]],
+            'sales' => ['label' => 'Sales', 'groups' => ['sales' => ['revenue_7d', 'revenue_30d', 'promotion_savings_history_90d']]],
             'inventory' => ['label' => 'Inventory', 'groups' => [
                 'inventory' => ['stockout_days', 'reorder_quantity', 'fast_mover', 'slow_mover'],
                 'purchasing' => ['next_order'],

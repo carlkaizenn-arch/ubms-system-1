@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'unit_price',
     'unit_cost',
     'discount_amount',
+    'promotion_id',
+    'promotion_name',
+    'promotion_discount_amount',
     'vat_exempt',
     'line_total',
 ])]
@@ -28,6 +31,7 @@ class SaleItem extends Model
             'unit_price' => 'decimal:2',
             'unit_cost' => 'decimal:2',
             'discount_amount' => 'decimal:2',
+            'promotion_discount_amount' => 'decimal:2',
             'line_total' => 'decimal:2',
         ];
     }
@@ -40,5 +44,10 @@ class SaleItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function promotion(): BelongsTo
+    {
+        return $this->belongsTo(Promotion::class);
     }
 }

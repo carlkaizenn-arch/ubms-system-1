@@ -18,6 +18,15 @@ class SalesForecastService
             $daily[$date] = ($daily[$date] ?? 0.0) + (float) $sale->total;
         }
 
+        $promotionSavings = DB::table('sales')->where('status', 'completed')
+            ->where('completed_at', '>=', $from)->where('completed_at', '<', $until)
+            ->selectRaw('COALESCE(SUM(sales.promotion_discount_amount), 0) + COALESCE(SUM((
+                SELECT COALESCE(SUM(sale_items.promotion_discount_amount), 0)
+                FROM sale_items WHERE sale_items.sale_id = sales.id
+            )), 0) as total')
+            ->value('total');
+        $snapshot->add('sales', 'promotion_savings_history_90d', (float) $promotionSavings);
+
         $estimate = $math->estimate($daily, $snapshot->today);
         if ($estimate === null) {
             return;

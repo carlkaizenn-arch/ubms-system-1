@@ -30,10 +30,18 @@ class PredictiveAnalyticsTest extends TestCase
         $today = now('Asia/Manila')->startOfDay();
         for ($offset = 35; $offset >= 1; $offset--) {
             $date = $today->copy()->subDays($offset)->addHours(12)->utc();
-            DB::table('sales')->insert([
+            $saleId = DB::table('sales')->insertGetId([
                 'sale_number' => "TEST-ANALYTICS-$offset", 'cashier_id' => $user->id,
                 'status' => 'completed', 'total' => 100, 'completed_at' => $date,
+                'promotion_discount_amount' => $offset === 35 ? 5 : 0,
             ]);
+            if ($offset === 35) {
+                DB::table('sale_items')->insert([
+                    'sale_id' => $saleId, 'item_type' => 'product', 'description' => 'Discounted test item',
+                    'quantity' => 1, 'unit_price' => 20, 'unit_cost' => 10,
+                    'promotion_discount_amount' => 7, 'line_total' => 13,
+                ]);
+            }
             DB::table('inventory_movements')->insert([
                 'product_id' => $product->id, 'movement_type' => 'sale', 'quantity' => -2, 'created_at' => $date,
             ]);
@@ -45,6 +53,7 @@ class PredictiveAnalyticsTest extends TestCase
         $this->travel(11)->seconds();
 
         $this->assertDatabaseHas('predictions', ['module' => 'sales', 'metric' => 'revenue_28d', 'predicted_value' => 2800]);
+        $this->assertDatabaseHas('predictions', ['module' => 'sales', 'metric' => 'promotion_savings_history_90d', 'predicted_value' => 12]);
         $this->assertDatabaseHas('predictions', ['module' => 'inventory', 'metric' => 'stockout_days', 'entity_id' => $product->id, 'predicted_value' => 5]);
         $this->assertDatabaseHas('prediction_accuracy', ['module' => 'sales', 'series' => 'daily_revenue', 'mae' => 0, 'mape' => 0]);
         $this->get(route('dashboard'))->assertOk()->assertSee('₱2,800.00');
@@ -52,6 +61,7 @@ class PredictiveAnalyticsTest extends TestCase
         $this->get(route('inventory.products.index'))->assertOk()->assertSee('Days until stockout')->assertSee('Suggested reorder');
         $this->get(route('analytics.index'))->assertOk()->assertSee('Forecast accuracy')
             ->assertSee('Next 7 days')->assertSee('Next 30 days')->assertSee('Actual completed sales and 30-day forecast')
+            ->assertSee('Promotion savings recorded · last 90 days')
             ->assertDontSee('Next 90 days');
         $this->get(route('analytics.index', ['tab' => 'inventory']))->assertOk()->assertSee('Analytics test item');
     }

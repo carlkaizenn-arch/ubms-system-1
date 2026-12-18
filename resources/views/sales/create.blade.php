@@ -3,8 +3,10 @@
 @section('content')
     <section class="page-heading"><div><h1>New sale</h1><p>Store checkout</p></div><a class="button button-secondary" href="{{ route('sales.index') }}">Sales history</a></section>
     <form class="pos-layout" method="POST" action="{{ route('sales.store') }}" data-pos
-        data-products-url="{{ route('sales.pos.products') }}" data-customers-url="{{ route('sales.pos.customers') }}"
-        data-cashier="{{ auth()->id() }}">
+        data-products-url="{{ route('sales.pos.products') }}" data-promotions-url="{{ route('sales.pos.promotions') }}"
+        data-customers-url="{{ route('sales.pos.customers') }}"
+        data-cashier="{{ auth()->id() }}"
+        data-transaction-promotions="{{ json_encode($transactionPromotions, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP) }}">
         @csrf
         <input type="hidden" name="checkout_token" value="{{ $checkoutToken }}">
         <div class="pos-workspace">
@@ -24,7 +26,7 @@
                     <button class="button button-secondary" type="button" data-resume>Resume sale</button>
                     <button class="button button-secondary" type="button" data-open="pos-clear">Clear cart</button>
                 </div></div>
-                <div class="table-scroll"><table class="data-table pos-cart-table"><thead><tr><th scope="col">Item</th><th scope="col">Unit</th><th scope="col">Price</th><th scope="col">Quantity</th><th scope="col">Discount</th><th scope="col">Total</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody data-cart></tbody></table></div>
+                <div class="table-scroll"><table class="data-table pos-cart-table"><thead><tr><th scope="col">Item</th><th scope="col">Unit</th><th scope="col">Regular price</th><th scope="col">Quantity</th><th scope="col">Discount / savings</th><th scope="col">Payable</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody data-cart></tbody></table></div>
             </section>
         </div>
         <section class="panel pos-panel pos-payment">
@@ -50,10 +52,11 @@
             </label>
             <label class="form-field" data-statutory-id hidden>Program ID number<input name="discount_id" maxlength="80" autocomplete="off"></label>
             <div>
-                @foreach (['subtotal' => 'Subtotal', 'discount' => 'Discount', 'vatable' => 'VATable sales (excl. VAT)', 'exempt' => 'VAT-exempt sales', 'vat' => 'VAT 12%', 'total' => 'Total due', 'change' => 'Change'] as $key => $label)
+                @foreach (['subtotal' => 'Regular subtotal', 'discount' => 'Customer savings', 'vatable' => 'VATable sales (excl. VAT)', 'exempt' => 'VAT-exempt sales', 'vat' => 'VAT 12%', 'total' => 'Final payable', 'change' => 'Change'] as $key => $label)
                     <div @class(['pos-total-line','pos-grand-total' => $key === 'total'])><span>{{ $label }}</span><strong data-total="{{ $key }}">₱0.00</strong></div>
                 @endforeach
             </div>
+            <p class="pos-promotion-message" data-promotion-message aria-live="polite" hidden></p>
             <label class="form-field">Payment method
                 <select name="payment_method"><option value="cash">Cash</option><option value="mobile_wallet">GCash / E-wallet</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="split">Cash + E-wallet</option></select>
             </label>
