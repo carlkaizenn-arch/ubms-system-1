@@ -120,7 +120,7 @@
                                 <td>₱{{ number_format($savingsGiven, 2) }}</td>
                                 <td><span class="status-badge {{ $scheduleStatus === 'Active' ? 'status-active' : 'status-inactive' }}">{{ $scheduleStatus }}</span></td>
                                 <td class="promotion-actions">
-                                    <button class="table-action" type="button" data-panel-open="promotion-manage-{{ $promotion->id }}">Manage</button>
+                                    <button class="button button-secondary promotion-manage-button" type="button" data-panel-open="promotion-manage-{{ $promotion->id }}">Edit promotion</button>
                                 </td>
                             </tr>
                         @empty
