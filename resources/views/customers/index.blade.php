@@ -5,12 +5,13 @@
 @section('content')
     <div data-panel-region="customers">
     <p data-panel-status role="status" hidden></p>
-    <section class="page-heading">
+    <section class="page-heading customers-page-heading">
         <div>
             <p class="eyebrow">CUSTOMER RELATIONSHIPS</p>
             <h1>Customers</h1>
             <p>Maintain customer contact details for sales and repair jobs.</p>
         </div>
+        <button type="button" class="button button-primary" data-panel-open="customer-create">Add customer</button>
     </section>
 
     @if (session('status'))
@@ -23,7 +24,6 @@
         </div>
     @endif
 
-    <button type="button" class="button button-primary" data-panel-open="customer-create">Add customer</button>
     <dialog id="customer-create" class="panel panel-dialog" aria-label="Add customer">
     <form method="POST" action="{{ route('customers.store') }}" class="supplier-form" data-panel-submit>
         @csrf
