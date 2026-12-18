@@ -13,6 +13,10 @@
             <header class="stock-drawer-header"><div><span class="panel-kicker">INVENTORY QUICK VIEW</span><h2 id="stock-drawer-title">Stock details</h2></div><button class="button button-secondary" type="button" data-panel-close aria-label="Close stock details">Close</button></header>
             <div class="stock-drawer-body" data-stock-drawer-content><p class="table-empty">Choose a product or stock summary to view details.</p></div>
         </dialog>
+        <dialog class="inventory-actions-dialog" data-stock-actions-dialog aria-labelledby="stock-actions-title">
+            <header class="stock-actions-header"><div><span class="panel-kicker">PRODUCT QUICK ACTIONS</span><h2 id="stock-actions-title" data-stock-actions-title>Product actions</h2></div><button class="button button-secondary" type="button" data-panel-close>Close</button></header>
+            <nav class="stock-actions-content" data-stock-actions-content aria-label="Product actions"></nav>
+        </dialog>
         <nav class="warehouse-breadcrumb" aria-label="Breadcrumb"><a href="{{ route('inventory.products.index') }}">Inventory</a><span aria-hidden="true">/</span><span>Stock Management</span></nav>
         <section class="page-heading">
             <div><p class="eyebrow">INVENTORY · STOCK CONTROL</p><h1>Stock Management</h1><p>Monitor availability, receive purchases, reconcile physical counts, and transfer stock.</p></div>
@@ -69,13 +73,13 @@
                                 <td>@forelse ($product->inventoryBalances as $balance)@php($reserved = (float) $reservedByProductLocation->get($product->id.':'.$balance->location_id, 0))<span class="stock-location-line"><span>{{ $balance->location?->code }} · {{ $balance->location?->name }}</span><strong>{{ $formatQuantity($balance->quantity) }} {{ $product->unit?->abbreviation }}</strong>@if ($reserved > 0)<small>{{ $formatQuantity(max(0, (float) $balance->quantity - $reserved)) }} available · {{ $formatQuantity($reserved) }} reserved</small>@endif</span>@empty<span class="panel-footnote">No location balance</span>@endforelse</td>
                                 <td>{{ $formatQuantity($product->reorder_level) }} {{ $product->unit?->abbreviation }}</td>
                                 <td>@if ($isOut)<span class="stock-badge stock-out">Out of stock</span>@elseif ($isLow)<span class="stock-badge stock-low">Low stock</span>@else<span class="stock-badge stock-ok">In stock</span>@endif</td>
-                                <td><details class="inventory-row-menu"><summary aria-label="Actions for {{ $product->name }}">•••</summary><div class="inventory-row-menu-popover">
+                                <td><button class="inventory-row-menu-trigger" type="button" data-stock-actions-open aria-label="Actions for {{ $product->name }}">•••</button><template data-stock-actions-template>
                                     <a data-stock-detail href="{{ route('inventory.products.quick-view', $product) }}">View details</a>
-                                    @if (auth()->user()->hasPermission('inventory.manage'))<a href="{{ route('inventory.products.edit', $product) }}">Edit product</a>@endif
+                                    @if (auth()->user()->hasPermission('inventory.manage'))<a data-panel-load data-panel-wide="true" href="{{ route('inventory.products.edit', $product) }}">Edit product</a>@endif
                                     @if (auth()->user()->hasPermission('inventory.adjust'))<a data-panel-load href="{{ route('inventory.adjustments.create', ['product_id' => $product->id, 'location_id' => $adjustmentLocation]) }}">Adjust stock</a>@endif
                                     @if (auth()->user()->hasPermission('inventory.manage'))<a data-panel-load data-panel-wide="true" href="{{ route('inventory.transfers.create', ['product_id' => $product->id, 'source_location_id' => $sourceWarehouse]) }}">Transfer stock</a>@endif
                                     <a href="{{ route('inventory.movements.index', ['search' => $product->sku]) }}">View stock history</a>
-                                </div></details></td>
+                                </template></td>
                             </tr>
                         @empty<tr><td class="table-empty" colspan="8">No products match these filters. Try changing the category, location, or stock status.</td></tr>@endforelse
                     </tbody>

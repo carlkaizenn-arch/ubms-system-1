@@ -157,7 +157,10 @@ class InventorySimplifiedNavigationTest extends TestCase
             ->assertOk()
             ->assertSee('Inventory UI test product')
             ->assertSee('5 pc')
-            ->assertSee('Low stock');
+            ->assertSee('Low stock')
+            ->assertSee('data-stock-actions-open', false)
+            ->assertSee('data-stock-actions-template', false)
+            ->assertSee('data-panel-load', false);
         $this->actingAs($administrator)->get(route('inventory.locations.index', ['search' => 'WH-001']))
             ->assertOk()
             ->assertSee('5.000 pc');

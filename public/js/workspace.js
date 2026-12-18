@@ -694,6 +694,20 @@
             return;
         }
 
+        const actionsTrigger = event.target.closest('[data-stock-actions-open]');
+        if (actionsTrigger) {
+            event.preventDefault();
+            const region = actionsTrigger.closest('[data-panel-region]');
+            const dialog = region?.querySelector('[data-stock-actions-dialog]');
+            const template = actionsTrigger.closest('td')?.querySelector('template[data-stock-actions-template]');
+            if (dialog && template) {
+                dialog.querySelector('[data-stock-actions-title]').textContent = actionsTrigger.closest('tr')?.querySelector('.stock-product-link strong')?.textContent?.trim() || 'Product actions';
+                dialog.querySelector('[data-stock-actions-content]').replaceChildren(template.content.cloneNode(true));
+                dialog.showModal();
+            }
+            return;
+        }
+
         const stockSummary = event.target.closest('[data-stock-summary]');
         if (stockSummary) {
             event.preventDefault();
@@ -711,6 +725,7 @@
         const stockDetail = event.target.closest('a[data-stock-detail]');
         if (stockDetail && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
             event.preventDefault();
+            stockDetail.closest('[data-stock-actions-dialog]')?.close();
             const region = stockDetail.closest('[data-panel-region]');
             const drawer = region?.querySelector('[data-stock-drawer]');
             const content = drawer?.querySelector('[data-stock-drawer-content]');
@@ -749,6 +764,7 @@
         event.preventDefault();
         const region = link.closest('[data-panel-region]');
         link.closest('[data-stock-drawer]')?.close();
+        link.closest('[data-stock-actions-dialog]')?.close();
         const dialog = region.querySelector('dialog[data-panel-loader]');
         if (dialog.open) {
             return;

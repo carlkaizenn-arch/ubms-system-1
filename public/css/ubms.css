@@ -1147,13 +1147,16 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .stock-management-table .stock-location-line { padding-block: 4px; }
 .stock-location-line > span { display: block; }
 .stock-location-line > small { display: block; color: #8793a6; font-size: 9px; }
-.inventory-row-menu { position: relative; min-width: 36px; }
-.inventory-row-menu > summary { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid #e1e8f1; border-radius: 8px; color: #4f6079; background: #fff; font-size: 16px; font-weight: 800; line-height: 1; cursor: pointer; list-style: none; }
-.inventory-row-menu > summary::-webkit-details-marker { display: none; }
-.inventory-row-menu[open] > summary, .inventory-row-menu > summary:hover { border-color: #c8d6e9; background: #f8faff; }
-.inventory-row-menu-popover { position: absolute; z-index: 8; top: calc(100% + 5px); right: 0; display: grid; min-width: 165px; padding: 5px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; box-shadow: 0 8px 22px rgba(18,34,58,.12); }
-.inventory-row-menu-popover a { padding: 8px 9px; border-radius: 6px; color: #44566f; font-size: 10px; font-weight: 650; white-space: nowrap; }
-.inventory-row-menu-popover a:hover { color: #1769e8; background: #f1f6ff; }
+.inventory-row-menu-trigger { display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid #e1e8f1; border-radius: 9px; color: #4f6079; background: #fff; font-size: 16px; font-weight: 800; line-height: 1; cursor: pointer; }
+.inventory-row-menu-trigger:hover, .inventory-row-menu-trigger:focus-visible { border-color: #b9cde8; color: #1769e8; background: #f5f8ff; }
+.inventory-actions-dialog { position: fixed; inset: auto; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); width: min(380px, calc(100vw - 28px)); max-height: min(80dvh, 620px); margin: 0; padding: 0; overflow: auto; border: 1px solid #e0e6ef; border-radius: 16px; color: #263b59; background: #f8fafd; box-shadow: 0 24px 64px rgba(20,30,55,.24); }
+.inventory-actions-dialog::backdrop { background: rgba(20,24,42,.47); backdrop-filter: blur(2px); }
+.stock-actions-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid #e5eaf1; background: #fff; }
+.stock-actions-header h2 { margin: 3px 0 0; color: #183253; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.stock-actions-header .button { min-height: 36px; }
+.stock-actions-content { display: grid; gap: 5px; padding: 10px; }
+.stock-actions-content a { display: flex; min-height: 42px; align-items: center; padding: 9px 11px; border: 1px solid transparent; border-radius: 8px; color: #405571; background: #fff; font-size: 12px; font-weight: 650; }
+.stock-actions-content a:hover, .stock-actions-content a:focus-visible { border-color: #d9e5f5; color: #1769e8; background: #f2f7ff; }
 .stock-detail-drawer { position: fixed; inset: auto; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); width: min(760px, calc(100vw - 32px)); height: auto; max-height: min(88dvh, 900px); margin: 0; padding: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #e0e6ef; border-radius: 16px; color: #263b59; background: #f8fafd; box-shadow: 0 24px 64px rgba(20,30,55,.24); }
 .stock-detail-drawer::backdrop { background: rgba(20,24,42,.47); backdrop-filter: blur(2px); }
 .stock-drawer-header { position: sticky; z-index: 2; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 20px; border-bottom: 1px solid #e5eaf1; background: rgba(255,255,255,.96); backdrop-filter: blur(8px); }
