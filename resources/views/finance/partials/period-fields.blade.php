@@ -1,7 +1,7 @@
 <div class="finance-period-fields">
     <label>Period
         <select name="period">
-            @foreach (['today' => 'Today', 'week' => 'This week', 'month' => 'This month', 'custom' => 'Custom range'] as $value => $label)
+        @foreach (['today' => 'Today', 'week' => 'This week', 'month' => 'This month', 'year' => 'This year', 'custom' => 'Custom range'] as $value => $label)
                 <option value="{{ $value }}" @selected($period->preset === $value)>{{ $label }}</option>
             @endforeach
         </select>

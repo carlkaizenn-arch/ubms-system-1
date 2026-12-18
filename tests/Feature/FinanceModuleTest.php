@@ -70,7 +70,13 @@ class FinanceModuleTest extends TestCase
             ->assertJsonPath('cogs', 200)
             ->assertJsonPath('gross_profit', 300)
             ->assertJsonPath('operating_expenses', 50)
-            ->assertJsonPath('net_profit', 250);
+            ->assertJsonPath('net_profit', 250)
+            ->assertJsonPath('charts.revenue.0', 500)
+            ->assertJsonPath('charts.cogs.0', 200)
+            ->assertJsonPath('charts.expenses.0', 50)
+            ->assertJsonPath('charts.total_costs.0', 250)
+            ->assertJsonPath('charts.net_profit.0', 250)
+            ->assertJsonPath('charts.has_data', true);
 
         Expense::query()->create([
             'expense_number' => 'FIN-EXP-002',
@@ -85,14 +91,34 @@ class FinanceModuleTest extends TestCase
         $this->getJson($url)
             ->assertOk()
             ->assertJsonPath('operating_expenses', 75)
-            ->assertJsonPath('net_profit', 225);
+            ->assertJsonPath('net_profit', 225)
+            ->assertJsonPath('charts.expenses.0', 75)
+            ->assertJsonPath('charts.net_profit.0', 225);
 
         $this->get(route('finance.overview', $filters))
             ->assertOk()
             ->assertSee('FIN-SALE-001')
             ->assertSee('FIN-EXP-001')
-            ->assertSee('Not tracked')
+            ->assertSee('Revenue vs. Total Costs')
             ->assertSee('open', false);
+    }
+
+    public function test_finance_charts_return_empty_state_and_period_specific_buckets(): void
+    {
+        config(['app.business_timezone' => 'Asia/Manila']);
+        $this->travelTo(CarbonImmutable::parse('2026-03-10 12:00:00', 'Asia/Manila'));
+        $administrator = $this->userWithRole('administrator');
+
+        $this->actingAs($administrator)->getJson(route('finance.overview.data', ['period' => 'today']))
+            ->assertOk()
+            ->assertJsonPath('charts.has_data', false)
+            ->assertJsonCount(24, 'charts.labels');
+
+        $this->getJson(route('finance.overview.data', ['period' => 'year']))
+            ->assertOk()
+            ->assertJsonPath('charts.has_data', false)
+            ->assertJsonPath('charts.labels.0', 'Jan 2026')
+            ->assertJsonPath('charts.labels.2', 'Mar 2026');
     }
 
     public function test_finance_sections_render_with_active_navigation_and_empty_states(): void

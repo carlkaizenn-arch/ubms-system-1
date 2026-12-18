@@ -29,6 +29,7 @@ class OverviewController extends Controller
             ->view('finance.overview', [
                 'period' => $period,
                 'summary' => $summaryService->summarize($period),
+                'charts' => $summaryService->chartSeries($period),
                 'transactions' => $this->recentTransactions($period),
             ])
             ->header('Cache-Control', 'no-store, private');
@@ -38,7 +39,10 @@ class OverviewController extends Controller
     {
         $period = $this->period($request);
 
-        return response()->json($summaryService->summarize($period))
+        return response()->json([
+            ...$summaryService->summarize($period),
+            'charts' => $summaryService->chartSeries($period),
+        ])
             ->header('Cache-Control', 'no-store, private');
     }
 

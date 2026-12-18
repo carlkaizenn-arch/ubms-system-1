@@ -17,21 +17,16 @@
         <button class="button button-secondary" type="submit">Apply period</button>
     </form>
 
-    <section class="finance-summary-grid" aria-label="Finance summary" data-finance-overview-url="{{ route('finance.overview.data', ['period' => $period->preset, 'from' => $period->from->toDateString(), 'to' => $period->to->toDateString()]) }}">
+    <section class="finance-summary-grid finance-overview-summary" aria-label="Finance summary" data-finance-overview-url="{{ route('finance.overview.data', ['period' => $period->preset, 'from' => $period->from->toDateString(), 'to' => $period->to->toDateString()]) }}">
         <article>
             <span>Total revenue</span>
             <strong data-finance-value="revenue">₱{{ number_format($summary['revenue'], 2) }}</strong>
-            <small>Sales less full reversals, excluding VAT</small>
+            <small>Sales less recorded reversals, excluding VAT</small>
         </article>
         <article>
-            <span>Direct costs</span>
+            <span>Cost of goods sold</span>
             <strong data-finance-value="cogs">₱{{ number_format($summary['cogs'], 2) }}</strong>
             <small>Historical product and issued service-part costs</small>
-        </article>
-        <article>
-            <span>Gross profit</span>
-            <strong data-finance-value="gross_profit">₱{{ number_format($summary['gross_profit'], 2) }}</strong>
-            <small>Net sales revenue less direct costs</small>
         </article>
         <article>
             <span>Operating expenses</span>
@@ -41,47 +36,39 @@
         <article>
             <span>Net profit</span>
             <strong data-finance-value="net_profit">₱{{ number_format($summary['net_profit'], 2) }}</strong>
-            <small>After recorded refunds and direct costs</small>
+            <small>Revenue less COGS and operating expenses</small>
         </article>
-        <article>
-            <span>Refunds</span>
-            <strong data-finance-value="refunds">₱{{ number_format($summary['refunds'], 2) }}</strong>
-            <small>Full POS refunds recorded in this period</small>
+    </section>
+
+    @vite('resources/js/app.js')
+    <section class="finance-chart-grid" aria-label="Financial graphs"
+        data-finance-chart-series="{{ json_encode($charts, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP) }}"
+        data-finance-chart-has-data="{{ $charts['has_data'] ? 'true' : 'false' }}">
+        <article class="panel finance-chart-panel">
+            <div class="panel-heading finance-transactions-heading">
+                <div>
+                    <span class="panel-kicker">FINANCIAL PERFORMANCE</span>
+                    <h2>Revenue vs. Total Costs</h2>
+                    <p>Revenue compared with COGS and operating expenses combined.</p>
+                </div>
+            </div>
+            <div class="finance-chart-canvas">
+                <canvas data-finance-chart="costs" role="img" aria-label="Bar chart comparing revenue and total costs"></canvas>
+                <p class="finance-chart-state" data-finance-chart-state aria-live="polite">Loading chart…</p>
+            </div>
         </article>
-        <article>
-            <span>VAT collected</span>
-            <strong data-finance-value="vat">₱{{ number_format($summary['vat'], 2) }}</strong>
-            <small>Recorded sales VAT less reversals</small>
-        </article>
-        <article>
-            <span>Customer receivables</span>
-            <strong data-finance-value="customer_receivables_outstanding">₱{{ number_format($summary['customer_receivables_outstanding'], 2) }}</strong>
-            <small>Unpaid service orders less completed payments</small>
-        </article>
-        <article>
-            <span>Cash balance</span>
-            <strong class="finance-pending-value">Not tracked</strong>
-            <small>No cash-account ledger or opening balance exists.</small>
-        </article>
-        <article>
-            <span>Supplier payables</span>
-            <strong data-finance-value="supplier_payables_outstanding">₱{{ number_format($summary['supplier_payables_outstanding'], 2) }}</strong>
-            <small>Received goods less recorded payments and returns</small>
-        </article>
-        <article>
-            <span>Cash advance releases</span>
-            <strong data-finance-value="cash_advance_releases">₱{{ number_format($summary['cash_advance_releases'], 2) }}</strong>
-            <small>Cash outflow recorded as employee receivables</small>
-        </article>
-        <article>
-            <span>Cash advance repayments</span>
-            <strong data-finance-value="cash_advance_repayments">₱{{ number_format($summary['cash_advance_repayments'], 2) }}</strong>
-            <small>Net of payroll reversals</small>
-        </article>
-        <article>
-            <span>Outstanding employee receivables</span>
-            <strong data-finance-value="cash_advance_outstanding">₱{{ number_format($summary['cash_advance_outstanding'], 2) }}</strong>
-            <small>Current released advance balances</small>
+        <article class="panel finance-chart-panel">
+            <div class="panel-heading finance-transactions-heading">
+                <div>
+                    <span class="panel-kicker">PROFITABILITY</span>
+                    <h2>Net Profit Trend</h2>
+                    <p>Revenue less COGS and approved operating expenses.</p>
+                </div>
+            </div>
+            <div class="finance-chart-canvas">
+                <canvas data-finance-chart="profit" role="img" aria-label="Line chart showing net profit over time"></canvas>
+                <p class="finance-chart-state" data-finance-chart-state aria-live="polite">Loading chart…</p>
+            </div>
         </article>
     </section>
 
@@ -121,30 +108,42 @@
 
         document.addEventListener('DOMContentLoaded', () => {
             window.pollVisible(async (signal) => {
-                const response = await fetch(financeOverview.dataset.financeOverviewUrl, {
-                    headers: { Accept: 'application/json' },
-                    cache: 'no-store',
-                    credentials: 'same-origin',
-                    signal,
-                });
-                if (!response.ok) {
-                    throw new Error(`Finance summary refresh failed with HTTP ${response.status}.`);
-                }
-
-                const summary = await response.json();
-                let changed = false;
-                for (const field of financeFields) {
-                    const value = `₱${financeAmount.format(Number(summary[field.dataset.financeValue]))}`;
-                    if (field.textContent !== value) {
-                        field.textContent = value;
-                        changed = true;
+                try {
+                    const response = await fetch(financeOverview.dataset.financeOverviewUrl, {
+                        headers: { Accept: 'application/json' },
+                        cache: 'no-store',
+                        credentials: 'same-origin',
+                        signal,
+                    });
+                    if (!response.ok) {
+                        throw new Error(`Finance summary refresh failed with HTTP ${response.status}.`);
                     }
+
+                    const payload = await response.json();
+                    let changed = false;
+                    for (const field of financeFields) {
+                        const value = `₱${financeAmount.format(Number(payload[field.dataset.financeValue]))}`;
+                        if (field.textContent !== value) {
+                            field.textContent = value;
+                            changed = true;
+                        }
+                    }
+                    window.updateFinanceCharts?.(payload.charts);
+                    return changed;
+                } catch (error) {
+                    window.dispatchEvent(new Event('finance-chart-refresh-error'));
+                    throw error;
                 }
-                return changed;
+            });
+        });
+
+        window.addEventListener('finance-chart-refresh-error', () => {
+            document.querySelectorAll('[data-finance-chart-state]').forEach((state) => {
+                state.hidden = false;
+                state.textContent = 'Unable to refresh chart data. Retrying…';
             });
         });
     </script>
     </div>
 
-    <x-analytics.module module="finance" />
 @endsection

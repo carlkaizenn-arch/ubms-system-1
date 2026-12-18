@@ -188,6 +188,13 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .finance-period-fields { display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)); align-items: end; gap: 10px; min-width: 0; }
 .finance-period-fields > label { display: flex; min-width: 0; flex-direction: column; align-items: stretch; gap: 5px; color: #66758d; font-size: 11px; font-weight: 650; }
 .finance-period-fields select, .finance-period-fields input[type=date] { width: 100%; min-width: 0; min-height: 39px; padding: 0 9px; border: 1px solid #e1e8f1; border-radius: 8px; color: #3a4b64; background: #fff; font: inherit; }
+.finance-overview-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.finance-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.finance-chart-panel { min-width: 0; margin: 0; overflow: hidden; }
+.finance-chart-canvas { position: relative; min-height: 300px; padding: 8px 16px 18px; }
+.finance-chart-canvas canvas { width: 100% !important; height: 260px !important; }
+.finance-chart-state { position: absolute; inset: 8px 16px 18px; display: grid; place-items: center; margin: 0; border-radius: 8px; color: #7b8799; background: rgba(255,255,255,.92); font-size: 12px; text-align: center; }
+.finance-chart-state[hidden] { display: none; }
 .finance-page .finance-summary-grid { margin: 0; }
 .finance-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .finance-transaction-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px; border: 1px solid #e3eaf3; border-radius: 11px; background: #eef2f8; }
@@ -878,6 +885,17 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .service-job-line-summary > span { flex-basis: 100%; }
     .service-catalog-form > .button { justify-self: stretch; }
     .page-footer { flex-direction: column; gap: 5px; }
+}
+
+@media (max-width: 900px) {
+    .finance-overview-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .finance-chart-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 560px) {
+    .finance-chart-canvas { min-height: 250px; padding: 6px 10px 14px; }
+    .finance-chart-canvas canvas { height: 215px !important; }
+    .finance-chart-state { inset: 6px 10px 14px; }
 }
 @media (max-width: 420px) {
     .service-page .service-detail-card dl > div { grid-template-columns: 1fr; gap: 3px; }

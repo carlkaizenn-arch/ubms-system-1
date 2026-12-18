@@ -49,3 +49,86 @@ window.initializeAnalyticsCharts = () => {
 };
 
 window.initializeAnalyticsCharts();
+
+const financeChartNumber = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+window.initializeFinanceCharts = () => {
+    const chartSeries = document.querySelector('[data-finance-chart-series]');
+    const canvases = [...document.querySelectorAll('[data-finance-chart]')];
+    if (!chartSeries || canvases.length === 0 || chartSeries.dataset.chartInitialized) return;
+
+    chartSeries.dataset.chartInitialized = 'loading';
+    import('chart.js').then(({ Chart, BarController, BarElement, CategoryScale, Legend, LinearScale, LineController, LineElement, PointElement, Tooltip }) => {
+        Chart.register(BarController, BarElement, CategoryScale, Legend, LinearScale, LineController, LineElement, PointElement, Tooltip);
+        const series = JSON.parse(chartSeries.dataset.financeChartSeries);
+
+        for (const canvas of canvases) {
+            const isCosts = canvas.dataset.financeChart === 'costs';
+            const datasets = isCosts ? [
+                { label: 'Revenue', data: series.revenue, backgroundColor: '#6258d7', borderRadius: 5 },
+                { label: 'Total costs', data: series.total_costs, backgroundColor: '#96a2b6', borderRadius: 5 },
+            ] : [
+                { label: 'Net profit', data: series.net_profit, borderColor: '#6258d7', backgroundColor: 'rgba(98, 88, 215, 0.10)', pointBackgroundColor: '#6258d7', pointRadius: 3, pointHoverRadius: 5, borderWidth: 2, tension: 0.28, fill: true },
+            ];
+
+            canvas.financeChart = new Chart(canvas, {
+                type: isCosts ? 'bar' : 'line',
+                data: { labels: series.labels, datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    interaction: { intersect: false, mode: 'index' },
+                    plugins: {
+                        legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, color: '#718096', font: { size: 11 } } },
+                        tooltip: { callbacks: { label: context => `${context.dataset.label}: ₱${financeChartNumber.format(Number(context.parsed.y || 0))}` } },
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { maxTicksLimit: 8, color: '#8290a4', font: { size: 10 } } },
+                        y: { beginAtZero: true, grid: { color: '#edf0f5' }, ticks: { color: '#8290a4', font: { size: 10 }, callback: value => `₱${financeChartNumber.format(Number(value))}` } },
+                    },
+                },
+            });
+        }
+
+        chartSeries.dataset.chartInitialized = 'true';
+        window.updateFinanceCharts(series);
+    }).catch(error => {
+        chartSeries.dataset.chartInitialized = 'error';
+        document.querySelectorAll('[data-finance-chart-state]').forEach(state => {
+            state.hidden = false;
+            state.textContent = 'Charts could not be loaded. Refresh the page to try again.';
+        });
+        console.error('Unable to load Finance charts.', error);
+    });
+};
+
+window.updateFinanceCharts = series => {
+    if (!series) return;
+    const chartSeries = document.querySelector('[data-finance-chart-series]');
+    chartSeries.dataset.financeChartSeries = JSON.stringify(series);
+
+    for (const canvas of document.querySelectorAll('[data-finance-chart]')) {
+        const chart = canvas.financeChart;
+        if (chart) {
+            chart.data.labels = series.labels;
+            chart.data.datasets[0].data = canvas.dataset.financeChart === 'costs' ? series.revenue : series.net_profit;
+            if (canvas.dataset.financeChart === 'costs') chart.data.datasets[1].data = series.total_costs;
+            chart.update('none');
+        }
+    }
+
+    document.querySelectorAll('[data-finance-chart-state]').forEach(state => {
+        state.hidden = Boolean(series.has_data);
+        state.textContent = series.has_data ? '' : 'No financial data recorded for this period.';
+    });
+};
+
+window.addEventListener('finance-chart-refresh-error', () => {
+    document.querySelectorAll('[data-finance-chart-state]').forEach(state => {
+        state.hidden = false;
+        state.textContent = 'Unable to refresh chart data. Retrying…';
+    });
+});
+
+window.initializeFinanceCharts();
