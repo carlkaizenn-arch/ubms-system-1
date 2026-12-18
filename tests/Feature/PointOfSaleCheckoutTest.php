@@ -205,7 +205,9 @@ class PointOfSaleCheckoutTest extends TestCase
         $this->assertTrue($promotion->starts_at->greaterThan(now()));
         $this->assertSame($administrator->id, $promotion->created_by);
         $this->actingAs($administrator)->get(route('sales.promotions.index'))
-            ->assertOk()->assertSee('Scheduled product offer')->assertSee('CAMPAIGN HISTORY');
+            ->assertOk()->assertSee('Scheduled product offer')->assertSee('CAMPAIGN HISTORY')
+            ->assertSee('data-panel-open="promotion-manage-'.$promotion->id.'"', false)
+            ->assertSee('Deactivate promotion');
 
         $this->actingAs($administrator)->put(route('sales.promotions.update', $promotion), [
             'name' => 'Edited offer',

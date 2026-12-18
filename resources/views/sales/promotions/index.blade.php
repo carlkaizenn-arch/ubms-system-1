@@ -120,43 +120,7 @@
                                 <td>₱{{ number_format($savingsGiven, 2) }}</td>
                                 <td><span class="status-badge {{ $scheduleStatus === 'Active' ? 'status-active' : 'status-inactive' }}">{{ $scheduleStatus }}</span></td>
                                 <td class="promotion-actions">
-                                    <details>
-                                        <summary class="table-action">Edit</summary>
-                                        <div class="promotion-edit-popover">
-                                            <form class="promotion-form" method="POST" action="{{ route('sales.promotions.update', $promotion) }}" data-promotion-form>
-                                                @csrf
-                                                @method('PUT')
-                                                <label class="form-field">Promotion name<input name="name" value="{{ $promotion->name }}" maxlength="120" required></label>
-                                                <label class="form-field">Discount applies to
-                                                    <select name="scope" required data-promotion-scope>
-                                                        <option value="product" @selected($promotion->scope === 'product')>Specific product</option>
-                                                        <option value="category" @selected($promotion->scope === 'category')>Product category</option>
-                                                        <option value="transaction" @selected($promotion->scope === 'transaction')>Whole transaction</option>
-                                                    </select>
-                                                </label>
-                                                <label class="form-field promotion-product-field">Product
-                                                    <select name="product_id"><option value="">Choose product</option>@foreach ($products as $product)<option value="{{ $product->id }}" @selected((int) $promotion->product_id === (int) $product->id)>{{ $product->name }} · {{ $product->sku }}</option>@endforeach</select>
-                                                </label>
-                                                <label class="form-field promotion-category-field">Category
-                                                    <select name="category_id"><option value="">Choose category</option>@foreach ($categories as $category)<option value="{{ $category->id }}" @selected((int) $promotion->category_id === (int) $category->id)>{{ $category->name }}</option>@endforeach</select>
-                                                </label>
-                                                <label class="form-field">Discount type
-                                                    <select name="discount_type" required><option value="percent" @selected($promotion->discount_type === 'percent')>Percentage</option><option value="fixed" @selected($promotion->discount_type === 'fixed')>Fixed amount</option></select>
-                                                </label>
-                                                <label class="form-field">Discount value<input name="discount_value" type="number" min="0.01" step="0.01" value="{{ number_format((float) $promotion->discount_value, 2, '.', '') }}" required></label>
-                                                <label class="form-field promotion-date-field">Starts<input name="starts_at" type="datetime-local" value="{{ $localStart->format('Y-m-d\TH:i') }}" required></label>
-                                                <label class="form-field promotion-date-field">Ends<input name="ends_at" type="datetime-local" value="{{ $localEnd->format('Y-m-d\TH:i') }}" required></label>
-                                                <label class="form-field promotion-description-field">Description<input name="description" value="{{ $promotion->description }}" maxlength="2000"></label>
-                                                <button class="button button-primary" type="submit">Save changes</button>
-                                            </form>
-                                        </div>
-                                    </details>
-                                    <form method="POST" action="{{ route('sales.promotions.status', $promotion) }}">
-                                        @csrf
-                                        @method('PATCH')
-                                        <input type="hidden" name="is_active" value="{{ $promotion->is_active ? '0' : '1' }}">
-                                        <button class="table-action" type="submit">{{ $promotion->is_active ? 'Deactivate' : 'Activate' }}</button>
-                                    </form>
+                                    <button class="table-action" type="button" data-panel-open="promotion-manage-{{ $promotion->id }}">Manage</button>
                                 </td>
                             </tr>
                         @empty
@@ -173,6 +137,57 @@
                 </nav>
             @endif
         </section>
+        @foreach ($promotions as $promotion)
+            @php
+                $localStart = $promotion->starts_at->setTimezone($timezone);
+                $localEnd = $promotion->ends_at->setTimezone($timezone);
+            @endphp
+            <dialog class="panel panel-dialog promotion-manage-dialog" id="promotion-manage-{{ $promotion->id }}" aria-labelledby="promotion-manage-title-{{ $promotion->id }}">
+                <div class="panel-heading">
+                    <div>
+                        <span class="panel-kicker">PROMOTION MANAGEMENT</span>
+                        <h2 id="promotion-manage-title-{{ $promotion->id }}">{{ $promotion->name }}</h2>
+                        <p>Edit campaign details or change its active status.</p>
+                    </div>
+                    <button class="button button-secondary" type="button" data-panel-close>Close</button>
+                </div>
+                <form class="promotion-form" method="POST" action="{{ route('sales.promotions.update', $promotion) }}" data-promotion-form>
+                    @csrf
+                    @method('PUT')
+                    <label class="form-field">Promotion name<input name="name" value="{{ $promotion->name }}" maxlength="120" required></label>
+                    <label class="form-field">Discount applies to
+                        <select name="scope" required data-promotion-scope>
+                            <option value="product" @selected($promotion->scope === 'product')>Specific product</option>
+                            <option value="category" @selected($promotion->scope === 'category')>Product category</option>
+                            <option value="transaction" @selected($promotion->scope === 'transaction')>Whole transaction</option>
+                        </select>
+                    </label>
+                    <label class="form-field promotion-product-field">Product
+                        <select name="product_id"><option value="">Choose product</option>@foreach ($products as $product)<option value="{{ $product->id }}" @selected((int) $promotion->product_id === (int) $product->id)>{{ $product->name }} · {{ $product->sku }}</option>@endforeach</select>
+                    </label>
+                    <label class="form-field promotion-category-field">Category
+                        <select name="category_id"><option value="">Choose category</option>@foreach ($categories as $category)<option value="{{ $category->id }}" @selected((int) $promotion->category_id === (int) $category->id)>{{ $category->name }}</option>@endforeach</select>
+                    </label>
+                    <label class="form-field">Discount type
+                        <select name="discount_type" required><option value="percent" @selected($promotion->discount_type === 'percent')>Percentage</option><option value="fixed" @selected($promotion->discount_type === 'fixed')>Fixed amount</option></select>
+                    </label>
+                    <label class="form-field">Discount value<input name="discount_value" type="number" min="0.01" step="0.01" value="{{ number_format((float) $promotion->discount_value, 2, '.', '') }}" required></label>
+                    <label class="form-field promotion-date-field">Starts<input name="starts_at" type="datetime-local" value="{{ $localStart->format('Y-m-d\TH:i') }}" required></label>
+                    <label class="form-field promotion-date-field">Ends<input name="ends_at" type="datetime-local" value="{{ $localEnd->format('Y-m-d\TH:i') }}" required></label>
+                    <label class="form-field promotion-description-field">Description<input name="description" value="{{ $promotion->description }}" maxlength="2000"></label>
+                    <div class="promotion-manage-actions">
+                        <button class="button button-primary" type="submit">Save changes</button>
+                    </div>
+                </form>
+                <form class="promotion-status-form" method="POST" action="{{ route('sales.promotions.status', $promotion) }}">
+                    @csrf
+                    @method('PATCH')
+                    <input type="hidden" name="is_active" value="{{ $promotion->is_active ? '0' : '1' }}">
+                    <span>{{ $promotion->is_active ? 'This promotion is active.' : 'This promotion is inactive.' }}</span>
+                    <button class="button button-secondary" type="submit">{{ $promotion->is_active ? 'Deactivate promotion' : 'Activate promotion' }}</button>
+                </form>
+            </dialog>
+        @endforeach
     </div>
 
     <script>
