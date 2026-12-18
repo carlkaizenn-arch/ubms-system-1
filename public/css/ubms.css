@@ -1950,3 +1950,93 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .supplier-order-history li { flex-direction: column; }
     .supplier-order-history li span { text-align: left; }
 }
+
+/* Shared responsive layout for narrow screens across all UBMS modules. */
+@media screen and (max-width: 900px) {
+    .app-frame, .main-column, .page-content { min-width: 0; max-width: 100%; }
+    .main-column { flex: 1 1 auto; }
+    .page-content > * { min-width: 0; max-width: 100%; }
+    .table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; -webkit-overflow-scrolling: touch; }
+    .table-scroll .data-table { min-width: max-content; }
+    .panel-dialog, .panel-dialog--wide { width: calc(100vw - 24px); max-width: 720px; max-height: calc(100dvh - 24px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+}
+
+@media screen and (max-width: 640px) {
+    .app-page .topbar { height: 56px; gap: 8px; margin: 0 8px; padding: 0 8px; border-radius: 0 0 16px 16px; }
+    .app-page .topbar-context { gap: 5px; font-size: 12px; }
+    .app-page .topbar-company { max-width: 32%; }
+    .app-page .topbar-context strong { min-width: 0; font-size: 12px; }
+    .app-page .mobile-menu { flex-basis: 36px; width: 36px; height: 36px; }
+    .app-page .topbar-right { flex: 0 0 auto; gap: 6px; }
+    .app-page .page-content { padding: 14px 10px 20px; }
+    .app-page .page-heading { align-items: flex-start; flex-direction: column; gap: 10px; margin: 0 0 14px; }
+    .app-page .page-heading > div { min-width: 0; width: 100%; }
+    .app-page .page-heading h1 { font-size: clamp(22px, 7vw, 28px); overflow-wrap: anywhere; }
+    .app-page .page-heading p:not(.eyebrow) { font-size: 13px; line-height: 1.45; }
+    .app-page .page-heading-actions { width: 100%; justify-content: flex-start; }
+    .app-page .page-heading-actions > .button, .app-page .page-heading > .button { min-height: 42px; }
+    .app-page .panel { min-width: 0; padding: 13px; border-radius: 16px; }
+    .app-page .inventory-panel, .app-page .payroll-panel, .app-page .service-job-list-panel { padding: 0; }
+    .app-page .panel-heading { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+    .app-page .inventory-filters { align-items: stretch; flex-direction: column; gap: 9px; padding: 11px; }
+    .app-page .inventory-filters > *, .app-page .inventory-filters .search-control { width: 100%; max-width: none; min-width: 0; flex: 1 1 auto; }
+    .app-page .inventory-filters > label:not(.search-control) { align-items: flex-start; flex-direction: column; white-space: normal; }
+    .app-page .inventory-filters input, .app-page .inventory-filters select, .app-page .inventory-filters .button { width: 100%; min-height: 42px; }
+    .app-page .inventory-filters > .finance-period-fields { width: 100%; flex-basis: auto; }
+    .app-page .inventory-stats, .app-page .finance-summary-grid, .app-page .payroll-stats,
+    .app-page .purchase-summary-grid, .app-page .purchase-summary-grid--detail,
+    .app-page .purchasing-history-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .app-page .analytics-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .app-page .analytics-tabs .button { min-width: 0; padding-inline: 8px; }
+    .app-page .service-job-line-fields, .app-page .service-job-total { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .app-page .service-catalog-form, .app-page .service-form-grid, .app-page .supplier-form-grid,
+    .app-page .payroll-form-grid, .app-page .form-grid, .app-page .product-notes-grid { grid-template-columns: minmax(0, 1fr); }
+    .app-page .form-grid > *, .app-page .service-form-grid > *, .app-page .supplier-form-grid > * { min-width: 0; }
+    .app-page input:not([type=checkbox]):not([type=radio]), .app-page select, .app-page textarea { max-width: 100%; }
+    .app-page .page-heading-actions > .button { flex: 1 1 auto; }
+    .app-page .pagination-wrap { flex-wrap: wrap; justify-content: center; }
+    .app-page .purchasing-filters { grid-template-columns: minmax(0, 1fr); }
+    .app-page .purchasing-filters .search-control { grid-column: 1; }
+    .app-page .purchasing-filters > * { min-width: 0; width: 100%; }
+    .app-page .purchasing-order-form .pos-layout, .app-page .pos-layout { grid-template-columns: minmax(0, 1fr); }
+    .app-page .purchasing-order-form .pos-payment, .app-page .pos-payment { position: static; }
+    .app-page .purchasing-order-form .pos-item-row, .app-page .pos-item-row { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); }
+    .app-page .purchasing-order-form .pos-item-row > label:first-child { grid-column: 1 / -1; }
+    .app-page .pos-cart-table { min-width: 600px; }
+    .app-page .service-overview-grid, .app-page .service-personnel-grid,
+    .app-page .service-detail-grid, .app-page .service-work-grid { grid-template-columns: minmax(0, 1fr); }
+    .app-page .service-personnel-cards { max-height: none; }
+    .app-page .service-job-filters { grid-template-columns: minmax(0, 1fr); }
+    .app-page .service-job-filters > * { min-width: 0; width: 100%; }
+    .app-page .dashboard-performance-layout { grid-template-columns: minmax(0, 1fr); }
+    .app-page .dashboard-insight-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .app-page .dashboard-chart-heading, .app-page .dashboard-performance-heading .inventory-filters { align-items: flex-start; }
+    .app-page .dashboard-performance-heading .inventory-filters .form-field { width: 100%; min-width: 0; }
+    .app-page .dashboard-performance-heading .inventory-filters { flex-direction: column; }
+    .app-page .panel-dialog, .app-page .panel-dialog--wide,
+    .app-page .warehouse-page > .panel-dialog[data-panel-loader],
+    .app-page .stock-detail-drawer, .app-page .movement-details-dialog,
+    .app-page .purchasing-preview-dialog { width: calc(100vw - 20px); max-width: 620px; max-height: calc(100dvh - 20px); margin: auto; padding: 15px; border-radius: 15px; }
+    .app-page .promotion-manage-dialog .promotion-form { grid-template-columns: minmax(0, 1fr); }
+    .app-page .supplier-order-history li { align-items: flex-start; flex-direction: column; }
+}
+
+@media screen and (max-width: 420px) {
+    .app-page .topbar-company, .app-page .topbar-context-divider { display: none; }
+    .app-page .topbar-context strong { font-size: 11px; }
+    .app-page .page-content { padding-inline: 8px; }
+    .app-page .inventory-stats, .app-page .finance-summary-grid, .app-page .payroll-stats,
+    .app-page .purchase-summary-grid, .app-page .purchase-summary-grid--detail,
+    .app-page .purchasing-history-grid, .app-page .dashboard-insight-row { grid-template-columns: minmax(0, 1fr); }
+    .app-page .service-job-line-fields, .app-page .service-job-total,
+    .app-page .finance-period-fields, .app-page .order-estimate-grid { grid-template-columns: minmax(0, 1fr); }
+    .app-page .finance-period-fields > label:first-child { grid-column: auto; }
+    .app-page .dashboard-financial-stack { grid-template-columns: minmax(0, 1fr); }
+    .app-page .stat-grid { grid-template-columns: minmax(0, 1fr); }
+    .app-page .stat-grid .stat-card { border-right: 0; border-bottom: 1px solid var(--workspace-edge); }
+    .app-page .stat-grid .stat-card:last-child { border-bottom: 0; }
+    .app-page .welcome-actions { width: 100%; flex-wrap: wrap; }
+    .app-page .welcome-actions .button { flex: 1 1 100%; }
+    .app-page .pos-item-row { grid-template-columns: minmax(0, 1fr); }
+    .app-page .pos-item-row > * { min-width: 0; }
+}
