@@ -28,7 +28,7 @@ class DashboardQuickViewController extends Controller
             'sales' => $this->sales($period, ($admin || $user->hasRole('cashier')) && $user->hasPermission('sales.view')),
             'employees' => $this->employees($today, $admin && $user->hasPermission('employees.view') && $user->hasPermission('attendance.view')),
             'products', 'low-stock' => $this->products($request, $card === 'low-stock', $admin && $user->hasPermission('inventory.view')),
-            'profit' => $this->profit($metrics, $user->hasRole('administrator') && $user->hasPermission('finance.view')),
+            'profit' => $this->profit($metrics, $admin),
             'jobs' => $this->jobs($user->hasRole('administrator') && $user->hasPermission('services.view')),
             default => abort(404),
         };
