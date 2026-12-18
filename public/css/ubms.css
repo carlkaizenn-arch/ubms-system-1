@@ -539,8 +539,8 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .attendance-row-actions .button:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(24,39,64,.12); }
 .attendance-time-in { background: #16A34A; }
 .attendance-time-in:hover { background: #15803D; }
-.attendance-time-out { background: #C96855; }
-.attendance-time-out:hover { background: #B95543; }
+.attendance-time-out { background: #DC2626; }
+.attendance-time-out:hover { background: #B91C1C; }
 .attendance-correct-action { min-height: 32px !important; color: #fff !important; background: #D97706; }
 .attendance-correct-action:hover { background: #B45309; }
 .attendance-table .table-action { padding: 0; border: 0; background: transparent; cursor: pointer; }
