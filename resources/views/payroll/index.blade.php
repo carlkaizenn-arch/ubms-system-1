@@ -69,11 +69,13 @@
         </section>
     @endif
     @if ($canRequestAdvances)
-        <section class="panel payroll-tool-panel">
-            <div class="panel-heading">
-                <div><span class="panel-kicker">EMPLOYEE SUPPORT</span><h2>Cash advance requests</h2></div>
+        <section class="panel payroll-tool-panel payroll-advance-access">
+            <div>
+                <div class="panel-heading">
+                    <div><span class="panel-kicker">EMPLOYEE SUPPORT</span><h2>Cash advance requests</h2></div>
+                </div>
+                <p class="muted-copy">Submit requests in Finance for Admin review. Approved requests must be released before payroll can deduct repayments.</p>
             </div>
-            <p class="muted-copy">Submit requests in Finance for Admin review. Approved requests must be released before payroll can deduct repayments.</p>
             <a class="button button-secondary" href="{{ route('finance.cash-advances.index') }}">Open Cash Advances</a>
         </section>
     @endif

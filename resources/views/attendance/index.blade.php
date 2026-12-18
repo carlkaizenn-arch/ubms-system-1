@@ -61,6 +61,7 @@
                             <td>{{ $record?->notes ?? '—' }}</td>
                             <td>
                                 @if ($canManageAttendance)
+                                    <div class="attendance-row-actions">
                                     @if ($date === $today && $employee->status === 'active' && ! $record?->time_out)
                                         <form method="POST" action="{{ route('attendance.punch', $employee) }}" data-panel-submit>
                                             @csrf
@@ -70,7 +71,8 @@
                                             <button class="button button-secondary" type="submit" name="punch" value="out">Time out</button>
                                         </form>
                                     @endif
-                                    <button type="button" class="table-action" data-panel-open="{{ $formId }}">Correct</button>
+                                    <button type="button" class="table-action attendance-correct-action" data-panel-open="{{ $formId }}">Correct</button>
+                                    </div>
                                     <dialog id="{{ $formId }}" class="panel panel-dialog" aria-labelledby="{{ $formId }}-title">
                                         <h2 id="{{ $formId }}-title">Correct attendance for {{ $employee->first_name }}</h2>
                                         <form class="inventory-form" id="{{ $formId }}-form" method="POST" action="{{ route('attendance.store') }}" data-panel-submit>
