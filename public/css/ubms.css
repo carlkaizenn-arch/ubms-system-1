@@ -532,10 +532,10 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .attendance-table td:first-child { min-width: 155px; padding-left: 13px; }
 .attendance-table input, .attendance-table select { width: 100%; min-width: 76px; min-height: 36px; padding: 6px 7px; border: 1px solid #dbe3ee; border-radius: 7px; color: #344660; background: #fff; font-size: 11px; }
 .attendance-table td:last-child { min-width: 180px; padding-right: 13px; }
-.attendance-row-actions { display: flex; min-width: 155px; align-items: center; justify-content: flex-end; gap: 10px; }
-.attendance-row-actions form { display: flex; flex: 0 0 auto; }
-.attendance-row-actions .button { min-height: 38px; padding: 0 13px; font-size: 11px; white-space: nowrap; }
-.attendance-correct-action { flex: 0 0 auto; padding: 7px 0; white-space: nowrap; }
+.attendance-row-actions { display: flex; min-width: 110px; flex-direction: column; align-items: stretch; gap: 6px; }
+.attendance-row-actions form { display: flex; width: 100%; }
+.attendance-row-actions .button { width: 100%; min-height: 34px; padding: 0 10px; font-size: 11px; white-space: nowrap; }
+.attendance-correct-action { min-height: 32px !important; }
 .attendance-table .table-action { padding: 0; border: 0; background: transparent; cursor: pointer; }
 .page-heading-actions { display: flex; flex-wrap: wrap; gap: 9px; }
 .pos-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, .6fr); align-items: start; gap: 14px; }
