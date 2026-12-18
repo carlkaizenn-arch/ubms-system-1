@@ -68,6 +68,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
     Route::get('/predictive-analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
     Route::get('/predictive-analytics/alerts', [AnalyticsController::class, 'alerts'])->name('analytics.alerts');
+    Route::post('/predictive-analytics/refresh', [AnalyticsController::class, 'refresh'])
+        ->middleware('can:administer-ubms')->name('analytics.refresh');
 });
 
 Route::middleware(['auth', 'permission:dashboard.view'])->group(function (): void {

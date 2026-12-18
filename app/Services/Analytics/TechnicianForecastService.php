@@ -10,6 +10,44 @@ class TechnicianForecastService
     public function generate(ForecastSnapshot $snapshot, ForecastMath $math): void
     {
         [$from, $until] = $snapshot->window();
+        $serviceDemand = [];
+        $serviceLabels = [];
+        $jobLines = DB::table('service_job_lines as line')
+            ->join('service_jobs as job', 'job.id', '=', 'line.service_job_id')
+            ->leftJoin('services as service', 'service.id', '=', 'line.service_id')
+            ->whereNotIn('job.status', ['cancelled'])
+            ->where('job.created_at', '>=', $from)->where('job.created_at', '<', $until)
+            ->whereRaw('LOWER(line.service_name) NOT LIKE ?', ['%rental%'])
+            ->where(fn ($query) => $query->whereNull('service.category')->orWhereRaw('LOWER(service.category) NOT LIKE ?', ['%rental%']))
+            ->select('line.service_id', 'line.service_name', 'job.id as job_id', 'job.created_at')->orderBy('job.id');
+        foreach ($jobLines->cursor() as $line) {
+            $key = $line->service_id ? 'service:'.$line->service_id : 'line:'.mb_strtolower($line->service_name);
+            $serviceLabels[$key] = $line->service_name;
+            $serviceDemand[$key][$snapshot->date($line->created_at)][$line->job_id] = true;
+        }
+        $legacyJobs = DB::table('service_jobs as job')
+            ->leftJoin('services as service', 'service.id', '=', 'job.service_id')
+            ->whereNull('job.service_id')->whereNotIn('job.status', ['cancelled'])
+            ->where('job.created_at', '>=', $from)->where('job.created_at', '<', $until)
+            ->whereRaw('LOWER(job.job_type) NOT LIKE ?', ['%rental%'])
+            ->where(fn ($query) => $query->whereNull('service.category')->orWhereRaw('LOWER(service.category) NOT LIKE ?', ['%rental%']))
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('service_job_lines as line')->whereColumn('line.service_job_id', 'job.id'))
+            ->select('job.job_type', 'job.id', 'job.created_at')->orderBy('job.id');
+        foreach ($legacyJobs->cursor() as $job) {
+            $key = 'job_type:'.$job->job_type;
+            $serviceLabels[$key] = str($job->job_type)->replace('_', ' ')->title().' jobs';
+            $serviceDemand[$key][$snapshot->date($job->created_at)][$job->id] = true;
+        }
+        foreach ($serviceDemand as $key => $days) {
+            $daily = array_map('count', $days);
+            $estimate = $math->estimate($daily, $snapshot->today);
+            if ($estimate !== null) {
+                $serviceId = str_starts_with($key, 'service:') ? (int) substr($key, 8) : null;
+                $snapshot->add('technicians', 'service_demand', $estimate['value'] * 7, 'service', $serviceId, $serviceLabels[$key],
+                    $snapshot->today, $snapshot->today->addDays(6));
+                $snapshot->validateSeries('technicians', 'service_demand:'.$key, $estimate);
+            }
+        }
         $completion = [];
         $jobs = DB::table('service_jobs')->where('completed_at', '>=', $from)->where('completed_at', '<', $until)
             ->select('job_type', 'created_at', 'completed_at')->orderBy('id');

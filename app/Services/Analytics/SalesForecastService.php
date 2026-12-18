@@ -11,11 +11,13 @@ class SalesForecastService
     {
         [$from, $until] = $snapshot->window();
         $daily = [];
+        $transactions = [];
         foreach (DB::table('sales')->where('status', 'completed')
             ->where('completed_at', '>=', $from)->where('completed_at', '<', $until)
             ->select('completed_at', 'total')->orderBy('id')->cursor() as $sale) {
             $date = $snapshot->date($sale->completed_at);
             $daily[$date] = ($daily[$date] ?? 0.0) + (float) $sale->total;
+            $transactions[$date] = ($transactions[$date] ?? 0.0) + 1;
         }
 
         $promotionSavings = DB::table('sales')->where('status', 'completed')
@@ -51,6 +53,18 @@ class SalesForecastService
             $snapshot->add('sales', 'forecast_daily', $dailyValue, start: $day,
                 lower: $error === null ? null : max(0, $dailyValue - $error),
                 upper: $error === null ? null : $dailyValue + $error);
+        }
+        $transactionEstimate = $math->estimate($transactions, $snapshot->today);
+        if ($transactionEstimate !== null) {
+            $snapshot->validateSeries('sales', 'daily_transactions', $transactionEstimate);
+            $transactionValue = $transactionEstimate['value'];
+            for ($day = CarbonImmutable::parse($firstDay, $snapshot->today->tzName); $day < $snapshot->today; $day = $day->addDay()) {
+                $snapshot->add('sales', 'actual_transactions_daily', $transactions[$day->toDateString()] ?? 0, start: $day);
+            }
+            for ($offset = 0; $offset < 90; $offset++) {
+                $day = $snapshot->today->addDays($offset);
+                $snapshot->add('sales', 'forecast_transactions_daily', $transactionValue, start: $day);
+            }
         }
         foreach (['forecast_weekly' => 7, 'forecast_monthly' => 30] as $metric => $interval) {
             for ($offset = 0; $offset < 90; $offset += $interval) {

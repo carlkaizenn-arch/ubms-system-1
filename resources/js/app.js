@@ -1,4 +1,42 @@
 window.initializeAnalyticsCharts = () => {
+    const dashboards = [...document.querySelectorAll('[data-analytics-dashboard-chart]')]
+        .filter(canvas => !canvas.dataset.chartInitialized);
+    if (dashboards.length > 0) {
+        import('chart.js').then(({ Chart, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip, Legend, Filler }) => {
+            Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip, Legend, Filler);
+            for (const canvas of dashboards) {
+                const points = JSON.parse(canvas.dataset.points);
+                const currency = canvas.dataset.currency === 'true';
+                const number = new Intl.NumberFormat('en-PH', currency
+                    ? { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 }
+                    : { maximumFractionDigits: 1 });
+                new Chart(canvas, {
+                    type: 'line',
+                    data: {
+                        labels: points.map(point => point.date),
+                        datasets: [
+                            { label: 'Actual', data: points.map(point => point.actual), borderColor: '#5146ca', backgroundColor: 'rgba(81,70,202,.08)', pointRadius: 2, tension: .3, spanGaps: false },
+                            { label: 'Forecast', data: points.map(point => point.forecast), borderColor: '#7469dc', backgroundColor: 'rgba(116,105,220,.06)', borderDash: [5, 4], pointRadius: 2, tension: .3, spanGaps: false },
+                        ],
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false, animation: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: { legend: { display: false }, tooltip: { callbacks: { label: context => `${context.dataset.label}: ${number.format(context.parsed.y ?? 0)}` } } },
+                        scales: { y: { beginAtZero: true, ticks: { callback: value => currency ? `₱${number.format(value)}` : number.format(value) } } },
+                    },
+                });
+                canvas.dataset.chartInitialized = 'true';
+                canvas.parentElement.querySelector('[data-analytics-chart-state]')?.setAttribute('hidden', 'hidden');
+            }
+        }).catch(error => {
+            document.querySelectorAll('[data-analytics-chart-state]').forEach(state => {
+                state.hidden = false;
+                state.textContent = 'The chart could not load. Refresh the page to try again.';
+            });
+            console.error('Unable to load analytics dashboard chart.', error);
+        });
+    }
     const canvases = [...document.querySelectorAll('[data-analytics-chart]')]
         .filter(canvas => !canvas.dataset.chartInitialized);
     if (canvases.length === 0) return;
