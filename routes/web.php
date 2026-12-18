@@ -175,6 +175,9 @@ Route::middleware(['auth', 'permission:inventory.view'])
     ->name('inventory.')
     ->group(function (): void {
         Route::get('/stock-management', [WarehouseInventoryController::class, 'management'])->name('stock-management.index');
+        Route::get('/stock-management/summary/{summary}', [WarehouseInventoryController::class, 'summaryQuickView'])
+            ->whereIn('summary', ['tracked', 'low', 'out'])
+            ->name('stock-management.summary');
         Route::get('/locations', [WarehouseController::class, 'locations'])->name('locations.index');
         Route::get('/settings', InventorySettingsController::class)->name('settings.index');
         Route::get('/warehouses', [WarehouseController::class, 'index'])->name('warehouses.index');

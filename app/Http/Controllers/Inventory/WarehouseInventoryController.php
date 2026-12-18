@@ -16,6 +16,89 @@ use Illuminate\View\View;
 
 class WarehouseInventoryController extends Controller
 {
+    public function summaryQuickView(Request $request, string $summary): View
+    {
+        abort_unless(in_array($summary, ['tracked', 'low', 'out'], true), 404);
+
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+        ]);
+        $search = trim($filters['search'] ?? '');
+        $locationIds = WarehouseLocation::query()
+            ->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
+            ->pluck('id');
+        $balances = DB::table('inventory_balances')
+            ->selectRaw('COALESCE(SUM(quantity), 0)')
+            ->whereColumn('inventory_balances.product_id', 'products.id')
+            ->whereIn('inventory_balances.location_id', $locationIds);
+        $reservations = ServicePartUsed::query()
+            ->selectRaw('COALESCE(SUM(quantity), 0)')
+            ->whereColumn('service_parts_used.product_id', 'products.id')
+            ->whereIn('service_parts_used.warehouse_location_id', $locationIds)
+            ->whereNull('service_parts_used.inventory_movement_id')
+            ->whereNull('service_parts_used.removed_at');
+        $availableStockSql = '('.$balances->toSql().') - ('.$reservations->toSql().')';
+        $availableStockBindings = [...$balances->getBindings(), ...$reservations->getBindings()];
+
+        $products = Product::query()
+            ->where('is_active', true)
+            ->where('tracks_inventory', true)
+            ->with([
+                'category:id,name',
+                'unit:id,name,abbreviation',
+                'inventoryBalances' => fn ($query) => $query
+                    ->whereIn('location_id', $locationIds)
+                    ->with('location:id,code,name,location_type'),
+            ])
+            ->when($search !== '', fn (Builder $query) => $query->where(function (Builder $query) use ($search): void {
+                $query->where('name', 'like', '%'.$search.'%')
+                    ->orWhere('sku', 'like', '%'.$search.'%')
+                    ->orWhere('barcode', 'like', '%'.$search.'%');
+            }))
+            ->when($summary === 'low', fn (Builder $query) => $query->whereRaw(
+                "{$availableStockSql} > 0 AND {$availableStockSql} <= products.reorder_level",
+                [...$availableStockBindings, ...$availableStockBindings],
+            ))
+            ->when($summary === 'out', fn (Builder $query) => $query->whereRaw(
+                "{$availableStockSql} <= 0",
+                $availableStockBindings,
+            ))
+            ->orderBy('name')
+            ->paginate(12)
+            ->withQueryString();
+
+        $reservedRows = ServicePartUsed::query()
+            ->whereIn('product_id', $products->getCollection()->modelKeys())
+            ->whereIn('warehouse_location_id', $locationIds)
+            ->whereNull('inventory_movement_id')
+            ->whereNull('removed_at')
+            ->selectRaw('product_id, warehouse_location_id, SUM(quantity) as reserved_quantity')
+            ->groupBy('product_id', 'warehouse_location_id')
+            ->get();
+        $reservedByProductLocation = $reservedRows->mapWithKeys(fn ($row): array => [
+            $row->product_id.':'.$row->warehouse_location_id => (float) $row->reserved_quantity,
+        ]);
+
+        foreach ($products as $product) {
+            $onHand = (float) $product->inventoryBalances->sum('quantity');
+            $reserved = (float) $reservedRows->where('product_id', $product->id)->sum('reserved_quantity');
+            $product->setAttribute('visible_stock_on_hand', $onHand);
+            $product->setAttribute('visible_available_quantity', max(0, $onHand - $reserved));
+        }
+
+        return view('inventory.stock-management.summary-quick-view', [
+            'summary' => $summary,
+            'products' => $products,
+            'search' => $search,
+            'reservedByProductLocation' => $reservedByProductLocation,
+            'locations' => WarehouseLocation::query()
+                ->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
+                ->orderBy('location_type')
+                ->orderBy('code')
+                ->get(['id', 'code', 'name', 'location_type']),
+        ]);
+    }
+
     public function management(Request $request): View
     {
         $filters = $request->validate([

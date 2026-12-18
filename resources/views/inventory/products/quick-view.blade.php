@@ -50,7 +50,7 @@
     </section>
     <nav class="stock-drawer-actions" aria-label="Product actions">
         <a class="button button-secondary" href="{{ route('inventory.products.show', $product) }}">Full details</a>
-        @if (auth()->user()->hasPermission('inventory.manage'))<a class="button button-secondary" href="{{ route('inventory.products.edit', $product) }}">Edit product</a>@endif
+        @if (auth()->user()->hasPermission('inventory.manage'))<a class="button button-secondary" data-panel-load data-panel-wide="true" href="{{ route('inventory.products.edit', $product) }}">Edit product</a>@endif
         @if (auth()->user()->hasPermission('inventory.adjust'))<a class="button button-secondary" data-panel-load href="{{ route('inventory.adjustments.create', ['product_id' => $product->id]) }}">Adjust stock</a>@endif
         @if (auth()->user()->hasPermission('inventory.manage'))<a class="button button-secondary" data-panel-load data-panel-wide="true" href="{{ route('inventory.transfers.create', ['product_id' => $product->id]) }}">Transfer stock</a>@endif
     </nav>

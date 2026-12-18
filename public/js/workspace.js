@@ -659,7 +659,41 @@
     document.querySelectorAll('[data-stock-adjustment]').forEach(initializeStockAdjustmentForm);
 
     const pendingForms = new WeakSet();
+    const loadStockSummaryList = async (url, region) => {
+        const drawer = region?.querySelector('[data-stock-drawer]');
+        const content = drawer?.querySelector('[data-stock-drawer-content]');
+        if (!drawer || !content) return;
+        drawer.showModal();
+        drawer.setAttribute('aria-busy', 'true');
+        content.textContent = 'Loading inventory…';
+        try {
+            const response = await fetch(url, { headers: { Accept: 'text/html' } });
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const fragment = page.querySelector('[data-stock-summary-list-fragment]');
+            if (!response.ok || !fragment) throw new Error('The inventory list could not be loaded.');
+            content.replaceChildren(fragment);
+        } catch (error) {
+            content.textContent = error.message;
+        } finally {
+            drawer.removeAttribute('aria-busy');
+        }
+    };
+
     document.addEventListener('click', async (event) => {
+        const summaryList = event.target.closest('[data-stock-summary-list]');
+        if (summaryList) {
+            event.preventDefault();
+            await loadStockSummaryList(summaryList.dataset.summaryUrl, summaryList.closest('[data-panel-region]'));
+            return;
+        }
+
+        const summaryPage = event.target.closest('a[data-stock-summary-page]');
+        if (summaryPage && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+            event.preventDefault();
+            await loadStockSummaryList(summaryPage.href, summaryPage.closest('[data-panel-region]'));
+            return;
+        }
+
         const stockSummary = event.target.closest('[data-stock-summary]');
         if (stockSummary) {
             event.preventDefault();
@@ -748,6 +782,15 @@
 
     document.addEventListener('submit', async (event) => {
         const form = event.target;
+        if (form.matches('[data-stock-summary-search]')) {
+            event.preventDefault();
+            const url = new URL(form.action, location.href);
+            for (const [key, value] of new FormData(form)) {
+                if (value !== '') url.searchParams.set(key, value);
+            }
+            await loadStockSummaryList(url, form.closest('[data-panel-region]'));
+            return;
+        }
         if (event.defaultPrevented || !form.matches('[data-panel-submit]')) {
             return;
         }

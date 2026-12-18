@@ -52,6 +52,77 @@ class InventorySimplifiedNavigationTest extends TestCase
         $this->actingAs($cashier)->get(route('inventory.stock-management.index'))->assertForbidden();
         $this->get(route('inventory.locations.index'))->assertForbidden();
         $this->get(route('inventory.settings.index'))->assertForbidden();
+        $this->get(route('inventory.stock-management.summary', 'tracked'))->assertForbidden();
+    }
+
+    public function test_stock_summary_quick_views_show_live_filtered_products_and_empty_states(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $location = WarehouseLocation::query()->where('code', 'WH-001')->firstOrFail();
+        $unitId = Unit::query()->where('abbreviation', 'pc')->value('id');
+        $lowStockProduct = Product::query()->create([
+            'unit_id' => $unitId,
+            'sku' => 'QUICK-LOW',
+            'name' => 'Quick view low stock item',
+            'purchase_price' => 10,
+            'selling_price' => 20,
+            'stock_on_hand' => 0,
+            'reorder_level' => 5,
+            'tracks_inventory' => true,
+            'is_active' => true,
+        ]);
+        $outOfStockProduct = Product::query()->create([
+            'unit_id' => $unitId,
+            'sku' => 'QUICK-OUT',
+            'name' => 'Quick view out of stock item',
+            'purchase_price' => 10,
+            'selling_price' => 20,
+            'stock_on_hand' => 0,
+            'reorder_level' => 5,
+            'tracks_inventory' => true,
+            'is_active' => true,
+        ]);
+        Product::query()->create([
+            'unit_id' => $unitId,
+            'sku' => 'QUICK-AVAILABLE',
+            'name' => 'Quick view available item',
+            'purchase_price' => 10,
+            'selling_price' => 20,
+            'stock_on_hand' => 0,
+            'reorder_level' => 5,
+            'tracks_inventory' => true,
+            'is_active' => true,
+        ]);
+
+        DB::transaction(fn () => app(StockLedger::class)->change(
+            $lowStockProduct,
+            $location,
+            3_000,
+            'purchase_receipt',
+            $administrator,
+            'Quick view test receipt',
+            toLocation: $location,
+            previousQuantityMilliUnits: 0,
+            resultingQuantityMilliUnits: 3_000,
+        ));
+
+        $this->actingAs($administrator)
+            ->get(route('inventory.stock-management.summary', ['summary' => 'low', 'search' => 'QUICK-LOW']))
+            ->assertOk()
+            ->assertSee('Quick view low stock item')
+            ->assertDontSee('Quick view out of stock item')
+            ->assertSee('Adjust')
+            ->assertSee('data-stock-detail', false);
+        $this->get(route('inventory.stock-management.summary', 'out'))
+            ->assertOk()
+            ->assertSee('Quick view out of stock item')
+            ->assertSee('Out of stock');
+        $this->get(route('inventory.stock-management.summary', 'tracked'))
+            ->assertOk()
+            ->assertSee('Quick view available item');
+        $this->get(route('inventory.stock-management.summary', ['summary' => 'low', 'search' => 'no-match']))
+            ->assertOk()
+            ->assertSee('No products match this quick view.');
     }
 
     public function test_stock_records_and_filtered_movement_details_use_ledger_data(): void
