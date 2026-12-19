@@ -5,15 +5,20 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Employee;
 use App\Models\Product;
-use App\Models\ServiceJob;
 use App\Models\Sale;
+use App\Models\ServiceJob;
+use App\Models\User;
+use App\Services\Analytics\PredictionReader;
+use App\Services\DailyBusinessSummary;
 use App\Services\DashboardMetrics;
 use App\Support\AnalyticsSummaryCache;
 use App\Support\FinancePeriod;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -24,7 +29,7 @@ class DashboardController extends Controller
     public function __invoke(Request $request, DashboardMetrics $metrics): View
     {
         $businessTimezone = (string) config('app.business_timezone');
-        $now = now($businessTimezone);
+        $now = CarbonImmutable::now($businessTimezone);
         $today = $now->toDateString();
         $user = $request->user();
         $admin = $user->hasRole('administrator');
@@ -95,10 +100,66 @@ class DashboardController extends Controller
             });
 
         if ($admin) {
-            $dashboardData['insightCards'] = app(\App\Services\Analytics\PredictionReader::class)->cards($user);
+            $dashboardData['insightCards'] = app(PredictionReader::class)->cards($user);
+            $dashboardData['dailyBusinessSummary'] = $this->cachedDailyBusinessSummary(
+                $user->id,
+                $today,
+                $now,
+                (int) ($dashboardData['lowStockCount'] ?? 0),
+                $user,
+                app(DailyBusinessSummary::class),
+                app(PredictionReader::class),
+            );
         }
 
-        return view('dashboard', $dashboardData + compact('admin', 'canSeeSales', 'canSeeAttendance', 'period', 'today'));
+        $hour = $now->hour;
+        $dashboardGreeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
+        $name = trim((string) $user->name);
+        $nameWithoutHonorific = preg_replace('/^(?:mr|mrs|ms|miss|dr)\.?\s+/i', '', $name) ?? $name;
+        $dashboardFirstName = Str::of($nameWithoutHonorific)->before(' ')->trim()->value() ?: 'Admin';
+        $dashboardDate = $now->format('l, F j, Y');
+
+        return view('dashboard', $dashboardData + compact('admin', 'canSeeSales', 'canSeeAttendance', 'period', 'today', 'dashboardGreeting', 'dashboardFirstName', 'dashboardDate'));
+    }
+
+    public function dailySummary(Request $request, DailyBusinessSummary $summary): JsonResponse
+    {
+        abort_unless($request->user()->hasRole('administrator'), 403);
+
+        $businessTimezone = (string) config('app.business_timezone');
+        $now = CarbonImmutable::now($businessTimezone);
+        $today = $now->toDateString();
+        $lowStockCount = Product::query()
+            ->where('is_active', true)
+            ->where('tracks_inventory', true)
+            ->whereColumn('stock_on_hand', '<=', 'reorder_level')
+            ->count();
+
+        return response()->json($this->cachedDailyBusinessSummary(
+            $request->user()->id,
+            $today,
+            $now,
+            $lowStockCount,
+            $request->user(),
+            $summary,
+            app(PredictionReader::class),
+        ));
+    }
+
+    private function cachedDailyBusinessSummary(
+        int $userId,
+        string $today,
+        CarbonImmutable $now,
+        int $lowStockCount,
+        User $user,
+        DailyBusinessSummary $summary,
+        PredictionReader $reader,
+    ): array {
+        return $this->cache->remember(
+            'dashboard-daily-business-summary:v1',
+            implode('|', [$userId, $today, (int) $user->hasPermission('finance.view'), (int) $user->hasPermission('inventory.view')]),
+            fn (): array => $summary->build($user, $now, $lowStockCount, $reader),
+        );
     }
 
     private function adminOverview(): array

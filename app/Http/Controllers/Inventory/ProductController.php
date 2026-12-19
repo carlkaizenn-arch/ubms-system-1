@@ -14,6 +14,7 @@ use App\Models\WarehouseLocation;
 use App\Services\Images\ProductImageOptimizer;
 use App\Services\Inventory\QuantityPrecision;
 use App\Services\Inventory\StockLedger;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
@@ -35,9 +36,15 @@ class ProductController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
             'stock' => ['nullable', Rule::in(['all', 'low', 'out'])],
             'category' => ['nullable', 'integer', 'exists:categories,id'],
+            'sales_activity' => ['nullable', Rule::in(['no_sales_60d'])],
         ]);
         $search = trim($filters['search'] ?? '');
         $categoryFilter = (string) ($filters['category'] ?? '');
+        $salesActivityFilter = $filters['sales_activity'] ?? '';
+        $salesWindowEnd = CarbonImmutable::now((string) config('app.business_timezone'))
+            ->setTimezone((string) config('app.timezone'));
+        $salesWindowStart = $salesWindowEnd->setTimezone((string) config('app.business_timezone'))
+            ->subDays(60)->setTimezone((string) config('app.timezone'));
 
         $products = Product::query()
             ->with(['category', 'brand', 'unit'])
@@ -62,6 +69,20 @@ class ProductController extends Controller
             ->when($categoryFilter !== '', function ($query) use ($categoryFilter): void {
                 $query->where('category_id', $categoryFilter);
             })
+            ->when($salesActivityFilter === 'no_sales_60d', function ($query) use ($salesWindowStart, $salesWindowEnd): void {
+                $query->where('is_active', true)
+                    ->where('tracks_inventory', true)
+                    ->whereNotExists(function ($salesQuery) use ($salesWindowStart, $salesWindowEnd): void {
+                        $salesQuery->selectRaw('1')
+                            ->from('sale_items')
+                            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+                            ->whereColumn('sale_items.product_id', 'products.id')
+                            ->where('sale_items.item_type', 'product')
+                            ->where('sales.status', 'completed')
+                            ->where('sales.completed_at', '>=', $salesWindowStart)
+                            ->where('sales.completed_at', '<', $salesWindowEnd);
+                    });
+            })
             ->orderBy('name')
             ->paginate(15)
             ->withQueryString();
@@ -71,6 +92,7 @@ class ProductController extends Controller
             'search' => $search,
             'stockFilter' => $filters['stock'] ?? 'all',
             'categoryFilter' => $categoryFilter,
+            'salesActivityFilter' => $salesActivityFilter,
             'categories' => Category::query()->orderBy('name')->get(),
             'productCount' => Product::query()->count(),
             'lowStockCount' => Product::query()

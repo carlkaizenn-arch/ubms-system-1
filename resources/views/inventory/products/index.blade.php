@@ -52,11 +52,18 @@
                 <option value="low" @selected($stockFilter === 'low')>Low stock</option>
                 <option value="out" @selected($stockFilter === 'out')>Out of stock</option>
             </select>
+            <select name="sales_activity" aria-label="Filter by recent sales activity">
+                <option value="" @selected($salesActivityFilter === '')>All sales activity</option>
+                <option value="no_sales_60d" @selected($salesActivityFilter === 'no_sales_60d')>No sales in 60 days</option>
+            </select>
             <button class="button button-secondary" type="submit">Apply filters</button>
-            @if ($search !== '' || $stockFilter !== 'all' || $categoryFilter !== '')
+            @if ($search !== '' || $stockFilter !== 'all' || $categoryFilter !== '' || $salesActivityFilter !== '')
                 <a class="filter-reset" href="{{ route('inventory.products.index') }}">Reset</a>
             @endif
         </form>
+        @if ($salesActivityFilter === 'no_sales_60d')
+            <p class="panel-footnote">Showing active inventory products with no completed sale in the last 60 days.</p>
+        @endif
 
         <div class="table-scroll">
             <table class="data-table inventory-table">

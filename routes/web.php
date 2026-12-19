@@ -74,6 +74,7 @@ Route::middleware('auth')->group(function (): void {
 
 Route::middleware(['auth', 'permission:dashboard.view'])->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::get('/dashboard/daily-summary', [DashboardController::class, 'dailySummary'])->name('dashboard.daily-summary');
     Route::get('/dashboard/quick-view/{card}', DashboardQuickViewController::class)
         ->whereIn('card', ['sales', 'employees', 'low-stock', 'products', 'profit', 'jobs'])->name('dashboard.quick-view');
 });

@@ -80,7 +80,7 @@
                 @endforeach
             </select>
             <select name="status" aria-label="Filter by service job status">
-                @foreach (['all' => 'All statuses', 'pending' => 'Pending', 'assigned' => 'Assigned', 'scheduled' => 'Scheduled', 'diagnosed' => 'Diagnosed', 'in_progress' => 'In progress', 'waiting_for_parts' => 'Waiting for parts', 'service_finished' => 'Service finished', 'awaiting_payment' => 'Awaiting payment', 'completed' => 'Completed', 'sales_order_created' => 'Legacy sales order created', 'closed' => 'Closed', 'released' => 'Released', 'cancelled' => 'Cancelled'] as $value => $label)
+                @foreach (['all' => 'All statuses', 'open' => 'All unfinished jobs', 'pending' => 'Pending', 'assigned' => 'Assigned', 'scheduled' => 'Scheduled', 'diagnosed' => 'Diagnosed', 'in_progress' => 'In progress', 'waiting_for_parts' => 'Waiting for parts', 'service_finished' => 'Service finished', 'awaiting_payment' => 'Awaiting payment', 'completed' => 'Completed', 'sales_order_created' => 'Legacy sales order created', 'closed' => 'Closed', 'released' => 'Released', 'cancelled' => 'Cancelled'] as $value => $label)
                     <option value="{{ $value }}" @selected($status === $value)>{{ $label }}</option>
                 @endforeach
             </select>

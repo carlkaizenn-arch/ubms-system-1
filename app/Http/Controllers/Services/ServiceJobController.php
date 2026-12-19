@@ -101,7 +101,7 @@ class ServiceJobController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
-            'status' => ['nullable', 'string', 'in:all,pending,assigned,scheduled,diagnosed,in_progress,waiting_for_parts,service_finished,awaiting_payment,completed,sales_order_created,closed,released,cancelled'],
+            'status' => ['nullable', 'string', 'in:all,open,pending,assigned,scheduled,diagnosed,in_progress,waiting_for_parts,service_finished,awaiting_payment,completed,sales_order_created,closed,released,cancelled'],
             'job_type' => ['nullable', 'string', 'in:all,repair,installation,service'],
             'scheduled_date' => ['nullable', 'date'],
             'technician' => ['nullable', 'integer', 'min:1'],
@@ -125,7 +125,8 @@ class ServiceJobController extends Controller
                             ->where('name', 'like', '%'.$search.'%'));
                 });
             })
-            ->when($status !== 'all', fn (Builder $query) => $query->where('status', $status))
+            ->when($status === 'open', fn (Builder $query) => $query->whereNotIn('status', ['completed', 'closed', 'released', 'cancelled', 'sales_order_created']))
+            ->when($status !== 'all' && $status !== 'open', fn (Builder $query) => $query->where('status', $status))
             ->when($jobType !== 'all', fn (Builder $query) => $query->where('job_type', $jobType))
             ->when($scheduledDate !== null, fn (Builder $query) => $query->whereDate('scheduled_at', $scheduledDate))
             ->when($technicianId, fn (Builder $query) => $query

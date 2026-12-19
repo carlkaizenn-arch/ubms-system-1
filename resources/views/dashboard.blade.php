@@ -6,8 +6,8 @@
     @vite('resources/js/app.js')
     <section class="welcome-banner">
         <div>
-            <h1>Welcome back, {{ auth()->user()->name }}.</h1>
-            <p><time datetime="{{ $today }}">{{ $period->to->format('D, M j, Y') }}</time> · Business overview</p>
+            <h1 data-daily-greeting>{{ $dashboardGreeting }}, {{ $dashboardFirstName }}!</h1>
+            <p><time datetime="{{ $today }}" data-daily-date>{{ $dashboardDate }}</time> · Business overview</p>
         </div>
         <div class="welcome-actions">
             @if ($canSeeSales && auth()->user()->hasPermission('sales.create'))
@@ -18,6 +18,81 @@
             @endif
         </div>
     </section>
+
+    @if ($admin)
+        <section class="daily-business-summary" data-daily-summary data-refresh-url="{{ route('dashboard.daily-summary') }}" data-user-id="{{ auth()->id() }}" aria-labelledby="daily-business-summary-title">
+            <div class="daily-business-summary-heading">
+                <div>
+                    <span class="panel-kicker">DAILY BUSINESS SUMMARY</span>
+                    <h2 id="daily-business-summary-title">Your business at a glance</h2>
+                </div>
+                <button class="button button-secondary daily-summary-toggle" type="button" data-daily-summary-toggle aria-controls="daily-business-summary-content" aria-expanded="true">Collapse</button>
+            </div>
+            <div id="daily-business-summary-content" data-daily-summary-content>
+                <div class="daily-business-summary-copy" aria-live="polite">
+                    @if (! auth()->user()->hasPermission('finance.view') || ! auth()->user()->hasPermission('sales.view'))
+                        <p data-daily-sales>No financial summary is available for this account.</p>
+                    @elseif ($dailyBusinessSummary['has_yesterday_sales'])
+                        @php
+                            $yesterdayNetSales = (float) $dailyBusinessSummary['yesterday_net_sales'];
+                            $comparisonLabel = match ($dailyBusinessSummary['comparison']) {
+                                'increase' => $dailyBusinessSummary['comparison_percent'] !== null
+                                    ? 'Increased '.number_format($dailyBusinessSummary['comparison_percent'], 1).'% compared with the previous day.'
+                                    : 'Increased from the previous day’s net sales.' ,
+                                'decrease' => $dailyBusinessSummary['comparison_percent'] !== null
+                                    ? 'Decreased '.number_format($dailyBusinessSummary['comparison_percent'], 1).'% compared with the previous day.'
+                                    : 'Decreased from the previous day’s net sales.',
+                                'from_zero' => 'Up from no net sales the previous day.',
+                                'increase_from_nonpositive' => 'Increased from a non-positive net sales result the previous day.',
+                                'decrease_from_nonpositive' => 'Decreased from a non-positive net sales result the previous day.',
+                                default => 'Unchanged compared with the previous day.',
+                            };
+                        @endphp
+                        <p data-daily-sales>Yesterday, High End recorded <strong>{{ $yesterdayNetSales < 0 ? '-₱'.number_format(abs($yesterdayNetSales), 2) : '₱'.number_format($yesterdayNetSales, 2) }}</strong> in net sales after discounts and refund reversals, excluding VAT.</p>
+                        <p class="daily-business-comparison is-{{ in_array($dailyBusinessSummary['comparison'], ['increase', 'from_zero', 'increase_from_nonpositive'], true) ? 'positive' : (in_array($dailyBusinessSummary['comparison'], ['decrease', 'decrease_from_nonpositive'], true) ? 'negative' : 'neutral') }}" data-daily-comparison>{{ $comparisonLabel }}</p>
+                    @else
+                        <p data-daily-sales>No completed sales were recorded yesterday.</p>
+                    @endif
+                    <p class="daily-business-forecast" data-daily-forecast>
+                        @if ($dailyBusinessSummary['forecast_next_seven_days'] !== null)
+                            Estimated sales for the next seven days (VAT-inclusive forecast): <strong>₱{{ number_format($dailyBusinessSummary['forecast_next_seven_days'], 2) }}</strong>.
+                        @else
+                            Sales forecast will be available once enough transaction history is recorded.
+                        @endif
+                    </p>
+                    @if ($dailyBusinessSummary['includes_generated_data'])
+                        <p class="daily-business-data-note" data-daily-generated-note>Includes identifiable generated test/demo sales.</p>
+                    @else
+                        <p class="daily-business-data-note" data-daily-generated-note hidden>Includes identifiable generated test/demo sales.</p>
+                    @endif
+                </div>
+                <div class="daily-business-alerts" data-daily-alerts aria-label="Daily business alerts">
+                    @forelse ($dailyBusinessSummary['alerts'] as $alert)
+                        <a class="daily-business-alert is-{{ $alert['severity'] }}" data-alert-key="{{ $alert['key'] }}" href="{{ $alert['url'] }}">
+                            <span class="daily-business-alert-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                    @if ($alert['key'] === 'stockout')<path d="M12 3 3.8 18h16.4L12 3Z"/><path d="M12 9v4m0 3h.01"/>
+                                    @elseif ($alert['key'] === 'low-stock')<path d="M4 7h16M6 4h12l2 3v13H4V7l2-3Z"/><path d="M8 11h8m-8 4h5"/>
+                                    @elseif ($alert['key'] === 'deliveries')<path d="M3 6h11v11H3zM14 10h4l3 3v4h-7z"/><circle cx="7.5" cy="18" r="1.5"/><circle cx="17.5" cy="18" r="1.5"/>
+                                    @elseif ($alert['key'] === 'services')<path d="M14.5 6.5a4 4 0 0 0-5.7 5.7L4 17v3h3l4.8-4.8a4 4 0 0 0 5.7-5.7l-2.3 2.3-2.8-2.8 2.1-2.5Z"/>
+                                    @else<path d="M4 5h16v14H4z"/><path d="M8 9h8m-8 4h5"/>
+                                    @endif
+                                </svg>
+                            </span>
+                            <span class="daily-business-alert-text"><strong>{{ $alert['label'] }}</strong><small>{{ $alert['description'] }}</small></span>
+                            <span class="daily-business-alert-count">{{ number_format($alert['count']) }}</span>
+                        </a>
+                    @empty
+                        <p class="daily-business-alert-empty" data-alert-empty>All caught up! No urgent business actions today.</p>
+                    @endforelse
+                </div>
+                <div class="daily-business-summary-footer">
+                    <a href="{{ $dailyBusinessSummary['view_all_url'] ?? route('dashboard') }}" data-daily-view-all @if (! $dailyBusinessSummary['has_more_alerts']) hidden @endif>View all business insights →</a>
+                    <small>Last updated <time datetime="{{ now(config('app.business_timezone'))->toIso8601String() }}" data-daily-updated>{{ $dailyBusinessSummary['last_updated'] }}</time></small>
+                </div>
+            </div>
+        </section>
+    @endif
 
     @if ($canSeeSales || $admin)
     <section class="stat-grid" aria-label="Business key figures">

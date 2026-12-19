@@ -17,6 +17,7 @@ use App\Models\Unit;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class DashboardBusinessOverviewTest extends TestCase
@@ -41,11 +42,136 @@ class DashboardBusinessOverviewTest extends TestCase
             ->assertSee('No attendance recorded today.')
             ->assertSee('No completed sales or approved expenses for this period.')
             ->assertSee('No completed sales for this period.');
+        $response->assertSee('Good morning,')->assertSee('No completed sales were recorded yesterday.')
+            ->assertSee('Sales forecast will be available once enough transaction history is recorded.')
+            ->assertSee('All caught up! No urgent business actions today.');
         preg_match_all('/<label\\b[^>]*data-dashboard-custom[^>]*>/', $response->getContent(), $dateFilters);
         $this->assertCount(2, $dateFilters[0]);
         $this->assertStringContainsString('hidden', $dateFilters[0][0]);
         $this->assertStringContainsString('hidden', $dateFilters[0][1]);
         $this->getJson(route('dashboard', ['period' => 'quarter']))->assertUnprocessable()->assertJsonValidationErrors('period');
+    }
+
+    public function test_daily_summary_uses_discounted_net_sales_and_full_reversal_date(): void
+    {
+        $admin = $this->userWithRole('administrator');
+        $this->recordSale($admin, 'PREVIOUS-DAY', '2026-06-15 02:00:00', 10000, 11200, 'cash', 11200);
+        $yesterday = $this->recordSale($admin, 'ANALYTICS-DEMO-YESTERDAY', '2026-06-16 02:00:00', 13500, 15120, 'cash', 15120);
+        $yesterday->update(['discount_amount' => 1500]);
+        $reversed = $this->recordSale($admin, 'OLDER-REFUND', '2026-06-10 02:00:00', 1000, 1120, 'cash', 1120);
+        $reversed->update(['status' => 'refunded', 'voided_at' => '2026-06-16 03:00:00']);
+        $reversed->payments()->update(['status' => 'refunded']);
+        $this->recordSale($admin, 'CANCELLED-YESTERDAY', '2026-06-16 05:00:00', 9999, 11198, 'cash', 11198, 'cancelled');
+        $firstName = preg_replace('/^(?:mr|mrs|ms|miss|dr)\.?\s+/i', '', $admin->name);
+        $firstName = explode(' ', (string) $firstName)[0];
+
+        $response = $this->actingAs($admin)->get(route('dashboard'));
+
+        $response->assertOk()
+            ->assertSee('Yesterday, High End recorded')
+            ->assertSee('₱12,500.00')
+            ->assertSee('Increased 25.0% compared with the previous day.')
+            ->assertSee('Includes identifiable generated test/demo sales.')
+            ->assertSee('Good morning, '.$firstName.'!')
+            ->assertViewHas('dailyBusinessSummary.yesterday_net_sales', 12500.0);
+    }
+
+    public function test_daily_summary_uses_zero_baseline_without_dividing_by_zero(): void
+    {
+        $admin = $this->userWithRole('administrator');
+        $this->recordSale($admin, 'FIRST-SALES-DAY', '2026-06-16 02:00:00', 500, 560, 'cash', 560);
+        $forecastRows = [];
+        for ($day = 0; $day < 7; $day++) {
+            $forecastDate = CarbonImmutable::parse('2026-06-17', 'Asia/Manila')->addDays($day)->toDateString();
+            $forecastRows[] = [
+                'module' => 'sales', 'entity_type' => 'module', 'entity_id' => null, 'metric' => 'forecast_daily',
+                'period_start' => $forecastDate, 'period_end' => $forecastDate, 'predicted_value' => 250,
+                'generated_at' => '2026-06-17 02:00:00',
+            ];
+        }
+        DB::table('predictions')->insert($forecastRows);
+
+        $this->actingAs($admin)->get(route('dashboard'))->assertOk()
+            ->assertSee('Up from no net sales the previous day.')
+            ->assertViewHas('dailyBusinessSummary.comparison_percent', null)
+            ->assertViewHas('dailyBusinessSummary.forecast_next_seven_days', 1750.0)
+            ->assertSee('Estimated sales for the next seven days (VAT-inclusive forecast)');
+    }
+
+    public function test_daily_alerts_are_limited_and_link_to_filtered_records(): void
+    {
+        $admin = $this->userWithRole('administrator');
+        $product = Product::query()->create([
+            'unit_id' => Unit::query()->firstOrFail()->id, 'sku' => 'ALERT-LOW', 'name' => 'Alert low stock',
+            'stock_on_hand' => 0, 'reorder_level' => 2, 'tracks_inventory' => true,
+        ]);
+        $supplier = Supplier::query()->create(['supplier_code' => 'ALERT-SUP', 'name' => 'Alert Supplier']);
+        $order = PurchaseOrder::query()->create([
+            'order_number' => 'ALERT-PO', 'supplier_id' => $supplier->id, 'status' => 'ordered', 'expected_at' => '2026-06-17',
+        ]);
+        $order->items()->create(['product_id' => $product->id, 'quantity_ordered' => 4, 'unit_cost' => 10, 'line_total' => 40]);
+        $customer = Customer::query()->create(['customer_number' => 'ALERT-CUSTOMER', 'name' => 'Alert Customer']);
+        $pendingJob = ServiceJob::query()->create([
+            'job_number' => 'ALERT-JOB', 'customer_id' => $customer->id, 'device_type' => 'Printer', 'reported_problem' => 'Setup', 'status' => 'pending',
+        ]);
+        $completedJob = $pendingJob->replicate()->fill(['job_number' => 'DONE-JOB', 'status' => 'completed']);
+        $completedJob->save();
+        DB::table('predictions')->insert([
+            'module' => 'inventory', 'entity_type' => 'product', 'entity_id' => $product->id, 'metric' => 'stockout_days',
+            'period_start' => '2026-06-17', 'period_end' => '2026-06-17', 'predicted_value' => 5,
+            'generated_at' => '2026-06-17 03:00:00',
+        ]);
+
+        $this->actingAs($admin)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Predicted stockouts')
+            ->assertSee('Low stock')
+            ->assertSee('Deliveries expected today')
+            ->assertSee('View all business insights')
+            ->assertSee(route('analytics.index', ['tab' => 'inventory'], false), false)
+            ->assertSee(route('inventory.stock-management.index', ['stock' => 'low'], false), false)
+            ->assertSee('/inventory/stock-management?tab=incoming&amp;expected=today', false)
+            ->assertSee(route('services.index', ['status' => 'open'], false), false)
+            ->assertViewHas('dailyBusinessSummary.alerts', fn (array $alerts): bool => count($alerts) === 4
+                && in_array('services', array_column($alerts, 'key'), true)
+                && ! in_array('slow-moving', array_column($alerts, 'key'), true));
+
+        $this->get(route('inventory.stock-management.index', ['tab' => 'incoming', 'expected' => 'today']))
+            ->assertOk()->assertSee('ALERT-PO')->assertDontSee('No approved purchase orders');
+        $this->get(route('inventory.products.index', ['sales_activity' => 'no_sales_60d']))
+            ->assertOk()->assertSee('Alert low stock')->assertSee('no completed sale in the last 60 days');
+        $this->get(route('services.index', ['status' => 'open']))
+            ->assertOk()->assertSee('ALERT-JOB')->assertDontSee('DONE-JOB');
+    }
+
+    public function test_slow_moving_alert_links_to_the_products_without_recent_sales_filter(): void
+    {
+        $admin = $this->userWithRole('administrator');
+        Product::query()->create([
+            'unit_id' => Unit::query()->firstOrFail()->id,
+            'sku' => 'SLOW-MOVING',
+            'name' => 'Slow moving stock',
+            'stock_on_hand' => 5,
+            'reorder_level' => 1,
+            'tracks_inventory' => true,
+        ]);
+
+        $this->actingAs($admin)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('No sales in 60 days')
+            ->assertSee(route('inventory.products.index', ['sales_activity' => 'no_sales_60d'], false), false);
+    }
+
+    public function test_daily_summary_endpoint_is_admin_only_and_returns_fresh_manila_date(): void
+    {
+        $this->actingAs($this->userWithRole('cashier'))->get(route('dashboard.daily-summary'))->assertForbidden();
+        $admin = $this->userWithRole('administrator');
+
+        $this->actingAs($admin)->getJson(route('dashboard.daily-summary'))
+            ->assertOk()
+            ->assertJsonPath('today', '2026-06-17')
+            ->assertJsonPath('greeting', 'Good morning')
+            ->assertJsonPath('can_see_finance', true);
     }
 
     public function test_admin_pending_tasks_link_to_outstanding_records(): void
@@ -206,10 +332,10 @@ class DashboardBusinessOverviewTest extends TestCase
         return $user;
     }
 
-    private function recordSale(User $cashier, string $number, string $utc, int $subtotal, int $total, string $method, int $payment): Sale
+    private function recordSale(User $cashier, string $number, string $utc, int $subtotal, int $total, string $method, int $payment, string $status = 'completed'): Sale
     {
         $sale = Sale::query()->create([
-            'sale_number' => $number, 'completed_at' => $utc, 'status' => 'completed', 'payment_status' => 'paid',
+            'sale_number' => $number, 'completed_at' => $utc, 'status' => $status, 'payment_status' => 'paid',
             'subtotal' => $subtotal, 'tax_amount' => $total - $subtotal, 'total' => $total, 'cashier_id' => $cashier->id,
         ]);
         $sale->payments()->create(['method' => $method, 'status' => 'completed', 'amount' => $payment, 'paid_at' => $utc]);

@@ -88,6 +88,171 @@ window.initializeAnalyticsCharts = () => {
 
 window.initializeAnalyticsCharts();
 
+(() => {
+    const summary = document.querySelector('[data-daily-summary]');
+    if (!summary) return;
+
+    const content = summary.querySelector('[data-daily-summary-content]');
+    const toggle = summary.querySelector('[data-daily-summary-toggle]');
+    const userId = summary.dataset.userId;
+    const preferenceKey = `ubms:daily-summary:collapsed:${userId}`;
+    const money = new Intl.NumberFormat('en-PH', {
+        style: 'currency', currency: 'PHP', minimumFractionDigits: 2,
+    });
+    const iconPaths = {
+        stockout: 'M12 3 3.8 18h16.4L12 3Zm0 6v4m0 3h.01',
+        'low-stock': 'M4 7h16M6 4h12l2 3v13H4V7l2-3Zm2 7h8m-8 4h5',
+        deliveries: 'M3 6h11v11H3zM14 10h4l3 3v4h-7zM7.5 16.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm10 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z',
+        services: 'M14.5 6.5a4 4 0 0 0-5.7 5.7L4 17v3h3l4.8-4.8a4 4 0 0 0 5.7-5.7l-2.3 2.3-2.8-2.8 2.1-2.5Z',
+        'slow-moving': 'M4 5h16v14H4zM8 9h8m-8 4h5',
+    };
+
+    const setCollapsed = collapsed => {
+        content.hidden = collapsed;
+        toggle.setAttribute('aria-expanded', String(!collapsed));
+        toggle.textContent = collapsed ? 'Expand' : 'Collapse';
+        try {
+            localStorage.setItem(preferenceKey, String(collapsed));
+        } catch {
+            // The panel remains usable when browser storage is unavailable.
+        }
+    };
+
+    try {
+        setCollapsed(localStorage.getItem(preferenceKey) === 'true');
+    } catch {
+        setCollapsed(false);
+    }
+
+    toggle.addEventListener('click', () => setCollapsed(toggle.getAttribute('aria-expanded') === 'true'));
+
+    const renderAlerts = data => {
+        const container = summary.querySelector('[data-daily-alerts]');
+        container.replaceChildren();
+        if (data.alerts.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'daily-business-alert-empty';
+            empty.textContent = 'All caught up! No urgent business actions today.';
+            container.append(empty);
+        } else {
+            for (const alert of data.alerts) {
+                const link = document.createElement('a');
+                link.className = `daily-business-alert is-${alert.severity}`;
+                link.dataset.alertKey = alert.key;
+                link.href = alert.url;
+
+                const icon = document.createElement('span');
+                icon.className = 'daily-business-alert-icon';
+                icon.setAttribute('aria-hidden', 'true');
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.setAttribute('viewBox', '0 0 24 24');
+                svg.setAttribute('fill', 'none');
+                svg.setAttribute('stroke', 'currentColor');
+                svg.setAttribute('stroke-width', '1.8');
+                svg.setAttribute('stroke-linecap', 'round');
+                svg.setAttribute('stroke-linejoin', 'round');
+                const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                path.setAttribute('d', iconPaths[alert.key] || iconPaths['slow-moving']);
+                svg.append(path);
+                icon.append(svg);
+
+                const text = document.createElement('span');
+                text.className = 'daily-business-alert-text';
+                const label = document.createElement('strong');
+                label.textContent = alert.label;
+                const description = document.createElement('small');
+                description.textContent = alert.description;
+                text.append(label, description);
+
+                const count = document.createElement('span');
+                count.className = 'daily-business-alert-count';
+                count.textContent = new Intl.NumberFormat().format(alert.count);
+                link.append(icon, text, count);
+                container.append(link);
+            }
+        }
+
+        const viewAll = summary.querySelector('[data-daily-view-all]');
+        viewAll.hidden = !data.has_more_alerts || !data.view_all_url;
+        if (data.view_all_url) viewAll.href = data.view_all_url;
+    };
+
+    const refreshSummary = async () => {
+        if (document.visibilityState !== 'visible') return;
+        try {
+            const response = await fetch(summary.dataset.refreshUrl, {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+                cache: 'no-store',
+            });
+            if (!response.ok) return;
+            const data = await response.json();
+            const greeting = document.querySelector('[data-daily-greeting]');
+            const date = document.querySelector('[data-daily-date]');
+            if (greeting) greeting.textContent = `${data.greeting}, ${data.first_name}!`;
+            if (date) {
+                date.dateTime = data.today;
+                date.textContent = data.display_date;
+            }
+
+            const sales = summary.querySelector('[data-daily-sales]');
+            if (!data.can_see_finance) {
+                sales.textContent = 'No financial summary is available for this account.';
+            } else if (data.has_yesterday_sales) {
+                const value = data.yesterday_net_sales;
+                const amount = document.createElement('strong');
+                amount.textContent = money.format(value);
+                sales.replaceChildren(
+                    document.createTextNode('Yesterday, High End recorded '),
+                    amount,
+                    document.createTextNode(' in net sales after discounts and refund reversals, excluding VAT.'),
+                );
+                let comparison = summary.querySelector('[data-daily-comparison]');
+                if (!comparison) {
+                    comparison = document.createElement('p');
+                    comparison.dataset.dailyComparison = '';
+                    sales.after(comparison);
+                }
+                const descriptions = {
+                    increase: data.comparison_percent === null ? 'Increased from the previous day’s net sales.' : `Increased ${data.comparison_percent.toFixed(1)}% compared with the previous day.`,
+                    decrease: data.comparison_percent === null ? 'Decreased from the previous day’s net sales.' : `Decreased ${data.comparison_percent.toFixed(1)}% compared with the previous day.`,
+                    from_zero: 'Up from no net sales the previous day.',
+                    increase_from_nonpositive: 'Increased from a non-positive net sales result the previous day.',
+                    decrease_from_nonpositive: 'Decreased from a non-positive net sales result the previous day.',
+                    unchanged: 'Unchanged compared with the previous day.',
+                };
+                comparison.textContent = descriptions[data.comparison] || descriptions.unchanged;
+                comparison.className = `daily-business-comparison is-${['increase', 'from_zero', 'increase_from_nonpositive'].includes(data.comparison) ? 'positive' : (['decrease', 'decrease_from_nonpositive'].includes(data.comparison) ? 'negative' : 'neutral')}`;
+            } else {
+                sales.textContent = 'No completed sales were recorded yesterday.';
+                summary.querySelector('[data-daily-comparison]')?.remove();
+            }
+
+            const forecast = summary.querySelector('[data-daily-forecast]');
+            if (data.forecast_next_seven_days === null) {
+                forecast.textContent = 'Sales forecast will be available once enough transaction history is recorded.';
+            } else {
+                const amount = document.createElement('strong');
+                amount.textContent = money.format(data.forecast_next_seven_days);
+                forecast.replaceChildren(
+                    document.createTextNode('Estimated sales for the next seven days (VAT-inclusive forecast): '),
+                    amount,
+                    document.createTextNode('.'),
+                );
+            }
+            summary.querySelector('[data-daily-generated-note]').hidden = !data.includes_generated_data;
+            const updated = summary.querySelector('[data-daily-updated]');
+            updated.textContent = data.last_updated;
+            updated.dateTime = data.updated_at;
+            renderAlerts(data);
+        } catch {
+            // Keep the last successful summary visible if a background refresh fails.
+        }
+    };
+
+    window.setInterval(refreshSummary, 60_000);
+})();
+
 const financeChartNumber = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 window.initializeFinanceCharts = () => {

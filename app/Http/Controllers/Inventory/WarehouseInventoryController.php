@@ -107,6 +107,7 @@ class WarehouseInventoryController extends Controller
             'location_id' => ['nullable', 'integer', 'exists:warehouse_locations,id'],
             'stock' => ['nullable', Rule::in(['all', 'in', 'low', 'out'])],
             'tab' => ['nullable', Rule::in(['current', 'incoming'])],
+            'expected' => ['nullable', Rule::in(['all', 'today'])],
         ]);
         $locations = WarehouseLocation::query()
             ->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
@@ -118,6 +119,7 @@ class WarehouseInventoryController extends Controller
         $search = trim($filters['search'] ?? '');
         $stockFilter = $filters['stock'] ?? 'all';
         $tab = $filters['tab'] ?? 'current';
+        $expectedFilter = $filters['expected'] ?? 'all';
 
         $balancesForAvailableStock = DB::table('inventory_balances')
             ->selectRaw('COALESCE(SUM(quantity), 0)')
@@ -211,6 +213,7 @@ class WarehouseInventoryController extends Controller
         $incomingOrders = $tab === 'incoming'
             ? PurchaseOrder::query()
                 ->whereIn('status', ['ordered', 'partially_received'])
+                ->when($expectedFilter === 'today', fn (Builder $query) => $query->whereDate('expected_at', now((string) config('app.business_timezone'))->toDateString()))
                 ->whereHas('items', fn (Builder $query) => $query->whereColumn('quantity_ordered', '>', 'quantity_received'))
                 ->with([
                     'supplier:id,name',
@@ -241,6 +244,7 @@ class WarehouseInventoryController extends Controller
             'outOfStockCount' => $outOfStockCount,
             'tab' => $tab,
             'incomingOrders' => $incomingOrders,
+            'expectedFilter' => $expectedFilter,
         ]);
     }
 
