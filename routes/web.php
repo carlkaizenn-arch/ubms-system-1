@@ -66,6 +66,7 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::get('/company/logo', [SystemSettingsController::class, 'logo'])->name('company.logo');
     Route::get('/predictive-analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
     Route::get('/predictive-analytics/alerts', [AnalyticsController::class, 'alerts'])->name('analytics.alerts');
     Route::post('/predictive-analytics/refresh', [AnalyticsController::class, 'refresh'])

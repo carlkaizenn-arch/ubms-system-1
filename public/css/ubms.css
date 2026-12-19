@@ -454,6 +454,15 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .settings-form .form-grid > label { display: flex; flex-direction: column; gap: 7px; color: #354760; font-size: 12px; font-weight: 700; }
 .settings-form input, .settings-form textarea { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #dbe3ee; border-radius: 9px; color: #243650; background: #fff; font-size: 13px; }
 .settings-form textarea { resize: vertical; }
+.settings-logo-field { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 7px; color: #354760; font-size: 12px; font-weight: 700; }
+.settings-logo-control { display: flex; align-items: center; gap: 16px; min-height: 92px; padding: 14px; border: 1px solid #dbe3ee; border-radius: 10px; background: #f8fafc; }
+.settings-logo-preview, .settings-logo-placeholder { width: 72px; height: 72px; flex: 0 0 72px; border-radius: 10px; object-fit: contain; background: #fff; border: 1px solid #dbe3ee; }
+.settings-logo-placeholder { display: grid; place-items: center; color: #74839a; font-size: 12px; }
+.settings-logo-control > div { display: grid; gap: 7px; min-width: 0; }
+.settings-logo-control small, .settings-field-error { color: #718096; font-size: 11px; font-weight: 500; }
+.settings-field-error { color: #b42318; }
+.sidebar-company-logo img { width: 42px; height: 42px; object-fit: contain; border-radius: 9px; background: #fff; }
+.receipt-company-logo { display: block; width: auto; max-width: 180px; height: auto; max-height: 80px; object-fit: contain; margin: 0 auto 10px; }
 .settings-full-field { grid-column: 1 / -1; }
 .role-options { display: flex; flex-wrap: wrap; gap: 7px 14px; margin: 0; padding: 10px; border: 1px solid #e5ebf4; border-radius: 8px; }
 .role-options legend { padding: 0 5px; color: #354760; font-size: 12px; font-weight: 700; }

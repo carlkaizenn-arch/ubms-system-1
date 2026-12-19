@@ -10,9 +10,13 @@
 
 <aside class="sidebar" id="sidebar">
     <a class="brand-lockup sidebar-brand" href="{{ route('dashboard') }}">
-        <span class="brand-mark" aria-hidden="true">
+        @if ($companyProfile['logo_path'])
+            <span class="brand-mark sidebar-company-logo"><img src="{{ route('company.logo') }}?v={{ substr(sha1($companyProfile['logo_path']), 0, 10) }}" alt=""></span>
+        @else
+            <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" fill="none"><path d="M3 5h4l3.2 15.1a2 2 0 0 0 2 1.6h12.8a2 2 0 0 0 2-1.6L30 10H9" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="27" r="2" fill="currentColor"/><circle cx="24" cy="27" r="2" fill="currentColor"/></svg>
-        </span>
+            </span>
+        @endif
         <span><strong>{{ $companyProfile['company_name'] }}</strong><small>UBMS · v1.0</small></span>
     </a>
     <button class="sidebar-close" type="button" data-sidebar-close aria-label="Close navigation">×</button>

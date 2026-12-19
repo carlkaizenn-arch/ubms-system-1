@@ -8,7 +8,9 @@ use App\Models\Sale;
 use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class SystemSettingsTest extends TestCase
@@ -35,6 +37,7 @@ class SystemSettingsTest extends TestCase
         $this->actingAs($administrator)->get(route('admin.settings.index'))
             ->assertOk()
             ->assertSee('Company profile')
+            ->assertSee('Company logo')
             ->assertSee('Save company settings');
     }
 
@@ -48,11 +51,13 @@ class SystemSettingsTest extends TestCase
             'contact_phone' => '+63 2 555 0100',
             'address' => 'Manila, Philippines',
             'receipt_footer' => 'Thank you for supporting our business.',
+            'logo_path' => null,
+            'logo_disk' => null,
         ];
 
         $this->actingAs($administrator)->put(route('admin.settings.update'), $profile)
             ->assertRedirect(route('admin.settings.index'))
-            ->assertSessionHas('status', 'Company, attendance, and tax settings saved.');
+            ->assertSessionHas('status', 'Company, logo, attendance, and tax settings saved.');
 
         $setting = SystemSetting::query()->where('key', 'profile')->firstOrFail();
         $this->assertSame('company', $setting->group);
@@ -66,6 +71,69 @@ class SystemSettingsTest extends TestCase
         ]);
         $this->assertSame($profile, SystemSetting::companyProfile());
         $this->assertSame(0, SystemSetting::attendanceGracePeriodMinutes());
+    }
+
+    public function test_administrator_can_upload_and_replace_the_company_logo(): void
+    {
+        Storage::fake('public');
+        config(['filesystems.product_image_disk' => 'public']);
+        $administrator = $this->userWithRole('administrator');
+
+        $this->actingAs($administrator)->put(route('admin.settings.update'), [
+            'company_name' => 'High-End Retail',
+            'contact_email' => '',
+            'contact_phone' => '',
+            'address' => '',
+            'receipt_footer' => '',
+            'attendance_grace_minutes' => 0,
+            'purchase_standard_vat_rate' => 12,
+            'company_logo' => UploadedFile::fake()->image('company.png', 240, 120),
+        ])->assertRedirect(route('admin.settings.index'));
+
+        $firstPath = SystemSetting::companyProfile()['logo_path'];
+        Storage::disk('public')->assertExists($firstPath);
+        $this->actingAs($administrator)->get(route('company.logo'))->assertOk();
+
+        $this->actingAs($administrator)->put(route('admin.settings.update'), [
+            'company_name' => 'High-End Retail',
+            'contact_email' => '',
+            'contact_phone' => '',
+            'address' => '',
+            'receipt_footer' => '',
+            'attendance_grace_minutes' => 0,
+            'purchase_standard_vat_rate' => 12,
+            'company_logo' => UploadedFile::fake()->image('replacement.webp', 240, 120),
+        ])->assertRedirect(route('admin.settings.index'));
+
+        $secondPath = SystemSetting::companyProfile()['logo_path'];
+        $this->assertNotSame($firstPath, $secondPath);
+        Storage::disk('public')->assertMissing($firstPath);
+        Storage::disk('public')->assertExists($secondPath);
+    }
+
+    public function test_company_logo_upload_rejects_non_image_files(): void
+    {
+        Storage::fake('public');
+        config(['filesystems.product_image_disk' => 'public']);
+        $administrator = $this->userWithRole('administrator');
+
+        $this->actingAs($administrator)
+            ->from(route('admin.settings.index'))
+            ->put(route('admin.settings.update'), [
+                'company_name' => 'High-End Retail',
+                'contact_email' => '',
+                'contact_phone' => '',
+                'address' => '',
+                'receipt_footer' => '',
+                'attendance_grace_minutes' => 0,
+                'purchase_standard_vat_rate' => 12,
+                'company_logo' => UploadedFile::fake()->create('company.txt', 10, 'text/plain'),
+            ])
+            ->assertRedirect(route('admin.settings.index'))
+            ->assertSessionHasErrors('company_logo');
+
+        $this->assertDatabaseCount('system_settings', 0);
+        Storage::disk('public')->assertEmpty();
     }
 
     public function test_administrator_can_configure_the_attendance_grace_period(): void
@@ -83,7 +151,7 @@ class SystemSettingsTest extends TestCase
             'purchase_standard_vat_rate' => '12.00',
             'attendance_grace_minutes' => 7,
         ])->assertRedirect(route('admin.settings.index'))
-            ->assertSessionHas('status', 'Company, attendance, and tax settings saved.');
+            ->assertSessionHas('status', 'Company, logo, attendance, and tax settings saved.');
 
         $setting = SystemSetting::query()->where('group', 'attendance')->where('key', 'policy')->firstOrFail();
         $this->assertSame(['grace_period_minutes' => 7], $setting->value);

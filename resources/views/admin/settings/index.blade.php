@@ -25,10 +25,25 @@
                 <p>Optional contact details are only printed when provided.</p>
             </div>
         </div>
-        <form class="settings-form" method="POST" action="{{ route('admin.settings.update') }}">
+        <form class="settings-form" method="POST" action="{{ route('admin.settings.update') }}" enctype="multipart/form-data">
             @csrf
             @method('PUT')
             <div class="form-grid">
+                <div class="settings-logo-field">
+                    <label for="company-logo">Company logo</label>
+                    <div class="settings-logo-control">
+                        @if ($companyProfile['logo_path'])
+                            <img class="settings-logo-preview" src="{{ route('company.logo') }}?v={{ substr(sha1($companyProfile['logo_path']), 0, 10) }}" alt="Current company logo">
+                        @else
+                            <span class="settings-logo-placeholder" aria-hidden="true">Logo</span>
+                        @endif
+                        <div>
+                            <input id="company-logo" type="file" name="company_logo" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-describedby="company-logo-help">
+                            <small id="company-logo-help">Upload a JPG, PNG, or WebP image up to 2 MB. Uploading replaces the current logo.</small>
+                        </div>
+                    </div>
+                    @error('company_logo')<small class="settings-field-error">{{ $message }}</small>@enderror
+                </div>
                 <label>Company name
                     <input type="text" name="company_name" value="{{ old('company_name', $companyProfile['company_name']) }}" required maxlength="120" autocomplete="organization">
                 </label>

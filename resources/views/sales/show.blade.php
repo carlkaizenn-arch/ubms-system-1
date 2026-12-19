@@ -52,6 +52,9 @@
 
     <section class="panel receipt-panel">
         <div class="receipt-heading">
+            @if ($companyProfile['logo_path'])
+                <img class="receipt-company-logo" src="{{ route('company.logo') }}?v={{ substr(sha1($companyProfile['logo_path']), 0, 10) }}" alt="{{ $companyProfile['company_name'] }} logo">
+            @endif
             <p class="eyebrow">{{ $companyProfile['company_name'] }}</p>
             @if ($companyProfile['address'] !== '')
                 <p class="receipt-business-details">{{ $companyProfile['address'] }}</p>

@@ -35,7 +35,7 @@ class SystemSetting extends Model
     }
 
     /**
-     * @return array{company_name: string, contact_email: string, contact_phone: string, address: string, receipt_footer: string}
+     * @return array{company_name: string, contact_email: string, contact_phone: string, address: string, receipt_footer: string, logo_path: ?string, logo_disk: ?string}
      */
     public static function companyProfile(): array
     {
@@ -52,6 +52,8 @@ class SystemSetting extends Model
             'contact_phone' => '',
             'address' => '',
             'receipt_footer' => 'Thank you for your purchase.',
+            'logo_path' => null,
+            'logo_disk' => null,
         ], $profile);
     }
 
