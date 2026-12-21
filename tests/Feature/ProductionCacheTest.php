@@ -34,12 +34,29 @@ class ProductionCacheTest extends TestCase
             'completed_at' => now(),
         ]);
         DB::table('predictions')->insert([
+            'module' => 'system',
+            'metric' => 'generated',
+            'entity_type' => 'module',
+            'period_start' => today(),
+            'period_end' => today(),
+            'generated_at' => now(),
+        ]);
+        DB::table('predictions')->insert([
             'module' => 'sales',
             'metric' => 'revenue_28d',
             'entity_type' => 'module',
             'predicted_value' => 4321,
             'period_start' => today(),
             'period_end' => today()->addDays(27),
+            'generated_at' => now(),
+        ]);
+        DB::table('predictions')->insert([
+            'module' => 'sales',
+            'metric' => 'forecast_daily',
+            'entity_type' => 'module',
+            'predicted_value' => 4321,
+            'period_start' => today(),
+            'period_end' => today(),
             'generated_at' => now(),
         ]);
 

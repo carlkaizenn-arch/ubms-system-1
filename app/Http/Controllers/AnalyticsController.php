@@ -30,7 +30,7 @@ class AnalyticsController extends Controller
 
         $salesMetrics = $metric === 'transactions' ? ['actual_transactions_daily', 'forecast_transactions_daily'] : ['actual_daily', 'forecast_daily'];
         $salesRows = $canSales && $generatedAt
-            ? DB::table('predictions')->where('module', 'sales')->whereIn('metric', $salesMetrics)
+            ? $reader->snapshotRows('predictions')->where('module', 'sales')->whereIn('metric', $salesMetrics)
                 ->orderBy('period_start')->get()->groupBy('metric')
             : collect();
         $actual = $salesRows->get($salesMetrics[0], collect())->sortByDesc('period_start')->take($period)->sortBy('period_start')->values();
@@ -45,8 +45,8 @@ class AnalyticsController extends Controller
 
         $inventory = collect();
         if ($canInventory) {
-            $usage = DB::table('predictions')->where('module', 'inventory')->where('metric', 'daily_usage')->whereNotNull('entity_id')->get()->keyBy('entity_id');
-            $reorders = DB::table('predictions')->where('module', 'inventory')->where('metric', 'reorder_quantity')->whereNotNull('entity_id')->get()->keyBy('entity_id');
+            $usage = $reader->snapshotRows('predictions')->where('module', 'inventory')->where('metric', 'daily_usage')->whereNotNull('entity_id')->get()->keyBy('entity_id');
+            $reorders = $reader->snapshotRows('predictions')->where('module', 'inventory')->where('metric', 'reorder_quantity')->whereNotNull('entity_id')->get()->keyBy('entity_id');
             $incoming = DB::table('purchase_order_items as item')->join('purchase_orders as po', 'po.id', '=', 'item.purchase_order_id')
                 ->whereIn('po.status', ['ordered', 'partially_received'])->select('item.product_id')
                 ->selectRaw('SUM(CASE WHEN item.quantity_ordered > item.quantity_received THEN item.quantity_ordered - item.quantity_received ELSE 0 END) as incoming_quantity')
@@ -82,21 +82,21 @@ class AnalyticsController extends Controller
         }
 
         $serviceForecasts = $canServices
-            ? DB::table('predictions')->where('module', 'technicians')->where('metric', 'service_demand')->orderByDesc('predicted_value')->get()
+            ? $reader->snapshotRows('predictions')->where('module', 'technicians')->where('metric', 'service_demand')->orderByDesc('predicted_value')->get()
             : collect();
         $movementGroups = $canInventory
-            ? DB::table('predictions')->where('module', 'inventory')->whereIn('metric', ['fast_mover', 'slow_mover'])->orderByDesc('predicted_value')->get()->groupBy('metric')
+            ? $reader->snapshotRows('predictions')->where('module', 'inventory')->whereIn('metric', ['fast_mover', 'slow_mover'])->orderByDesc('predicted_value')->get()->groupBy('metric')
             : collect();
         $nextOrders = $canPurchasing
-            ? DB::table('predictions')->where('module', 'purchasing')->where('metric', 'next_order')->orderBy('period_start')->get()
+            ? $reader->snapshotRows('predictions')->where('module', 'purchasing')->where('metric', 'next_order')->orderBy('period_start')->get()
             : collect();
         $serviceTotal = (float) $serviceForecasts->sum('predicted_value');
-        $revenueRows = $canSales ? DB::table('predictions')->where('module', 'sales')->where('metric', 'forecast_daily')->orderBy('period_start')->limit($period)->get(['predicted_value']) : collect();
-        $transactionRows = $canSales ? DB::table('predictions')->where('module', 'sales')->where('metric', 'forecast_transactions_daily')->orderBy('period_start')->limit($period)->get(['predicted_value']) : collect();
+        $revenueRows = $canSales ? $reader->snapshotRows('predictions')->where('module', 'sales')->where('metric', 'forecast_daily')->orderBy('period_start')->limit($period)->get(['predicted_value']) : collect();
+        $transactionRows = $canSales ? $reader->snapshotRows('predictions')->where('module', 'sales')->where('metric', 'forecast_transactions_daily')->orderBy('period_start')->limit($period)->get(['predicted_value']) : collect();
         $revenueForecast = $revenueRows->isEmpty() ? null : (float) $revenueRows->sum('predicted_value');
         $transactionForecast = $transactionRows->isEmpty() ? null : (float) $transactionRows->sum('predicted_value');
         $restockCount = $inventory->filter(fn ($product) => $product->suggested > 0)->count();
-        $previousRevenue = $canSales ? (float) DB::table('predictions')->where('module', 'sales')->where('metric', 'actual_daily')
+        $previousRevenue = $canSales ? (float) $reader->snapshotRows('predictions')->where('module', 'sales')->where('metric', 'actual_daily')
             ->whereBetween('period_start', [$today->subDays($period * 2)->toDateString(), $today->subDays($period + 1)->toDateString()])->sum('predicted_value') : null;
         $comparison = $revenueForecast !== null && $previousRevenue > 0 ? (($revenueForecast - $previousRevenue) / $previousRevenue) * 100 : null;
 

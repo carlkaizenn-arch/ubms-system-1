@@ -4,6 +4,7 @@ namespace App\Services\Analytics;
 
 use App\Models\User;
 use Closure;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -53,7 +54,7 @@ class PredictionReader
         ];
         $modules = array_intersect_key($metrics, array_flip($this->modules($user)));
 
-        return $this->cachedRows('cards:'.implode(',', array_keys($modules)), fn () => DB::table('predictions')
+        return $this->cachedRows('cards:'.implode(',', array_keys($modules)), fn () => $this->snapshotRows('predictions')
             ->whereIn('module', array_keys($modules))->whereIn('metric', array_values($modules))->get())->keyBy('metric');
     }
 
@@ -68,7 +69,7 @@ class PredictionReader
 
         $key = 'rows:'.hash('sha256', serialize([$module, $metrics, $limit, $ids]));
 
-        return $this->cachedRows($key, fn () => DB::table('predictions')
+        return $this->cachedRows($key, fn () => $this->snapshotRows('predictions')
             ->where('module', $module)->whereIn('metric', $metrics)
             ->when($ids !== null, fn ($query) => $query->whereIntegerInRaw('entity_id', $ids))
             ->orderBy('metric')
@@ -86,7 +87,7 @@ class PredictionReader
         }
 
         return $this->cachedRows('sections:'.$module.':'.implode(',', $metrics), function () use ($module, $metrics) {
-            $ranked = DB::table('predictions')->where('module', $module)->whereIn('metric', $metrics)
+            $ranked = $this->snapshotRows('predictions')->where('module', $module)->whereIn('metric', $metrics)
                 ->select('predictions.*')
                 ->selectRaw("ROW_NUMBER() OVER (PARTITION BY metric ORDER BY CASE WHEN metric = 'stockout_days' THEN predicted_value END, id) as metric_rank");
 
@@ -99,13 +100,13 @@ class PredictionReader
     {
         $modules = $this->modules($user);
 
-        return $this->cachedRows('alerts:'.implode(',', $modules).':'.$limit, fn () => DB::table('analytics_alerts')
+        return $this->cachedRows('alerts:'.implode(',', $modules).':'.$limit, fn () => $this->snapshotRows('analytics_alerts')
             ->whereIn('module', $modules)->orderByDesc('priority')->orderBy('id')->limit($limit)->get());
     }
 
     public function alertPage(User $user): LengthAwarePaginator
     {
-        return DB::table('analytics_alerts')->whereIn('module', $this->modules($user))
+        return $this->snapshotRows('analytics_alerts')->whereIn('module', $this->modules($user))
             ->orderByDesc('priority')->orderBy('id')->paginate(25, ['*'], 'alerts_page');
     }
 
@@ -116,7 +117,7 @@ class PredictionReader
         $assign = $user->hasPermission('services.assign');
 
         return $this->cachedRows('accuracy:'.implode(',', $modules).':'.(int) $assign, function () use ($modules, $assign) {
-            $ranked = DB::table('prediction_accuracy')->whereIn('module', $modules)
+            $ranked = $this->snapshotRows('prediction_accuracy')->whereIn('module', $modules)
                 ->when(! $assign, fn ($query) => $query->where('series', 'not like', 'forecast_workload:%'))
                 ->select('prediction_accuracy.*')
                 ->selectRaw('ROW_NUMBER() OVER (PARTITION BY module ORDER BY series, id) as series_rank');
@@ -128,7 +129,8 @@ class PredictionReader
 
     private function cachedRows(string $key, Closure $load): Collection
     {
-        $rows = Cache::remember('analytics:v2:'.$key, 10, fn (): array => $load()->map(fn (object $row): array => (array) $row)->all());
+        $generation = $this->generatedAt() ?? 'none';
+        $rows = Cache::remember('analytics:v3:'.$generation.':'.$key, 10, fn (): array => $load()->map(fn (object $row): array => (array) $row)->all());
 
         return collect($rows)->map(fn (array $row): object => (object) $row);
     }
@@ -136,7 +138,21 @@ class PredictionReader
     public function generatedAt(): ?string
     {
         return Cache::remember('analytics:generated', 10, fn () => DB::table('predictions')
-            ->where('module', 'system')->where('metric', 'generated')->value('generated_at'));
+            ->where('module', 'system')->where('metric', 'generated')->max('generated_at'));
+    }
+
+    public function snapshotRows(string $table): Builder
+    {
+        if (! in_array($table, ['predictions', 'prediction_accuracy', 'analytics_alerts'], true)) {
+            throw new \InvalidArgumentException('Unsupported analytics snapshot table.');
+        }
+
+        $query = DB::table($table);
+        $generatedAt = $this->generatedAt();
+
+        return $generatedAt === null
+            ? $query->whereRaw('1 = 0')
+            : $query->where('generated_at', $generatedAt);
     }
 
     public static function source(object $record): ?string

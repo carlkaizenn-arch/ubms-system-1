@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\Role;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\Analytics\PredictionReader;
 use Database\Seeders\LocalAnalyticsDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +70,71 @@ class PredictiveAnalyticsTest extends TestCase
         DB::table('suppliers')->insert(['supplier_code' => 'TEST-SUPPLIER', 'name' => 'Test supplier']);
         $this->get(route('purchasing.orders.create', ['product' => $product->id, 'quantity' => 3]))
             ->assertOk()->assertSee('Analytics test item · TEST-ANALYTICS')->assertSee('value="3.000" data-order-quantity', false);
+    }
+
+    public function test_refresh_preserves_history_and_hides_outdated_snapshots(): void
+    {
+        $this->seed();
+        $user = $this->administrator();
+        $ownedSnapshotAt = now()->subDay()->format('Y-m-d H:i:s');
+        $unrelatedAt = now()->subDays(2)->format('Y-m-d H:i:s');
+
+        DB::table('predictions')->insert([
+            [
+                'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
+                'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(),
+                'entity_id' => null, 'predicted_value' => null, 'lower_bound' => null, 'upper_bound' => null, 'label' => null,
+                'generated_at' => $ownedSnapshotAt,
+            ],
+            [
+                'module' => 'sales', 'entity_type' => 'module', 'metric' => 'stale_owned_metric',
+                'period_start' => now()->subDay()->toDateString(), 'period_end' => now()->subDay()->toDateString(),
+                'entity_id' => null, 'lower_bound' => null, 'upper_bound' => null, 'label' => null,
+                'predicted_value' => 10, 'generated_at' => $ownedSnapshotAt,
+            ],
+            [
+                'module' => 'sales', 'entity_type' => 'module', 'metric' => 'unrelated_metric',
+                'period_start' => now()->subDays(2)->toDateString(), 'period_end' => now()->subDays(2)->toDateString(),
+                'entity_id' => null, 'lower_bound' => null, 'upper_bound' => null, 'label' => null,
+                'predicted_value' => 20, 'generated_at' => $unrelatedAt,
+            ],
+        ]);
+        DB::table('prediction_accuracy')->insert([
+            ['module' => 'sales', 'series' => 'stale_owned_accuracy', 'validation_start' => now()->subDays(4)->toDateString(), 'validation_end' => now()->subDays(2)->toDateString(), 'sample_size' => 3, 'mae' => 1, 'generated_at' => $ownedSnapshotAt],
+            ['module' => 'sales', 'series' => 'unrelated_accuracy', 'validation_start' => now()->subDays(5)->toDateString(), 'validation_end' => now()->subDays(3)->toDateString(), 'sample_size' => 3, 'mae' => 2, 'generated_at' => $unrelatedAt],
+        ]);
+        DB::table('analytics_alerts')->insert([
+            ['module' => 'sales', 'entity_type' => 'module', 'message' => 'Stale owned alert', 'priority' => 20, 'generated_at' => $ownedSnapshotAt],
+            ['module' => 'sales', 'entity_type' => 'module', 'message' => 'Unrelated preserved alert', 'priority' => 10, 'generated_at' => $unrelatedAt],
+        ]);
+
+        $reader = app(PredictionReader::class);
+        $this->assertTrue($reader->rows($user, 'sales', ['unrelated_metric'])->isEmpty());
+        $this->artisan('analytics:generate')->assertSuccessful();
+        $this->travel(2)->seconds();
+        $this->artisan('analytics:generate')->assertSuccessful();
+
+        $this->assertDatabaseHas('predictions', ['metric' => 'stale_owned_metric', 'generated_at' => $ownedSnapshotAt]);
+        $this->assertDatabaseHas('predictions', ['metric' => 'unrelated_metric', 'generated_at' => $unrelatedAt]);
+        $this->assertDatabaseHas('prediction_accuracy', ['series' => 'stale_owned_accuracy', 'generated_at' => $ownedSnapshotAt]);
+        $this->assertDatabaseHas('prediction_accuracy', ['series' => 'unrelated_accuracy', 'generated_at' => $unrelatedAt]);
+        $this->assertDatabaseHas('analytics_alerts', ['message' => 'Stale owned alert', 'generated_at' => $ownedSnapshotAt]);
+        $this->assertDatabaseHas('analytics_alerts', ['message' => 'Unrelated preserved alert', 'generated_at' => $unrelatedAt]);
+        $this->assertSame(3, DB::table('predictions')->where('module', 'system')->where('metric', 'generated')->count());
+        $this->assertTrue($reader->rows($user, 'sales', ['unrelated_metric'])->isEmpty());
+        $this->assertTrue($reader->rows($user, 'sales', ['stale_owned_metric'])->isEmpty());
+        $this->assertFalse($reader->accuracy($user)->get('sales', collect())->contains('series', 'unrelated_accuracy'));
+        $this->assertFalse($reader->accuracy($user)->get('sales', collect())->contains('series', 'stale_owned_accuracy'));
+        $this->assertFalse($reader->alerts($user)->contains('message', 'Unrelated preserved alert'));
+        $this->assertFalse($reader->alerts($user)->contains('message', 'Stale owned alert'));
+
+        $duplicates = DB::table('predictions')
+            ->where('generated_at', $reader->generatedAt())
+            ->select('module', 'entity_type', 'entity_id', 'metric', 'period_start', 'period_end')
+            ->groupBy('module', 'entity_type', 'entity_id', 'metric', 'period_start', 'period_end')
+            ->havingRaw('COUNT(*) > 1')
+            ->get();
+        $this->assertCount(0, $duplicates);
     }
 
     public function test_demo_snapshot_connects_the_remaining_modules(): void
@@ -148,9 +214,15 @@ class PredictiveAnalyticsTest extends TestCase
     {
         $this->seed();
         $this->withoutVite();
+        $generatedAt = now()->format('Y-m-d H:i:s');
+        DB::table('predictions')->insert([
+            'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
+            'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(),
+            'generated_at' => $generatedAt,
+        ]);
         DB::table('analytics_alerts')->insert([
-            ['module' => 'inventory', 'entity_type' => 'product', 'message' => 'Product stock alert', 'priority' => 100, 'generated_at' => now()],
-            ['module' => 'technicians', 'entity_type' => 'job', 'message' => 'Technician workload alert', 'priority' => 100, 'generated_at' => now()],
+            ['module' => 'inventory', 'entity_type' => 'product', 'message' => 'Product stock alert', 'priority' => 100, 'generated_at' => $generatedAt],
+            ['module' => 'technicians', 'entity_type' => 'job', 'message' => 'Technician workload alert', 'priority' => 100, 'generated_at' => $generatedAt],
         ]);
 
         $this->actingAs($this->administrator())->get(route('analytics.index'))

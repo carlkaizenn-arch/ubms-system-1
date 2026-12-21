@@ -68,7 +68,7 @@ class DailyBusinessSummary
             'comparison' => $canSeeSales ? $salesSummary['comparison'] : 'unavailable',
             'comparison_percent' => $canSeeSales ? $salesSummary['comparison_percent'] : null,
             'forecast_next_seven_days' => $canSeeSales && $reader->canSee($user, 'sales')
-                ? $this->forecastNextSevenDays($now)
+                ? $this->forecastNextSevenDays($now, $reader)
                 : null,
             'includes_generated_data' => $canSeeSales && $salesSummary['includes_generated_data'],
             'alerts' => $alerts['items'],
@@ -143,9 +143,9 @@ class DailyBusinessSummary
         ];
     }
 
-    private function forecastNextSevenDays(CarbonImmutable $now): ?float
+    private function forecastNextSevenDays(CarbonImmutable $now, PredictionReader $reader): ?float
     {
-        $latestGeneratedAt = DB::table('predictions')->where('module', 'sales')->where('metric', 'forecast_daily')->max('generated_at');
+        $latestGeneratedAt = $reader->generatedAt();
         if ($latestGeneratedAt === null) {
             return null;
         }
@@ -156,7 +156,7 @@ class DailyBusinessSummary
             return null;
         }
 
-        $rows = DB::table('predictions')
+        $rows = $reader->snapshotRows('predictions')
             ->where('module', 'sales')
             ->where('metric', 'forecast_daily')
             ->where('entity_type', 'module')
@@ -228,7 +228,7 @@ class DailyBusinessSummary
 
     private function predictedStockoutCount(CarbonImmutable $now): int
     {
-        $generatedAt = DB::table('predictions')->where('module', 'inventory')->where('metric', 'stockout_days')->max('generated_at');
+        $generatedAt = DB::table('predictions')->where('module', 'system')->where('metric', 'generated')->max('generated_at');
         if ($generatedAt === null || CarbonImmutable::parse($generatedAt, (string) config('app.timezone'))
             ->setTimezone($now->tzName)->lt($now->subHours(36))) {
             return 0;

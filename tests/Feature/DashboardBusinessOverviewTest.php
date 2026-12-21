@@ -90,6 +90,11 @@ class DashboardBusinessOverviewTest extends TestCase
             ];
         }
         DB::table('predictions')->insert($forecastRows);
+        DB::table('predictions')->insert([
+            'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
+            'period_start' => '2026-06-17', 'period_end' => '2026-06-17',
+            'generated_at' => '2026-06-17 02:00:00',
+        ]);
 
         $this->actingAs($admin)->get(route('dashboard'))->assertOk()
             ->assertSee('Up from no net sales the previous day.')
@@ -116,6 +121,10 @@ class DashboardBusinessOverviewTest extends TestCase
         ]);
         $completedJob = $pendingJob->replicate()->fill(['job_number' => 'DONE-JOB', 'status' => 'completed']);
         $completedJob->save();
+        DB::table('predictions')->insert([
+            'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
+            'period_start' => '2026-06-17', 'period_end' => '2026-06-17', 'generated_at' => '2026-06-17 03:00:00',
+        ]);
         DB::table('predictions')->insert([
             'module' => 'inventory', 'entity_type' => 'product', 'entity_id' => $product->id, 'metric' => 'stockout_days',
             'period_start' => '2026-06-17', 'period_end' => '2026-06-17', 'predicted_value' => 5,
