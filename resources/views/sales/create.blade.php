@@ -11,14 +11,26 @@
         <input type="hidden" name="checkout_token" value="{{ $checkoutToken }}">
         <div class="pos-workspace">
             <section class="panel pos-panel">
-                <label class="form-field">Find product <input autofocus type="search" id="pos-search" placeholder="Name, SKU or barcode · F2"></label>
-                <div class="pos-actions" aria-label="Categories">
-                    <button class="button button-secondary" type="button" data-category="" aria-pressed="true">All</button>
+                <div class="pos-browse-heading">
+                    <div><h2>Browse products</h2><p>Search by name, SKU, or scan a barcode and press Enter.</p></div>
+                    <label class="form-field pos-product-search">Find product
+                        <input autofocus type="search" id="pos-search" placeholder="Name, SKU or barcode · F2" aria-describedby="pos-search-help" autocomplete="off">
+                    </label>
+                </div>
+                <span id="pos-search-help" class="sr-only">Barcode scanners can type into this field and submit the product with Enter.</span>
+                <div class="pos-category-list" aria-label="Product categories">
+                    <button class="pos-category-card is-selected" type="button" data-category="" aria-pressed="true">
+                        <span class="pos-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></span>
+                        <span class="pos-category-copy"><strong>All products</strong><small>{{ $activeProductCount }} {{ \Illuminate\Support\Str::plural('product', $activeProductCount) }}</small></span>
+                    </button>
                     @foreach ($categories as $category)
-                        <button class="button button-secondary" type="button" data-category="{{ $category->id }}" aria-pressed="false">{{ $category->name }}</button>
+                        <button class="pos-category-card" type="button" data-category="{{ $category->id }}" aria-pressed="false">
+                            <span class="pos-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m4.5 7.8 7.5 4.4 7.5-4.4M12 12.2V21" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+                            <span class="pos-category-copy"><strong>{{ $category->name }}</strong><small>{{ $category->active_products_count }} {{ \Illuminate\Support\Str::plural('product', $category->active_products_count) }}</small></span>
+                        </button>
                     @endforeach
                 </div>
-                <div data-product-results class="pos-products" role="region" aria-label="Product results"></div>
+                <div data-product-results class="pos-products" role="region" aria-label="Product results" aria-live="polite" aria-busy="false"></div>
             </section>
             <section class="panel pos-panel">
                 <div class="panel-heading"><h2>Cart</h2><div class="pos-actions">

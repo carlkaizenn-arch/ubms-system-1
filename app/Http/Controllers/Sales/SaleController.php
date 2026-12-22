@@ -76,7 +76,11 @@ class SaleController extends Controller
         return view('sales.create', [
             'vatRatePercent' => VatCalculator::RATE_PERCENT,
             'checkoutToken' => (string) Str::uuid(),
-            'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
+            'categories' => Category::query()
+                ->withCount(['products as active_products_count' => fn (Builder $query) => $query->where('is_active', true)])
+                ->orderBy('name')
+                ->get(['id', 'name']),
+            'activeProductCount' => Product::query()->where('is_active', true)->count(),
             'transactionPromotions' => $promotionPricing->activeTransactionPromotions()
                 ->map(fn ($promotion): array => [
                     'id' => $promotion->id,
@@ -105,7 +109,11 @@ class SaleController extends Controller
                 ->whereLike('name', '%'.$q.'%')->orWhereLike('sku', '%'.$q.'%')->orWhereLike('barcode', '%'.$q.'%')))
             ->orderByRaw('CASE WHEN barcode = ? OR sku = ? THEN 0 ELSE 1 END', [$q, $q])
             ->orderBy('name')->orderBy('id')->limit(24)
-            ->with(['unit:id,abbreviation', 'inventoryBalances' => fn ($query) => $query->where('location_id', $store->id)])
+            ->with([
+                'category:id,name',
+                'unit:id,abbreviation',
+                'inventoryBalances' => fn ($query) => $query->where('location_id', $store->id),
+            ])
             ->get(['id', 'name', 'sku', 'barcode', 'unit_id', 'category_id', 'selling_price', 'tracks_inventory', 'reorder_level']);
         $productPromotions = $promotionPricing->activeProductPromotionsFor($products);
         $reserved = DB::table('service_parts_used')->whereIn('product_id', $products->modelKeys())
@@ -114,7 +122,9 @@ class SaleController extends Controller
 
         return response()->json($products->map(fn (Product $product) => [
             'id' => $product->id, 'name' => $product->name, 'sku' => $product->sku, 'barcode' => $product->barcode,
-            'unit' => $product->unit->abbreviation, 'price' => (float) $product->selling_price,
+            'unit' => $product->unit->abbreviation, 'category' => $product->category?->name,
+            'price' => (float) $product->selling_price,
+            'image_url' => $product->image_path !== null ? $product->imageUrl() : null,
             'stock' => $product->tracks_inventory ? round(max(0, (float) $product->inventoryBalances->first()?->quantity
                 - (float) $reserved->get($product->id, 0)), 3) : null,
             'reorder_level' => (float) $product->reorder_level,

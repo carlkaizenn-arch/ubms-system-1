@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
 use App\Models\Customer;
 use App\Models\InventoryBalance;
 use App\Models\InventoryMovement;
@@ -308,11 +309,17 @@ class PointOfSaleCheckoutTest extends TestCase
     public function test_cashier_can_open_checkout_with_active_products(): void
     {
         $cashier = $this->userWithRole('cashier');
+        $category = Category::query()->create(['name' => 'Test electronics', 'is_active' => true]);
         $product = $this->productWithStock(5);
+        $product->update(['category_id' => $category->id]);
 
         $response = $this->actingAs($cashier)->get(route('sales.create'))
             ->assertOk()
             ->assertDontSee($product->name)
+            ->assertSee('Browse products')
+            ->assertSee('Test electronics')
+            ->assertSee('1 product')
+            ->assertSee('Barcode scanners can type into this field')
             ->assertSee('VAT 12%')
             ->assertSee('Complete sale');
 
@@ -322,7 +329,11 @@ class PointOfSaleCheckoutTest extends TestCase
         );
         $response->assertSee('Walk-in customer');
         $this->getJson(route('sales.pos.products', ['q' => $product->sku]))
-            ->assertOk()->assertJsonPath('0.id', $product->id)->assertJsonPath('0.stock', 5);
+            ->assertOk()
+            ->assertJsonPath('0.id', $product->id)
+            ->assertJsonPath('0.stock', 5)
+            ->assertJsonPath('0.category', 'Test electronics')
+            ->assertJsonPath('0.image_url', null);
     }
 
     public function test_sales_list_shows_completed_time_and_today_totals_in_business_timezone(): void

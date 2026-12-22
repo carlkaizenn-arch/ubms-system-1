@@ -41,14 +41,135 @@
     }
 
     function productDetail(product) {
-        const stockLabel = product.stock === null ? 'Stock untracked' : product.stock <= 0 ? 'Out of stock'
-            : (product.stock <= product.reorder_level ? 'Low stock · ' : 'In stock · ') + product.stock;
+        const stockLabel = product.stock === null ? 'Stock not tracked'
+            : product.stock <= 0 ? 'Out of stock'
+                : (product.stock <= product.reorder_level ? 'Low stock · ' : 'Available · ') + product.stock + ' ' + product.unit;
         const firstPromotion = product.promotion_options?.[0];
         const unitSaving = firstPromotion ? discount(cents(product.price), firstPromotion.discount_type, firstPromotion.discount_value) : 0;
 
-        return showMoney(cents(product.price))
-            + (unitSaving > 0 ? ' · Promo ' + showMoney(cents(product.price) - unitSaving) + ' · ' + firstPromotion.name : '')
-            + ' · ' + stockLabel;
+        return stockLabel + (unitSaving > 0 ? ' · Promo ' + showMoney(cents(product.price) - unitSaving) + ' · ' + firstPromotion.name : '');
+    }
+
+    function stockStatus(product) {
+        if (product.stock === null) return {label: 'Untracked', className: 'is-untracked'};
+        if (product.stock <= 0) return {label: 'Out of stock', className: 'is-out'};
+        if (product.stock <= product.reorder_level) return {label: 'Low stock', className: 'is-low'};
+        return {label: 'Available', className: 'is-available'};
+    }
+
+    function productFallbackIcon() {
+        const icon = document.createElement('span');
+        icon.className = 'pos-product-fallback';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none"><path d="m4 7 8-4 8 4v10l-8 4-8-4V7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m4.5 7.2 7.5 4.2 7.5-4.2M12 11.4V21" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+        return icon;
+    }
+
+    function renderProductCards() {
+        products.replaceChildren();
+        for (const product of results) {
+            const card = document.createElement('article');
+            const statusBadge = stockStatus(product);
+            card.className = 'pos-product-card ' + statusBadge.className;
+            card.dataset.productId = product.id;
+
+            const visual = document.createElement('div');
+            visual.className = 'pos-product-visual';
+            const fallback = productFallbackIcon();
+            if (product.image_url) {
+                const image = document.createElement('img');
+                image.src = product.image_url;
+                image.alt = '';
+                image.loading = 'lazy';
+                image.decoding = 'async';
+                image.addEventListener('error', () => image.replaceWith(productFallbackIcon()), {once: true});
+                visual.append(image);
+            } else {
+                visual.append(fallback);
+            }
+
+            const heading = document.createElement('div');
+            heading.className = 'pos-product-heading';
+            const name = document.createElement('strong');
+            name.textContent = product.name;
+            const sku = document.createElement('small');
+            sku.textContent = product.sku || product.barcode || 'No SKU';
+            heading.append(name, sku);
+
+            const priceLine = document.createElement('div');
+            priceLine.className = 'pos-product-price-row';
+            const price = document.createElement('strong');
+            price.className = 'pos-product-price';
+            price.textContent = showMoney(cents(product.price));
+            const badge = document.createElement('span');
+            badge.className = 'pos-stock-badge ' + statusBadge.className;
+            badge.textContent = statusBadge.label;
+            priceLine.append(price, badge);
+
+            const detail = document.createElement('small');
+            detail.className = 'pos-product-detail';
+            detail.textContent = productDetail(product);
+
+            const actions = document.createElement('div');
+            actions.className = 'pos-product-cart-control';
+            const decrease = button('−', () => changeProductQuantity(product, -1));
+            decrease.classList.add('pos-product-quantity-button');
+            decrease.setAttribute('aria-label', 'Decrease ' + product.name + ' quantity in cart');
+            const quantity = document.createElement('output');
+            quantity.className = 'pos-product-quantity';
+            quantity.dataset.productQuantity = product.id;
+            quantity.setAttribute('aria-label', 'Quantity of ' + product.name + ' in cart');
+            quantity.textContent = '0';
+            const increase = button('+', () => addProduct(product));
+            increase.classList.add('pos-product-quantity-button', 'is-add');
+            increase.setAttribute('aria-label', 'Add ' + product.name + ' to cart');
+            increase.disabled = product.stock !== null && product.stock <= 0;
+            actions.append(decrease, quantity, increase);
+
+            card.append(visual, heading, priceLine, detail, actions);
+            products.append(card);
+        }
+        if (!results.length) {
+            products.textContent = 'No products match your search.';
+        }
+        syncProductCardQuantities();
+    }
+
+    function syncProductCardQuantities() {
+        for (const output of products.querySelectorAll('[data-product-quantity]')) {
+            const item = cart.get(Number(output.dataset.productQuantity));
+            output.textContent = item ? String(item.quantity) : '0';
+            const decrease = output.parentElement.querySelector('.pos-product-quantity-button:not(.is-add)');
+            if (decrease) decrease.disabled = !item;
+        }
+    }
+
+    function updateProductCards() {
+        const productsById = new Map(results.map(product => [Number(product.id), product]));
+        for (const card of products.querySelectorAll('[data-product-id]')) {
+            const product = productsById.get(Number(card.dataset.productId));
+            if (!product) continue;
+            const state = stockStatus(product);
+            card.className = 'pos-product-card ' + state.className;
+            const badge = card.querySelector('.pos-stock-badge');
+            badge.className = 'pos-stock-badge ' + state.className;
+            badge.textContent = state.label;
+            card.querySelector('.pos-product-detail').textContent = productDetail(product);
+            card.querySelector('.pos-product-quantity-button.is-add').disabled = product.stock !== null && product.stock <= 0;
+        }
+    }
+
+    function changeProductQuantity(product, direction) {
+        const item = cart.get(product.id);
+        if (!item) return;
+        const nextQuantity = Math.round((item.quantity + direction) * 1000) / 1000;
+        if (nextQuantity <= 0) {
+            cart.delete(product.id);
+            status.textContent = '';
+        } else if (!setQuantity(item, nextQuantity)) {
+            return;
+        }
+        drawCart();
     }
 
     function selectCustomer(value) {
@@ -67,6 +188,8 @@
         const query = search.value.trim();
         url.searchParams.set('q', query);
         if (category && !addFirst) url.searchParams.set('category', category);
+        products.setAttribute('aria-busy', 'true');
+        products.textContent = 'Loading products…';
         try {
             const response = await fetch(url, {signal: controller.signal, headers: {Accept: 'application/json'}});
             if (!response.ok) throw new Error('Product search failed. Try again.');
@@ -76,17 +199,7 @@
                 if (cart.has(product.id)) cart.get(product.id).product = product;
             }
             if (cart.size) drawCart();
-            products.replaceChildren();
-            for (const product of results) {
-                const control = button(product.name + ' · ' + product.sku, () => addProduct(product));
-                control.dataset.productId = product.id;
-                control.disabled = product.stock !== null && product.stock <= 0;
-                const detail = document.createElement('small');
-                detail.textContent = productDetail(product);
-                control.append(detail);
-                products.append(control);
-            }
-            if (!results.length) products.textContent = 'No products match.';
+            renderProductCards();
             if (addFirst && query) {
                 const key = query.toLowerCase();
                 const exact = results.find(item => item.barcode?.toLowerCase() === key || item.sku.toLowerCase() === key);
@@ -98,6 +211,8 @@
             }
         } catch (error) {
             if (!controller.signal.aborted) products.textContent = error.message;
+        } finally {
+            if (productRequest === controller) products.setAttribute('aria-busy', 'false');
         }
     }
 
@@ -121,12 +236,7 @@
                     if (currentProducts.has(id)) item.product = currentProducts.get(id);
                 }
                 results = results.map(product => currentProducts.get(product.id) || product);
-                for (const control of products.querySelectorAll('[data-product-id]')) {
-                    const product = currentProducts.get(Number(control.dataset.productId));
-                    if (!product) continue;
-                    control.disabled = product.stock !== null && product.stock <= 0;
-                    control.querySelector('small').textContent = productDetail(product);
-                }
+                updateProductCards();
             }
 
             calculate();
@@ -377,6 +487,7 @@
             remove.setAttribute('aria-label', 'Remove ' + item.product.name);
             row.insertCell().append(remove);
         }
+        syncProductCardQuantities();
         calculate();
     }
 
@@ -394,7 +505,11 @@
     for (const chip of form.querySelectorAll('[data-category]')) {
         chip.addEventListener('click', () => {
             category = chip.dataset.category;
-            for (const option of form.querySelectorAll('[data-category]')) option.setAttribute('aria-pressed', option === chip);
+            for (const option of form.querySelectorAll('[data-category]')) {
+                const selected = option === chip;
+                option.setAttribute('aria-pressed', String(selected));
+                option.classList.toggle('is-selected', selected);
+            }
             clearTimeout(productTimer);
             lookupProducts();
         });
