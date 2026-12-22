@@ -166,19 +166,21 @@
                 </div>
             @endif
 
-            <button class="button button-primary" type="submit">Save payroll calculation</button>
+            <button class="button button-primary" type="submit">Recalculate and save draft</button>
         </form>
     </section>
 
     <section class="panel payroll-payment-panel">
         <div>
             <span class="panel-kicker">PAYMENT</span>
-            <h2>Mark as paid</h2>
-            <p class="muted-copy">This records payment and applies the saved payroll deductions to outstanding balances. An Admin can reverse finalized payroll with an audited reason.</p>
+            <h2>{{ $periodIsApproved ? 'Record payroll payment' : 'Approval required' }}</h2>
+            <p class="muted-copy">{{ $periodIsApproved ? 'Payment is recorded once and applies the saved payroll deductions to outstanding balances.' : 'Only an approved payroll period can be paid. Request an authorized approver to approve this period first.' }}</p>
         </div>
-        <form method="POST" action="{{ route('payroll.paid', $payroll) }}" onsubmit="return confirm('Mark this payroll as paid and apply its cash advance installments?')">
-            @csrf
-            <button class="button button-primary" type="submit" @disabled(! $hasStatutoryCalculations || ! $attendancePreview['complete'] || ! $attendanceSummaryIsCurrent || (float) $payroll->net_pay < 0)>Mark ₱{{ number_format((float) $payroll->net_pay, 2) }} paid</button>
-        </form>
+        @if ($periodIsApproved)
+            <form method="POST" action="{{ route('payroll.paid', $payroll) }}" onsubmit="return confirm('Mark this payroll as paid and apply its cash advance installments?')">
+                @csrf
+                <button class="button button-primary" type="submit" @disabled(! $hasStatutoryCalculations || ! $attendancePreview['complete'] || ! $attendanceSummaryIsCurrent || (float) $payroll->net_pay < 0)>Mark ₱{{ number_format((float) $payroll->net_pay, 2) }} paid</button>
+            </form>
+        @endif
     </section>
 @endsection

@@ -7,6 +7,7 @@ use App\Models\CashAdvance;
 use App\Models\CashAdvanceRepayment;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\Expense;
 use App\Models\Payroll;
 use App\Models\PayrollPeriod;
 use App\Models\Role;
@@ -284,7 +285,10 @@ class CashAdvanceFeatureTest extends TestCase
         $repaymentAmount = (float) $payroll->details()
             ->where('component_type', 'advance_repayment')
             ->sum('amount');
+        $this->actingAs($admin)->post(route('payroll.periods.approve', $period))->assertRedirect();
         $this->actingAs($hr)->post(route('payroll.paid', $payroll))->assertRedirect();
+        $payrollExpenseNumber = 'PAY-'.str_pad((string) $payroll->id, 12, '0', STR_PAD_LEFT);
+        $payrollExpense = Expense::query()->where('expense_number', $payrollExpenseNumber)->firstOrFail();
         $expectedBalance = number_format(10000 - $repaymentAmount, 2, '.', '');
         $this->assertSame($expectedBalance, $advance->fresh()->balance);
         $this->assertSame('partially_paid', $advance->fresh()->status);
@@ -298,6 +302,7 @@ class CashAdvanceFeatureTest extends TestCase
             ->assertRedirect(route('payroll.index', ['year' => 2026, 'period_id' => $period->id]));
 
         $this->assertSame('unpaid', $payroll->fresh()->payment_status);
+        $this->assertSame('voided', $payrollExpense->fresh()->status);
         $this->assertSame('draft', $period->fresh()->status);
         $this->assertSame('10000.00', $advance->fresh()->balance);
         $this->assertNotNull(CashAdvanceRepayment::query()
@@ -306,7 +311,10 @@ class CashAdvanceFeatureTest extends TestCase
             ->firstOrFail()
             ->reversed_at);
 
+        $this->actingAs($admin)->post(route('payroll.periods.approve', $period))->assertRedirect();
         $this->actingAs($hr)->post(route('payroll.paid', $payroll))->assertRedirect();
+        $this->assertSame(1, Expense::query()->where('expense_number', $payrollExpenseNumber)->count());
+        $this->assertSame('approved', $payrollExpense->fresh()->status);
         $this->assertSame($expectedBalance, $advance->fresh()->balance);
         $this->assertSame(4, $advance->transactions()->count());
         $this->assertSame(
@@ -383,6 +391,7 @@ class CashAdvanceFeatureTest extends TestCase
             'allowances' => '0.00',
             'manual_deductions' => '0.00',
         ])->assertRedirect();
+        $this->actingAs($admin)->post(route('payroll.periods.approve', $period))->assertRedirect();
         $this->post(route('payroll.paid', $payroll))->assertRedirect();
         $this->assertSame('fully_paid', $smallBalanceAdvance->fresh()->status);
         $this->assertSame('0.00', $smallBalanceAdvance->fresh()->balance);

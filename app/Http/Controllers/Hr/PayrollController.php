@@ -9,6 +9,7 @@ use App\Models\CashAdvanceRepayment;
 use App\Models\CashAdvanceTransaction;
 use App\Models\Employee;
 use App\Models\EmployeeServiceFeeEarning;
+use App\Models\Expense;
 use App\Models\Payroll;
 use App\Models\PayrollDetail;
 use App\Models\PayrollPeriod;
@@ -32,8 +33,13 @@ class PayrollController extends Controller
         $filters = $request->validate([
             'year' => ['nullable', 'integer', 'min:2000', 'max:2200'],
             'period_id' => ['nullable', 'integer', 'exists:payroll_periods,id'],
+            'q' => ['nullable', 'string', 'max:120'],
+            'payment_status' => ['nullable', 'in:paid,unpaid'],
         ]);
-        $year = (int) ($filters['year'] ?? now()->year);
+        $selectedPeriod = isset($filters['period_id'])
+            ? PayrollPeriod::query()->find($filters['period_id'])
+            : null;
+        $year = (int) ($selectedPeriod?->starts_on->year ?? $filters['year'] ?? now()->year);
         $periodQuery = PayrollPeriod::query()->whereYear('starts_on', $year);
         $periods = (clone $periodQuery)
             ->withCount(['payrolls as employee_count'])
@@ -47,24 +53,28 @@ class PayrollController extends Controller
             ->paginate(12)
             ->withQueryString();
 
-        $selectedPeriod = null;
-        if (isset($filters['period_id'])) {
-            $selectedPeriod = PayrollPeriod::query()
-                ->whereYear('starts_on', $year)
-                ->find($filters['period_id']);
-        }
         $selectedPeriod ??= (clone $periodQuery)->latest('starts_on')->first();
 
         $payrolls = $selectedPeriod
             ? $selectedPeriod->payrolls()
                 ->with(['employee', 'details'])
+                ->when(($filters['payment_status'] ?? '') !== '', fn (Builder $query) => $query->where('payment_status', $filters['payment_status']))
+                ->when(($filters['q'] ?? '') !== '', function (Builder $query) use ($filters): void {
+                    $search = trim($filters['q']);
+                    $query->whereHas('employee', fn (Builder $employees) => $employees
+                        ->where('first_name', 'like', '%'.$search.'%')
+                        ->orWhere('middle_name', 'like', '%'.$search.'%')
+                        ->orWhere('last_name', 'like', '%'.$search.'%')
+                        ->orWhere('employee_number', 'like', '%'.$search.'%'));
+                })
                 ->orderBy('employee_id')
                 ->paginate(25, ['*'], 'payroll_page')
                 ->withQueryString()
             : collect();
 
         $analytics = Payroll::query()
-            ->whereHas('period', fn (Builder $query) => $query->whereYear('starts_on', $year))
+            ->where('payment_status', 'paid')
+            ->whereHas('period', fn (Builder $query) => $query->whereYear('starts_on', $year)->where('status', '!=', 'cancelled'))
             ->selectRaw('
                 COALESCE(SUM(gross_pay), 0) as gross_total,
                 COALESCE(SUM(deductions), 0) as deductions_total,
@@ -80,9 +90,14 @@ class PayrollController extends Controller
         return view('payroll.index', [
             'year' => $year,
             'periods' => $periods,
+            'periodOptions' => (clone $periodQuery)->latest('starts_on')->get(['id', 'name', 'starts_on', 'ends_on', 'status']),
             'selectedPeriod' => $selectedPeriod,
             'payrolls' => $payrolls,
             'analytics' => $analytics,
+            'search' => (string) ($filters['q'] ?? ''),
+            'paymentStatusFilter' => (string) ($filters['payment_status'] ?? ''),
+            'periodPaidCount' => $selectedPeriod?->payrolls()->where('payment_status', 'paid')->count() ?? 0,
+            'periodEmployeeCount' => $selectedPeriod?->payrolls()->count() ?? 0,
             'outstandingAdvances' => CashAdvance::query()
                 ->whereIn('status', ['released', 'partially_paid'])
                 ->sum('balance'),
@@ -93,6 +108,7 @@ class PayrollController extends Controller
             'canManage' => $request->user()->hasPermission('payroll.manage'),
             'canRequestAdvances' => $request->user()->hasPermission('cash_advances.request'),
             'canReverse' => $request->user()->hasPermission('payroll.reverse'),
+            'canApprove' => $request->user()->hasPermission('payroll.approve'),
         ]);
     }
 
@@ -364,6 +380,7 @@ class PayrollController extends Controller
             'storedAttendanceSummary' => $storedAttendanceSummary,
             'attendanceSummaryIsCurrent' => $attendanceSummaryIsCurrent,
             'hasStatutoryCalculations' => $hasStatutoryCalculations,
+            'periodIsApproved' => $payroll->period->approved_at !== null,
         ]);
     }
 
@@ -598,11 +615,14 @@ class PayrollController extends Controller
     ): RedirectResponse {
         DB::transaction(function () use ($request, $period, $calculations, $attendancePayroll): void {
             $period = PayrollPeriod::query()->lockForUpdate()->findOrFail($period->id);
+            if ($period->status !== 'draft') {
+                throw ValidationException::withMessages(['payroll' => 'Only a draft payroll period can be approved.']);
+            }
             if ($period->approved_at !== null) {
                 return;
             }
             $payrolls = $period->payrolls()->with(['employee', 'details'])->get();
-            if ($period->status !== 'draft' || $payrolls->isEmpty()) {
+            if ($payrolls->isEmpty()) {
                 throw ValidationException::withMessages(['payroll' => 'Generate a draft payroll before approving it.']);
             }
             $employees = new Collection($payrolls->pluck('employee')->all());
@@ -628,6 +648,34 @@ class PayrollController extends Controller
             ->with('status', 'Payroll period approved.');
     }
 
+    public function cancelPeriod(Request $request, PayrollPeriod $period): RedirectResponse
+    {
+        $validated = $request->validate([
+            'cancellation_reason' => ['required', 'string', 'min:3', 'max:1000'],
+        ]);
+
+        DB::transaction(function () use ($request, $period, $validated): void {
+            $lockedPeriod = PayrollPeriod::query()->lockForUpdate()->findOrFail($period->id);
+            if ($lockedPeriod->status === 'cancelled') {
+                throw ValidationException::withMessages(['payroll' => 'This payroll period is already cancelled.']);
+            }
+            if ($lockedPeriod->status === 'paid' || $lockedPeriod->payrolls()->where('payment_status', 'paid')->exists()) {
+                throw ValidationException::withMessages(['payroll' => 'Paid payroll must be reversed with an audited reason before the period can be cancelled.']);
+            }
+
+            $payrollIds = $lockedPeriod->payrolls()->pluck('id');
+            EmployeeServiceFeeEarning::query()->whereIn('payroll_id', $payrollIds)->update(['payroll_id' => null]);
+            $lockedPeriod->update(['status' => 'cancelled']);
+            $this->logActivity($request, 'hr.payroll_period_cancelled', $lockedPeriod, [
+                'reason' => $validated['cancellation_reason'],
+                'payroll_count' => $payrollIds->count(),
+            ]);
+        });
+
+        return redirect()->route('payroll.index', ['year' => $period->starts_on->year, 'period_id' => $period->id])
+            ->with('status', 'Payroll period cancelled and retained for audit. Unpaid service fees are available for a future payroll.');
+    }
+
     public function markPaid(
         Request $request,
         Payroll $payroll,
@@ -637,9 +685,9 @@ class PayrollController extends Controller
         DB::transaction(function () use ($request, $payroll, $calculations, $attendancePayroll): void {
             $lockedPayroll = Payroll::query()->lockForUpdate()->findOrFail($payroll->id);
             $period = PayrollPeriod::query()->lockForUpdate()->findOrFail($lockedPayroll->payroll_period_id);
-            if ($lockedPayroll->payment_status !== 'unpaid' || $period->status !== 'draft') {
+            if ($lockedPayroll->payment_status !== 'unpaid' || $period->status !== 'draft' || $period->approved_at === null) {
                 throw ValidationException::withMessages([
-                    'payroll' => 'This payroll has already been paid or its period is closed.',
+                    'payroll' => 'Approve this payroll period before recording payment. Paid, cancelled, or closed payroll cannot be paid again.',
                 ]);
             }
 
@@ -795,6 +843,8 @@ class PayrollController extends Controller
                 'paid_at' => now(),
             ]);
 
+            $this->recordPayrollExpense($request, $lockedPayroll, $period, $employee, $calculations);
+
             if (! $period->payrolls()->where('payment_status', '!=', 'paid')->exists()) {
                 $period->update(['status' => 'paid']);
             }
@@ -873,6 +923,15 @@ class PayrollController extends Controller
                 'reversed_by' => $request->user()->id,
                 'reversal_reason' => $validated['reversal_reason'],
             ]);
+            $expenseNumber = $this->payrollExpenseNumber($lockedPayroll);
+            $payrollExpense = Expense::query()->where('expense_number', $expenseNumber)->lockForUpdate()->first();
+            if ($payrollExpense?->status === 'approved') {
+                $payrollExpense->update(['status' => 'voided']);
+                $this->logActivity($request, 'finance.payroll_expense_voided', $payrollExpense, [
+                    'payroll_id' => $lockedPayroll->id,
+                    'reason' => $validated['reversal_reason'],
+                ]);
+            }
             $period->update(['status' => 'draft', 'approved_by' => null, 'approved_at' => null]);
             $this->logActivity($request, 'hr.payroll_reversed', $lockedPayroll, [
                 'reason' => $validated['reversal_reason'],
@@ -923,6 +982,48 @@ class PayrollController extends Controller
             ->exists();
 
         return $hasEmployeeContributions && $hasEmployerContributions;
+    }
+
+    private function recordPayrollExpense(
+        Request $request,
+        Payroll $payroll,
+        PayrollPeriod $period,
+        Employee $employee,
+        PayrollCalculationService $calculations,
+    ): void {
+        $expenseNumber = $this->payrollExpenseNumber($payroll);
+        $expense = Expense::query()->where('expense_number', $expenseNumber)->lockForUpdate()->first();
+        $amount = $calculations->fromCents(
+            $calculations->toCents($payroll->gross_pay)
+                + $calculations->toCents($payroll->employer_contributions),
+        );
+        $attributes = [
+            'category' => 'Payroll',
+            'description' => 'Payroll '.$period->name.' · '.$employee->fullName(),
+            'amount' => $amount,
+            'incurred_on' => $period->pay_date?->toDateString() ?? now((string) config('app.business_timezone'))->toDateString(),
+            'supplier_name' => null,
+            'status' => 'approved',
+            'recorded_by' => $request->user()->id,
+        ];
+
+        if ($expense === null) {
+            $expense = Expense::query()->create(['expense_number' => $expenseNumber, ...$attributes]);
+            $action = 'finance.payroll_expense_recorded';
+        } else {
+            $expense->update($attributes);
+            $action = 'finance.payroll_expense_reactivated';
+        }
+
+        $this->logActivity($request, $action, $expense, [
+            'payroll_id' => $payroll->id,
+            'amount' => $amount,
+        ]);
+    }
+
+    private function payrollExpenseNumber(Payroll $payroll): string
+    {
+        return 'PAY-'.str_pad((string) $payroll->id, 12, '0', STR_PAD_LEFT);
     }
 
     private function monthlySalarySnapshotCents(
@@ -1056,7 +1157,7 @@ class PayrollController extends Controller
     /**
      * @param  array<string, mixed>  $details
      */
-    private function logActivity(Request $request, string $action, PayrollPeriod|Payroll|CashAdvance $subject, array $details): void
+    private function logActivity(Request $request, string $action, PayrollPeriod|Payroll|CashAdvance|Expense $subject, array $details): void
     {
         ActivityLog::query()->create([
             'user_id' => $request->user()->id,

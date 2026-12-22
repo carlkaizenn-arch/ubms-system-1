@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\CashAdvance;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\EmployeeServiceFeeEarning;
+use App\Models\Expense;
 use App\Models\Payroll;
 use App\Models\PayrollPeriod;
 use App\Models\Position;
@@ -84,10 +86,12 @@ class PayrollManagementTest extends TestCase
         $this->actingAs($hrUser)
             ->get(route('payroll.index', ['year' => 2026]))
             ->assertOk()
-            ->assertSee('₱30,000.01')
-            ->assertSee('Payroll analytics by period')
+            ->assertSee('Gross payroll · paid · 2026')
+            ->assertSee('₱0.00')
+            ->assertSee('Payroll history')
+            ->assertSee('Payment progress')
             ->assertSee('Employer contributions')
-            ->assertSee('₱3,980.00')
+            ->assertSee('₱1,990.00')
             ->assertSee('SSS, PhilHealth, Pag-IBIG, and semi-monthly withholding tax are calculated automatically');
     }
 
@@ -115,9 +119,54 @@ class PayrollManagementTest extends TestCase
         $url = route('payroll.periods.approve', $period);
 
         $this->post($url)->assertForbidden();
+        $payroll = $period->payrolls()->sole();
+        $this->actingAs($hr)->from(route('payroll.edit', $payroll))
+            ->post(route('payroll.paid', $payroll))
+            ->assertRedirect(route('payroll.edit', $payroll))
+            ->assertSessionHasErrors('payroll');
+        $this->assertSame('unpaid', $payroll->fresh()->payment_status);
         $this->actingAs($finance)->post($url)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame($finance->id, $period->fresh()->approved_by);
-        $this->assertSame('unpaid', $period->payrolls()->sole()->payment_status);
+        $this->actingAs($hr)->put(route('payroll.update', $payroll), [
+            'holiday_pay' => '0.00',
+            'allowances' => '0.00',
+            'manual_deductions' => '0.00',
+        ])->assertRedirect();
+        $this->assertNull($period->fresh()->approved_at);
+        $this->actingAs($hr)->from(route('payroll.edit', $payroll))
+            ->post(route('payroll.paid', $payroll))
+            ->assertRedirect(route('payroll.edit', $payroll))
+            ->assertSessionHasErrors('payroll');
+        $this->actingAs($finance)->post($url)->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($hr)->post(route('payroll.paid', $payroll))->assertRedirect();
+        $this->assertSame('paid', $payroll->fresh()->payment_status);
+    }
+
+    public function test_hr_can_cancel_an_unpaid_payroll_with_a_reason_and_keep_its_audit_record(): void
+    {
+        $hr = $this->userWithRole('hr_staff');
+        $employee = Employee::factory()->create(['basic_salary' => '30000.00']);
+        $this->actingAs($hr)->post(route('payroll.periods.store'), [
+            'starts_on' => '2026-03-01',
+            'ends_on' => '2026-03-15',
+        ])->assertRedirect();
+
+        $period = PayrollPeriod::query()->whereDate('starts_on', '2026-03-01')->firstOrFail();
+        $payroll = $period->payrolls()->where('employee_id', $employee->id)->firstOrFail();
+        $detailsBefore = $payroll->details()->count();
+        $this->actingAs($hr)->post(route('payroll.periods.cancel', $period), [
+            'cancellation_reason' => 'Duplicate cutoff created in error',
+        ])->assertRedirect();
+
+        $this->assertSame('cancelled', $period->fresh()->status);
+        $this->assertDatabaseHas('payroll', ['id' => $payroll->id, 'payroll_period_id' => $period->id]);
+        $this->assertSame($detailsBefore, $payroll->details()->count());
+        $audit = ActivityLog::query()->where('action', 'hr.payroll_period_cancelled')->latest('id')->firstOrFail();
+        $this->assertSame($hr->id, $audit->user_id);
+        $this->assertSame('Duplicate cutoff created in error', $audit->details['reason']);
+        $this->actingAs($hr)->get(route('payroll.index', ['period_id' => $period->id]))
+            ->assertOk()
+            ->assertSee('Cancelled');
     }
 
     public function test_selected_payroll_period_paginates_employee_details_and_preserves_filters(): void
@@ -147,9 +196,9 @@ class PayrollManagementTest extends TestCase
         $this->actingAs($hrUser)
             ->get(route('payroll.index', ['year' => 2026, 'period_id' => $period->id]))
             ->assertOk()
-            ->assertSee('<td><strong>Payroll 01</strong>', false)
+            ->assertSee('Payroll 01')
             ->assertSee('Page 1 of 2')
-            ->assertDontSee('<td><strong>Payroll 26</strong>', false);
+            ->assertDontSee('Payroll 26');
 
         $this->get(route('payroll.index', [
             'year' => 2026,
@@ -157,9 +206,9 @@ class PayrollManagementTest extends TestCase
             'payroll_page' => 2,
         ]))
             ->assertOk()
-            ->assertSee('<td><strong>Payroll 26</strong>', false)
+            ->assertSee('Payroll 26')
             ->assertSee('Page 2 of 2')
-            ->assertDontSee('<td><strong>Payroll 01</strong>', false);
+            ->assertDontSee('Payroll 01');
     }
 
     public function test_hr_payroll_applies_authorized_advance_installment_when_finalized(): void
@@ -211,9 +260,17 @@ class PayrollManagementTest extends TestCase
         $this->assertSame('13308.75', $payroll->net_pay);
         $this->assertSame('1990.00', $payroll->employer_contributions);
 
+        $this->actingAs($administrator)->post(route('payroll.periods.approve', $period))->assertRedirect();
         $this->actingAs($hrUser)->post(route('payroll.paid', $payroll))->assertRedirect();
 
         $this->assertSame('paid', $payroll->fresh()->payment_status);
+        $payrollExpenseNumber = 'PAY-'.str_pad((string) $payroll->id, 12, '0', STR_PAD_LEFT);
+        $payrollExpense = Expense::query()->where('expense_number', $payrollExpenseNumber)->firstOrFail();
+        $this->assertSame('Payroll', $payrollExpense->category);
+        $this->assertSame(
+            number_format((float) $payroll->gross_pay + (float) $payroll->employer_contributions, 2, '.', ''),
+            $payrollExpense->amount,
+        );
         $this->assertSame('paid', $period->fresh()->status);
         $this->assertSame('2500.00', $advance->fresh()->balance);
         $this->assertSame('partially_paid', $advance->fresh()->status);
@@ -236,6 +293,7 @@ class PayrollManagementTest extends TestCase
             ->assertSessionHasErrors('payroll');
 
         $this->assertDatabaseCount('cash_advance_repayments', 1);
+        $this->assertSame(1, Expense::query()->where('expense_number', $payrollExpenseNumber)->count());
         $this->assertSame('2500.00', $advance->fresh()->balance);
 
         $this->actingAs($hrUser)
@@ -377,6 +435,7 @@ class PayrollManagementTest extends TestCase
     public function test_completed_repair_fees_are_added_to_a_draft_payroll_only_once(): void
     {
         $hrUser = $this->userWithRole('hr_staff');
+        $administrator = $this->userWithRole('administrator');
         $employee = Employee::factory()->create([
             'position_id' => Position::query()->where('code', 'TECHNICIAN')->value('id'),
             'basic_salary' => '30000.00',
@@ -452,6 +511,7 @@ class PayrollManagementTest extends TestCase
         $this->assertSame('125.00', $payroll->fresh()->service_fees);
         $this->assertSame(1, $payroll->details()->where('description', 'Repair service fee · '.$job->job_number)->count());
 
+        $this->actingAs($administrator)->post(route('payroll.periods.approve', $period))->assertRedirect();
         $this->actingAs($hrUser)->post(route('payroll.paid', $payroll))->assertRedirect();
 
         $this->actingAs($hrUser)->post(route('payroll.periods.store'), [
@@ -488,6 +548,7 @@ class PayrollManagementTest extends TestCase
     public function test_legacy_unpaid_payroll_must_be_recalculated_before_payment(): void
     {
         $hrUser = $this->userWithRole('hr_staff');
+        $administrator = $this->userWithRole('administrator');
         $employee = Employee::factory()->create(['basic_salary' => '30000.00']);
 
         $this->actingAs($hrUser)->post(route('payroll.periods.store'), [
@@ -528,6 +589,7 @@ class PayrollManagementTest extends TestCase
             ->firstOrFail()
             ->calculation_data;
         $this->assertSame(11, $summary['worked_days']);
+        $this->actingAs($administrator)->post(route('payroll.periods.approve', $payroll->period))->assertRedirect();
         $this->actingAs($hrUser)->post(route('payroll.paid', $payroll))->assertRedirect();
         $this->assertSame('paid', $payroll->fresh()->payment_status);
         $this->assertSame('1990.00', $payroll->fresh()->employer_contributions);

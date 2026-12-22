@@ -352,6 +352,7 @@ Route::middleware(['auth', 'permission:payroll.manage'])
     ->name('payroll.')
     ->group(function (): void {
         Route::post('/periods', [PayrollController::class, 'storePeriod'])->name('periods.store');
+        Route::post('/periods/{period}/cancel', [PayrollController::class, 'cancelPeriod'])->name('periods.cancel');
         Route::get('/{payroll}/edit', [PayrollController::class, 'edit'])->name('edit');
         Route::put('/{payroll}', [PayrollController::class, 'update'])->name('update');
         Route::post('/{payroll}/paid', [PayrollController::class, 'markPaid'])->name('paid');

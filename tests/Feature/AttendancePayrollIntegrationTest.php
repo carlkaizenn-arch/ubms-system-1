@@ -101,6 +101,7 @@ class AttendancePayrollIntegrationTest extends TestCase
     public function test_approved_overtime_and_corrections_recalculate_before_payment_and_payslip_access(): void
     {
         $hrUser = $this->userWithRole('hr_staff');
+        $financeUser = $this->userWithRole('finance_staff');
         $employeeUser = User::factory()->create();
         $employee = Employee::factory()->create([
             'basic_salary' => '36500.00',
@@ -180,6 +181,7 @@ class AttendancePayrollIntegrationTest extends TestCase
         $this->assertSame(1, $payroll->details()->where('description', 'Approved overtime pay')->count());
         $this->assertSame('660.00', $payroll->fresh()->overtime_pay);
 
+        $this->actingAs($financeUser)->post(route('payroll.periods.approve', $period))->assertRedirect();
         $this->actingAs($hrUser)->post(route('payroll.paid', $payroll))->assertRedirect();
         $this->assertSame('paid', $payroll->fresh()->payment_status);
         $this->actingAs($employeeUser)
@@ -193,6 +195,7 @@ class AttendancePayrollIntegrationTest extends TestCase
     public function test_payroll_cannot_be_paid_with_missing_attendance_until_draft_is_recalculated(): void
     {
         $hrUser = $this->userWithRole('hr_staff');
+        $financeUser = $this->userWithRole('finance_staff');
         $employee = Employee::factory()->create(['basic_salary' => '36500.00']);
         $this->createWeekdaySchedule($employee, '2026-03-01');
         $this->createCompleteAttendance($employee, '2026-03-01', '2026-03-15', [
@@ -214,6 +217,7 @@ class AttendancePayrollIntegrationTest extends TestCase
 
         $this->createAttendance($employee, '2026-03-03');
         $this->savePayrollCalculation($hrUser, $payroll);
+        $this->actingAs($financeUser)->post(route('payroll.periods.approve', $period))->assertRedirect();
         $this->actingAs($hrUser)->post(route('payroll.paid', $payroll))->assertRedirect();
         $this->assertSame('paid', $payroll->fresh()->payment_status);
     }

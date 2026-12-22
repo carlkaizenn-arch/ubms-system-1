@@ -712,6 +712,12 @@
     };
 
     document.addEventListener('click', async (event) => {
+        const payrollDetailRow = event.target.closest('[data-payroll-detail-row]');
+        if (payrollDetailRow && !event.target.closest('a, button, input, select, textarea, summary')) {
+            document.getElementById(payrollDetailRow.dataset.dialogId)?.showModal();
+            return;
+        }
+
         const summaryList = event.target.closest('[data-stock-summary-list]');
         if (summaryList) {
             event.preventDefault();
@@ -826,6 +832,13 @@
         } catch (error) {
             content.textContent = error.message;
         }
+    });
+
+    document.addEventListener('keydown', (event) => {
+        const payrollDetailRow = event.target.closest('[data-payroll-detail-row]');
+        if (!payrollDetailRow || event.target !== payrollDetailRow || !['Enter', ' '].includes(event.key)) return;
+        event.preventDefault();
+        document.getElementById(payrollDetailRow.dataset.dialogId)?.showModal();
     });
 
     document.addEventListener('submit', async (event) => {
