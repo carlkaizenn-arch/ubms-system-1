@@ -21,6 +21,33 @@
             non_vat: 'non_vat', vat_inclusive: 'standard_vat', vat_exclusive: 'standard_vat',
             vat_exempt: 'vat_exempt', zero_rated: 'zero_rated',
         }[type] || 'non_vat');
+        const taxTypeForSupplier = (supplierOption) => {
+            const classification = supplierOption?.dataset.taxClassification || 'non_vat';
+            const vatRegistered = supplierOption?.dataset.vatRegistered === '1';
+            if (classification === 'standard_vat' && vatRegistered) {
+                return supplierOption.dataset.pricingMode === 'inclusive' ? 'vat_inclusive' : 'vat_exclusive';
+            }
+            if (classification === 'vat_exempt') return 'vat_exempt';
+            if (classification === 'zero_rated' && vatRegistered) return 'zero_rated';
+            return 'non_vat';
+        };
+        const syncSupplierTaxType = (useSupplierDefault = false) => {
+            const supplierOption = supplierSelect.selectedOptions[0];
+            if (!supplierOption?.value || !taxTypeSelect) {
+                showSupplierTaxHint();
+                return;
+            }
+
+            const vatRegistered = supplierOption.dataset.vatRegistered === '1';
+            const vatChargeTypes = ['vat_inclusive', 'vat_exclusive', 'zero_rated'];
+            taxTypeSelect.querySelectorAll('option').forEach((option) => {
+                option.disabled = vatChargeTypes.includes(option.value) && !vatRegistered;
+            });
+
+            if (useSupplierDefault || (vatChargeTypes.includes(taxTypeSelect.value) && !vatRegistered)) {
+                taxTypeSelect.value = taxTypeForSupplier(supplierOption);
+            }
+        };
         const syncLineDefaults = (row) => {
             const classification = row.querySelector('[data-line-tax-classification]');
             const selectedType = taxTypeSelect?.value;
@@ -55,6 +82,10 @@
             if (!taxTypeSelect?.value) {
                 showSupplierTaxHint();
             } else if (taxTypeHelp) {
+                const supplierOption = supplierSelect.selectedOptions[0];
+                const vatRegistrationNote = supplierOption?.value && supplierOption.dataset.vatRegistered !== '1'
+                    ? ' This supplier is marked not VAT-registered; update its supplier profile before choosing a VAT-charged treatment.'
+                    : '';
                 taxTypeHelp.textContent = type === 'vat_inclusive'
                     ? 'Unit cost already includes VAT; the VAT portion is extracted without adding tax again.'
                     : type === 'vat_exclusive'
@@ -64,6 +95,9 @@
                         : type === 'zero_rated'
                             ? 'No VAT is added; this line remains recorded as Zero-Rated.'
                             : 'No VAT is added.';
+                if (vatRegistrationNote && type === 'non_vat') {
+                    taxTypeHelp.textContent = 'This supplier is marked not VAT-registered. Non-VAT is selected; update its supplier profile if the quotation or invoice shows a valid VAT registration.';
+                }
             }
         };
         const updateTotals = () => {
@@ -193,8 +227,7 @@
                 supplierSelect.add(option);
                 supplierSelect.value = String(result.id);
                 setSupplierTerms(true);
-                taxTypeSelect.value = '';
-                showSupplierTaxHint();
+                syncSupplierTaxType(true);
                 items.querySelectorAll('[data-order-row]').forEach((row) => syncLineDefaults(row));
                 applyTaxType();
                 updateTotals();
@@ -209,8 +242,7 @@
         });
         supplierSelect.addEventListener('change', () => {
             setSupplierTerms(true);
-            taxTypeSelect.value = '';
-            showSupplierTaxHint();
+            syncSupplierTaxType(true);
             items.querySelectorAll('[data-order-row]').forEach(syncLineDefaults);
             applyTaxType();
             updateTotals();
@@ -233,6 +265,7 @@
         });
         setSupplierTerms();
         if (form.dataset.initialTaxType && taxTypeSelect) taxTypeSelect.value = form.dataset.initialTaxType;
+        syncSupplierTaxType();
         showSupplierTaxHint();
         items.querySelectorAll('[data-order-row]').forEach((row) => syncLineDefaults(row));
         applyTaxType();
