@@ -252,16 +252,6 @@ class PurchaseOrderController extends Controller
                     ? $item['tax_classification']
                     : $defaultClassification;
                 $taxRate = $classification === 'standard_vat' ? (float) SystemSetting::purchaseStandardVatRate() : 0.0;
-                if ($classification === 'standard_vat' && ! $supplier->vat_registered) {
-                    throw ValidationException::withMessages([
-                        'tax_type' => 'This supplier is not marked VAT registered. Review the supplier profile or choose the tax type shown on its quotation.',
-                    ]);
-                }
-                if ($classification === 'zero_rated' && ! $supplier->vat_registered) {
-                    throw ValidationException::withMessages([
-                        'tax_type' => 'Zero-rated treatment requires a VAT-registered supplier.',
-                    ]);
-                }
                 $priceIncludesTax = $taxType === 'vat_inclusive';
                 $rateBasisPoints = (int) round($taxRate * 100);
                 $lineAllowsVat = $classification === 'standard_vat';
@@ -341,6 +331,7 @@ class PurchaseOrderController extends Controller
                 'order_number' => $validated['order_number'] ?? 'PO-'.now()->format('Ymd').'-'.Str::upper((string) Str::ulid()),
                 'submission_key' => $validated['submission_key'] ?? null,
                 'supplier_id' => $supplier->id,
+                'tax_type' => $taxType,
                 'ordered_by' => $request->user()->id,
                 'status' => $intent === 'draft' ? 'draft' : 'ordered',
                 'ordered_at' => $intent === 'draft' ? null : ($validated['ordered_at'] ?? today()),

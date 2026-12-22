@@ -38,13 +38,7 @@
                 return;
             }
 
-            const vatRegistered = supplierOption.dataset.vatRegistered === '1';
-            const vatChargeTypes = ['vat_inclusive', 'vat_exclusive', 'zero_rated'];
-            taxTypeSelect.querySelectorAll('option').forEach((option) => {
-                option.disabled = vatChargeTypes.includes(option.value) && !vatRegistered;
-            });
-
-            if (useSupplierDefault || (vatChargeTypes.includes(taxTypeSelect.value) && !vatRegistered)) {
+            if (useSupplierDefault) {
                 taxTypeSelect.value = taxTypeForSupplier(supplierOption);
             }
         };
@@ -83,9 +77,7 @@
                 showSupplierTaxHint();
             } else if (taxTypeHelp) {
                 const supplierOption = supplierSelect.selectedOptions[0];
-                const vatRegistrationNote = supplierOption?.value && supplierOption.dataset.vatRegistered !== '1'
-                    ? ' This supplier is marked not VAT-registered; update its supplier profile before choosing a VAT-charged treatment.'
-                    : '';
+                const supplierNotMarkedVatRegistered = supplierOption?.value && supplierOption.dataset.vatRegistered !== '1';
                 taxTypeHelp.textContent = type === 'vat_inclusive'
                     ? 'Unit cost already includes VAT; the VAT portion is extracted without adding tax again.'
                     : type === 'vat_exclusive'
@@ -95,8 +87,8 @@
                         : type === 'zero_rated'
                             ? 'No VAT is added; this line remains recorded as Zero-Rated.'
                             : 'No VAT is added.';
-                if (vatRegistrationNote && type === 'non_vat') {
-                    taxTypeHelp.textContent = 'This supplier is marked not VAT-registered. Non-VAT is selected; update its supplier profile if the quotation or invoice shows a valid VAT registration.';
+                if (supplierNotMarkedVatRegistered && ['vat_inclusive', 'vat_exclusive', 'zero_rated'].includes(type)) {
+                    taxTypeHelp.textContent += ' The supplier profile is marked not VAT-registered; verify the supplier invoice and update its profile if needed.';
                 }
             }
         };
@@ -272,7 +264,7 @@
         });
         setSupplierTerms();
         if (form.dataset.initialTaxType && taxTypeSelect) taxTypeSelect.value = form.dataset.initialTaxType;
-        syncSupplierTaxType();
+        syncSupplierTaxType(!taxTypeSelect?.value);
         showSupplierTaxHint();
         items.querySelectorAll('[data-order-row]').forEach((row) => syncLineDefaults(row));
         applyTaxType();

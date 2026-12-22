@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'cancelled_by',
     'cancellation_reason',
     'supplier_id',
+    'tax_type',
     'ordered_by',
     'status',
     'ordered_at',

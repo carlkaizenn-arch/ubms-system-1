@@ -116,6 +116,36 @@ class PurchaseOrderTaxTest extends TestCase
         $this->assertSame('100.00', $zeroRated->total);
     }
 
+    public function test_purchase_tax_type_can_be_selected_independently_of_supplier_default(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $supplier = $this->nonVatSupplier();
+        $product = $this->product('SELECTABLE-TAX-TYPE');
+        $cases = [
+            'non_vat' => ['cost' => '100.00', 'tax' => '0.00', 'total' => '100.00'],
+            'vat_inclusive' => ['cost' => '112.00', 'tax' => '12.00', 'total' => '112.00'],
+            'vat_exclusive' => ['cost' => '100.00', 'tax' => '12.00', 'total' => '112.00'],
+            'vat_exempt' => ['cost' => '100.00', 'tax' => '0.00', 'total' => '100.00'],
+            'zero_rated' => ['cost' => '100.00', 'tax' => '0.00', 'total' => '100.00'],
+        ];
+
+        foreach ($cases as $taxType => $amounts) {
+            $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
+                'supplier_id' => $supplier->id,
+                'tax_type' => $taxType,
+                'items' => [['product_id' => $product->id, 'quantity' => '1', 'unit_cost' => $amounts['cost']]],
+            ])->assertRedirect();
+
+            $order = PurchaseOrder::query()->latest('id')->firstOrFail();
+            $this->assertSame($taxType, $order->tax_type);
+            $this->assertSame($amounts['tax'], $order->tax_amount);
+            $this->assertSame($amounts['total'], $order->total);
+            $this->actingAs($administrator)->get(route('purchasing.orders.show', $order))
+                ->assertOk()
+                ->assertSee(str($taxType)->replace('_', ' ')->title());
+        }
+    }
+
     public function test_inclusive_vat_is_extracted_without_adding_vat_twice(): void
     {
         $administrator = $this->userWithRole('administrator');
@@ -181,21 +211,24 @@ class PurchaseOrderTaxTest extends TestCase
         $this->assertSame('162.00', $order->total);
     }
 
-    public function test_non_vat_supplier_cannot_have_a_standard_vat_purchase_line(): void
+    public function test_invoice_tax_type_can_override_an_unverified_supplier_default(): void
     {
         $administrator = $this->userWithRole('administrator');
         $supplier = $this->nonVatSupplier();
         $product = $this->product('NON-VAT');
 
-        $this->actingAs($administrator)->from(route('purchasing.orders.create'))->post(route('purchasing.orders.store'), [
+        $this->actingAs($administrator)->post(route('purchasing.orders.store'), [
             'supplier_id' => $supplier->id,
             'tax_type' => 'vat_exclusive',
             'items' => [[
                 'product_id' => $product->id, 'quantity' => '1', 'unit_cost' => '100.00',
             ]],
-        ])->assertRedirect(route('purchasing.orders.create'))->assertSessionHasErrors('tax_type');
+        ])->assertRedirect();
 
-        $this->assertDatabaseCount('purchase_orders', 0);
+        $order = PurchaseOrder::query()->firstOrFail();
+        $this->assertSame('vat_exclusive', $order->tax_type);
+        $this->assertSame('12.00', $order->tax_amount);
+        $this->assertSame('112.00', $order->total);
     }
 
     public function test_procurement_user_can_select_tax_type_but_cannot_override_item_classification(): void
