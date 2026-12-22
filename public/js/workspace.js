@@ -162,6 +162,14 @@
             const field = form.querySelector('[data-payment-terms]');
             if (terms !== undefined && (force || !field.value)) field.value = terms;
         };
+        const setQuickSupplierOpen = (isOpen) => {
+            quickSupplier.hidden = !isOpen;
+            quickSupplier.querySelectorAll('input, select, textarea, button').forEach((control) => {
+                control.disabled = !isOpen;
+            });
+            if (isOpen) quickSupplier.querySelector('[data-quick-supplier-name]').focus();
+        };
+        setQuickSupplierOpen(false);
         form.querySelector('#add-order-item')?.addEventListener('click', () => {
             const row = template.content.firstElementChild.cloneNode(true);
             row.querySelectorAll('[name]').forEach((input) => { input.name = input.name.replaceAll('__INDEX__', String(nextIndex)); });
@@ -188,8 +196,7 @@
             }
         });
         form.querySelector('[data-toggle-supplier-form]')?.addEventListener('click', () => {
-            quickSupplier.hidden = !quickSupplier.hidden;
-            if (!quickSupplier.hidden) quickSupplier.querySelector('[data-quick-supplier-name]').focus();
+            setQuickSupplierOpen(quickSupplier.hidden);
         });
         form.querySelector('[data-save-quick-supplier]')?.addEventListener('click', async (event) => {
             const button = event.currentTarget;
@@ -231,13 +238,13 @@
                 items.querySelectorAll('[data-order-row]').forEach((row) => syncLineDefaults(row));
                 applyTaxType();
                 updateTotals();
-                quickSupplier.hidden = true;
+                setQuickSupplierOpen(false);
                 quickSupplier.querySelectorAll('input').forEach((input) => { if (input.type !== 'number') input.value = ''; });
             } catch (saveError) {
                 error.textContent = saveError.message;
                 error.hidden = false;
             } finally {
-                button.disabled = false;
+                button.disabled = quickSupplier.hidden;
             }
         });
         supplierSelect.addEventListener('change', () => {

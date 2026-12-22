@@ -225,6 +225,7 @@ class PurchaseOrderTaxTest extends TestCase
             ->assertSee('VAT Exempt')
             ->assertSee('Zero-Rated')
             ->assertSee('Item tax override')
+            ->assertSee('data-quick-supplier-name maxlength="255" required disabled', false)
             ->assertDontSee('Advanced tax settings')
             ->assertDontSee('name="allow_vat"', false)
             ->assertDontSee('Tax rate (%)')

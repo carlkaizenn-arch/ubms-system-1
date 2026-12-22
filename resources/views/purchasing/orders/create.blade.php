@@ -115,7 +115,7 @@
                 <button class="table-action" type="button" data-toggle-supplier-form>＋ New supplier</button>
                 <section class="quick-supplier-panel" data-supplier-quick-add hidden>
                     <h3>Quick add supplier</h3>
-                    <label class="form-field"><span>Supplier name</span><input data-quick-supplier-name maxlength="255" required></label>
+                    <label class="form-field"><span>Supplier name</span><input data-quick-supplier-name maxlength="255" required disabled></label>
                     <label class="form-field"><span>Contact person</span><input data-quick-supplier-contact maxlength="255"></label>
                     <label class="form-field"><span>Email</span><input data-quick-supplier-email type="email" maxlength="254"></label>
                     <label class="form-field"><span>Phone</span><input data-quick-supplier-phone maxlength="40"></label>
