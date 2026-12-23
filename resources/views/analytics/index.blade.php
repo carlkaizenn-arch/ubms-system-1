@@ -74,6 +74,12 @@
             @if ($canServices)<a href="{{ route('analytics.index', ['tab' => 'services']) }}"><strong>{{ $serviceForecasts->isEmpty() ? '—' : number_format((int) round($serviceTotal)) }}</strong><span>service jobs forecast in the next 7 days</span><b aria-hidden="true">→</b></a>@endif
             @if ($canAttendance)<a href="{{ route('analytics.index', ['tab' => 'workforce', 'attendance_period' => $attendancePeriod]) }}"><strong>{{ $workforce['forecast']['available'] ? number_format((int) round($workforce['forecast']['expected'])) : '—' }}</strong><span>expected attendance · staffing threshold not configured</span><b aria-hidden="true">→</b></a>@endif
         </div></section>
+        <details class="panel analytics-section analytics-advanced"><summary>Advanced · Forecast accuracy</summary>
+            @if ($accuracy->isEmpty())<p class="panel-footnote">No validation results are available yet.</p>@else
+                <div class="table-scroll"><table class="data-table"><thead><tr><th>Module</th><th>Series</th><th>Holdout</th><th>MAE</th><th>MAPE</th></tr></thead><tbody>@foreach ($accuracy as $module => $scores)@foreach ($scores as $score)<tr><td>{{ \App\Services\Analytics\PredictionReader::LABELS[$module] ?? str($module)->title() }}</td><td>{{ str($score->series)->replace('_', ' ') }}</td><td>{{ $score->validation_start }} – {{ $score->validation_end }}</td><td>{{ number_format((float) $score->mae, 2) }}</td><td>{{ $score->mape === null ? 'Unavailable' : number_format((float) $score->mape, 2).'%' }}</td></tr>@endforeach @endforeach</tbody></table></div>
+            @endif
+        </details>
+        </div>
         <div id="analytics-panel-sales" role="tabpanel" aria-labelledby="analytics-tab-sales" tabindex="0" data-analytics-tab-panel="sales" @if ($tab !== 'sales') hidden @endif>
         @if ($canSales)
             <section class="panel analytics-section" id="sales-forecast">
@@ -241,11 +247,5 @@
             </div>
         @endif
 
-        <details class="panel analytics-section analytics-advanced"><summary>Advanced · Forecast accuracy</summary>
-            @if ($accuracy->isEmpty())<p class="panel-footnote">No validation results are available yet.</p>@else
-                <div class="table-scroll"><table class="data-table"><thead><tr><th>Module</th><th>Series</th><th>Holdout</th><th>MAE</th><th>MAPE</th></tr></thead><tbody>@foreach ($accuracy as $module => $scores)@foreach ($scores as $score)<tr><td>{{ \App\Services\Analytics\PredictionReader::LABELS[$module] ?? str($module)->title() }}</td><td>{{ str($score->series)->replace('_', ' ') }}</td><td>{{ $score->validation_start }} – {{ $score->validation_end }}</td><td>{{ number_format((float) $score->mae, 2) }}</td><td>{{ $score->mape === null ? 'Unavailable' : number_format((float) $score->mape, 2).'%' }}</td></tr>@endforeach @endforeach</tbody></table></div>
-            @endif
-        </details>
-        </div>
     </section>
 @endsection

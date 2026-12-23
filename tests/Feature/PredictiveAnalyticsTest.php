@@ -303,6 +303,48 @@ class PredictiveAnalyticsTest extends TestCase
             ->assertSee('role="tab" data-analytics-tab-link="overview"', false);
     }
 
+    public function test_each_analytics_tab_renders_as_an_independent_visible_panel(): void
+    {
+        $this->seed();
+        $this->withoutVite();
+        $this->actingAs($this->administrator());
+
+        $expectedContent = [
+            'overview' => 'Business insights',
+            'sales' => 'Actual vs forecast',
+            'inventory' => 'Restock Recommendations',
+            'services' => 'Service Demand Forecast',
+            'workforce' => 'Workforce availability',
+        ];
+
+        foreach ($expectedContent as $tab => $content) {
+            $response = $this->get(route('analytics.index', ['tab' => $tab]))->assertOk();
+            $response->assertSee($content);
+
+            $document = new \DOMDocument;
+            $previousLibxmlErrorState = libxml_use_internal_errors(true);
+            $document->loadHTML($response->getContent());
+            libxml_clear_errors();
+            libxml_use_internal_errors($previousLibxmlErrorState);
+            $xpath = new \DOMXPath($document);
+            $panels = $xpath->query('//*[@data-analytics-tab-panel]');
+
+            $this->assertCount(5, $panels);
+
+            foreach ($panels as $panel) {
+                $ancestor = $panel->parentNode;
+                while ($ancestor instanceof \DOMElement) {
+                    $this->assertFalse($ancestor->hasAttribute('data-analytics-tab-panel'));
+                    $ancestor = $ancestor->parentNode;
+                }
+                $this->assertSame(
+                    $panel->getAttribute('data-analytics-tab-panel') !== $tab,
+                    $panel->hasAttribute('hidden'),
+                );
+            }
+        }
+    }
+
     public function test_inventory_restock_filter_paginates_and_supplier_delivery_uses_open_purchase_orders(): void
     {
         $this->seed();
