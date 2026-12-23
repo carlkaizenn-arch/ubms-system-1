@@ -105,6 +105,7 @@ class ServiceJobController extends Controller
             'job_type' => ['nullable', 'string', 'in:all,repair,installation,service'],
             'scheduled_date' => ['nullable', 'date'],
             'technician' => ['nullable', 'integer', 'min:1'],
+            'service_id' => ['nullable', 'integer', 'exists:services,id'],
         ]);
         $search = trim($filters['search'] ?? '');
         $status = $filters['status'] ?? 'all';
@@ -129,6 +130,7 @@ class ServiceJobController extends Controller
             ->when($status !== 'all' && $status !== 'open', fn (Builder $query) => $query->where('status', $status))
             ->when($jobType !== 'all', fn (Builder $query) => $query->where('job_type', $jobType))
             ->when($scheduledDate !== null, fn (Builder $query) => $query->whereDate('scheduled_at', $scheduledDate))
+            ->when(isset($filters['service_id']), fn (Builder $query) => $query->where('service_id', $filters['service_id']))
             ->when($technicianId, fn (Builder $query) => $query
                 ->whereHas('assignments', fn (Builder $assignment) => $assignment->where('employee_id', $technicianId)))
             ->orderByDesc('id')
@@ -148,6 +150,7 @@ class ServiceJobController extends Controller
             'status' => $status,
             'jobType' => $jobType,
             'scheduledDate' => $scheduledDate,
+            'serviceId' => (string) ($filters['service_id'] ?? ''),
             'technicianId' => $technicianId,
             'serviceFees' => $technicianId && $request->user()->hasPermission('payroll.view')
                 ? EmployeeServiceFeeEarning::query()->where('employee_id', $technicianId)

@@ -201,9 +201,17 @@ class NotificationCenterService
         }
 
         if ($can('analytics.view')) {
-            foreach (DB::table('analytics_alerts')->orderByDesc('generated_at')->limit(40)->get(['id', 'message', 'priority']) as $alert) {
-                $severity = (int) $alert->priority >= 3 ? 'critical' : 'warning';
-                $add($events, 'analytics', 'alert:'.$alert->id, $severity, 'Predictive insight', $alert->message, route('analytics.index'), 'analytics_alert', (int) $alert->id);
+            $latestForecastAt = DB::table('predictions')->where('module', 'system')->where('metric', 'generated')->max('generated_at');
+            if ($latestForecastAt !== null) {
+                foreach (DB::table('analytics_alerts')->where('generated_at', $latestForecastAt)->orderByDesc('priority')->limit(40)->get(['module', 'entity_type', 'entity_id', 'message', 'priority']) as $alert) {
+                    $severity = (int) $alert->priority >= 90 ? 'critical' : ((int) $alert->priority >= 70 ? 'warning' : 'information');
+                    $conditionKey = implode(':', [
+                        'alert', $alert->module, $alert->entity_type,
+                        $alert->entity_id === null ? 'module' : (string) $alert->entity_id,
+                    ]);
+                    $add($events, 'analytics', $conditionKey, $severity, 'Predictive insight', $alert->message,
+                        route('analytics.index'), $alert->entity_type, $alert->entity_id === null ? null : (int) $alert->entity_id);
+                }
             }
         }
 

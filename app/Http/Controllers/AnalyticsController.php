@@ -7,6 +7,7 @@ use App\Services\Analytics\PredictionReader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -17,6 +18,9 @@ class AnalyticsController extends Controller
         $filters = $request->validate([
             'period' => ['sometimes', 'integer', 'in:7,14,30'],
             'metric' => ['sometimes', 'in:revenue,transactions'],
+            'inventory_view' => ['sometimes', 'in:restock,all'],
+            'inventory_search' => ['sometimes', 'string', 'max:100'],
+            'inventory_page_size' => ['sometimes', 'integer', 'in:10,20,50'],
         ]);
         $period = (int) ($filters['period'] ?? 7);
         $metric = $filters['metric'] ?? 'revenue';
@@ -44,6 +48,9 @@ class AnalyticsController extends Controller
         }
 
         $inventory = collect();
+        $inventoryView = $filters['inventory_view'] ?? 'restock';
+        $inventorySearch = trim($filters['inventory_search'] ?? '');
+        $inventoryPageSize = (int) ($filters['inventory_page_size'] ?? 10);
         if ($canInventory) {
             $usage = $reader->snapshotRows('predictions')->where('module', 'inventory')->where('metric', 'daily_usage')->whereNotNull('entity_id')->get()->keyBy('entity_id');
             $reorders = $reader->snapshotRows('predictions')->where('module', 'inventory')->where('metric', 'reorder_quantity')->whereNotNull('entity_id')->get()->keyBy('entity_id');
@@ -51,8 +58,15 @@ class AnalyticsController extends Controller
                 ->whereIn('po.status', ['ordered', 'partially_received'])->select('item.product_id')
                 ->selectRaw('SUM(CASE WHEN item.quantity_ordered > item.quantity_received THEN item.quantity_ordered - item.quantity_received ELSE 0 END) as incoming_quantity')
                 ->groupBy('item.product_id')->pluck('incoming_quantity', 'product_id');
-            $products = DB::table('products')->where('is_active', true)->where('tracks_inventory', true)
-                ->orderBy('name')->get(['id', 'name', 'sku', 'stock_on_hand', 'reorder_level']);
+            $products = DB::table('products')
+                ->join('units', 'units.id', '=', 'products.unit_id')
+                ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
+                ->where('products.is_active', true)->where('products.tracks_inventory', true)
+                ->orderBy('products.name')->get([
+                    'products.id', 'products.name', 'products.sku', 'products.barcode',
+                    'products.stock_on_hand', 'products.reorder_level', 'units.abbreviation as unit',
+                    'categories.name as category',
+                ]);
             foreach ($products as $product) {
                 $daily = (float) ($usage->get($product->id)->predicted_value ?? 0);
                 $arriving = (float) ($incoming[$product->id] ?? 0);
@@ -64,7 +78,7 @@ class AnalyticsController extends Controller
                     ? max(0, (float) $leadTimeOrder->predicted_value - $arriving)
                     : max(0, (float) $product->reorder_level - $stock - $arriving);
                 $status = $availableAfterDemand <= 0 ? 'urgent' : ($availableAfterDemand <= (float) $product->reorder_level ? 'low' : 'on-track');
-                if ($daily <= 0 && $stock > (float) $product->reorder_level) {
+                if ($daily <= 0 && $stock > (float) $product->reorder_level && $inventoryView !== 'all') {
                     continue;
                 }
                 $inventory->push((object) [
@@ -72,48 +86,89 @@ class AnalyticsController extends Controller
                     'incoming' => $arriving,
                     'daily_demand' => $daily,
                     'demand' => $demand,
-                    'suggested' => ceil($suggested * 1000) / 1000,
+                    'suggested' => strtolower($product->unit) === 'm'
+                        ? ceil($suggested * 1000) / 1000
+                        : ceil($suggested),
                     'restock_basis' => $leadTimeOrder ? 'Usage, supplier lead time, reorder level' : 'Configured reorder level',
                     'status' => $status,
                     'days_left' => $daily > 0 ? floor(($stock + $arriving) / $daily) : null,
                 ]);
             }
-            $inventory = $inventory->sortBy(fn ($product) => ['urgent' => 0, 'low' => 1, 'on-track' => 2][$product->status])->values();
+            $inventory = $inventory->sortBy(fn ($product) => [
+                ['urgent' => 0, 'low' => 1, 'on-track' => 2][$product->status],
+                $product->days_left ?? PHP_INT_MAX,
+                mb_strtolower($product->name),
+            ])->values();
+            if ($inventoryView !== 'all') {
+                $inventory = $inventory->filter(fn ($product) => $product->suggested > 0)->values();
+            }
+            if ($inventorySearch !== '') {
+                $needle = mb_strtolower($inventorySearch);
+                $inventory = $inventory->filter(fn ($product) => str_contains(mb_strtolower($product->name), $needle)
+                    || str_contains(mb_strtolower((string) $product->sku), $needle)
+                    || str_contains(mb_strtolower((string) $product->barcode), $needle))->values();
+            }
         }
+
+        $inventoryPage = LengthAwarePaginator::resolveCurrentPage('inventory_page');
+        $inventoryPageItems = $inventory->slice(($inventoryPage - 1) * $inventoryPageSize, $inventoryPageSize)->values();
+        $inventoryPagination = new LengthAwarePaginator(
+            $inventoryPageItems,
+            $inventory->count(),
+            $inventoryPageSize,
+            $inventoryPage,
+            ['path' => LengthAwarePaginator::resolveCurrentPath(), 'pageName' => 'inventory_page']
+        );
+        $inventoryPagination->appends($request->except('inventory_page'));
 
         $serviceForecasts = $canServices
             ? $reader->snapshotRows('predictions')->where('module', 'technicians')->where('metric', 'service_demand')->orderByDesc('predicted_value')->get()
             : collect();
         $movementGroups = $canInventory
-            ? $reader->snapshotRows('predictions')->where('module', 'inventory')->whereIn('metric', ['fast_mover', 'slow_mover'])->orderByDesc('predicted_value')->get()->groupBy('metric')
+            ? $reader->snapshotRows('predictions')->where('module', 'inventory')->whereIn('metric', ['fast_mover', 'slow_mover'])->get()
+                ->groupBy('metric')->map(fn ($rows, $metric) => $metric === 'fast_mover'
+                    ? $rows->sortByDesc('predicted_value')->take(5)->values()
+                    : $rows->sortBy('predicted_value')->take(5)->values())
             : collect();
-        $nextOrders = $canPurchasing
-            ? $reader->snapshotRows('predictions')->where('module', 'purchasing')->where('metric', 'next_order')->orderBy('period_start')->get()
+        $upcomingDeliveries = $canPurchasing
+            ? DB::table('purchase_orders as po')->join('suppliers as supplier', 'supplier.id', '=', 'po.supplier_id')
+                ->whereIn('po.status', ['ordered', 'partially_received'])
+                ->whereExists(fn ($query) => $query->selectRaw('1')->from('purchase_order_items as item')
+                    ->whereColumn('item.purchase_order_id', 'po.id')
+                    ->whereColumn('item.quantity_ordered', '>', 'item.quantity_received'))
+                ->select('po.id', 'po.order_number', 'po.expected_at', 'po.status', 'supplier.name as supplier_name')
+                ->orderByRaw('CASE WHEN po.expected_at IS NULL THEN 1 ELSE 0 END')
+                ->orderBy('po.expected_at')->orderBy('po.id')->limit(8)->get()
             : collect();
+        if ($upcomingDeliveries->isNotEmpty()) {
+            $deliveryItems = DB::table('purchase_order_items as item')
+                ->join('products as product', 'product.id', '=', 'item.product_id')
+                ->join('units as unit', 'unit.id', '=', 'product.unit_id')
+                ->whereIn('item.purchase_order_id', $upcomingDeliveries->pluck('id'))
+                ->whereColumn('item.quantity_ordered', '>', 'item.quantity_received')
+                ->select('item.purchase_order_id', 'product.name as product_name', 'unit.abbreviation as unit', 'item.quantity_ordered', 'item.quantity_received')
+                ->get()->groupBy('purchase_order_id');
+            $upcomingDeliveries->each(function (object $delivery) use ($deliveryItems): void {
+                $delivery->items = $deliveryItems->get($delivery->id, collect())->map(function (object $item): object {
+                    $item->remaining_quantity = (float) $item->quantity_ordered - (float) $item->quantity_received;
+
+                    return $item;
+                });
+            });
+        }
         $serviceTotal = (float) $serviceForecasts->sum('predicted_value');
         $revenueRows = $canSales ? $reader->snapshotRows('predictions')->where('module', 'sales')->where('metric', 'forecast_daily')->orderBy('period_start')->limit($period)->get(['predicted_value']) : collect();
         $transactionRows = $canSales ? $reader->snapshotRows('predictions')->where('module', 'sales')->where('metric', 'forecast_transactions_daily')->orderBy('period_start')->limit($period)->get(['predicted_value']) : collect();
         $revenueForecast = $revenueRows->isEmpty() ? null : (float) $revenueRows->sum('predicted_value');
         $transactionForecast = $transactionRows->isEmpty() ? null : (float) $transactionRows->sum('predicted_value');
         $restockCount = $inventory->filter(fn ($product) => $product->suggested > 0)->count();
-        $previousRevenue = $canSales ? (float) $reader->snapshotRows('predictions')->where('module', 'sales')->where('metric', 'actual_daily')
-            ->whereBetween('period_start', [$today->subDays($period * 2)->toDateString(), $today->subDays($period + 1)->toDateString()])->sum('predicted_value') : null;
-        $comparison = $revenueForecast !== null && $previousRevenue > 0 ? (($revenueForecast - $previousRevenue) / $previousRevenue) * 100 : null;
-
-        $recommendations = collect();
-        foreach ($inventory->whereIn('status', ['urgent', 'low'])->take(8) as $product) {
-            $restockUrl = $user->hasPermission('purchasing.manage')
-                ? route('purchasing.orders.create', ['product' => $product->id, 'quantity' => max(1, $product->suggested)])
-                : route('inventory.products.show', $product->id);
-            $recommendations->push((object) [
-                'priority' => $product->status === 'urgent' ? 1 : 2,
-                'text' => $product->name.' needs replenishment'.($product->suggested > 0 ? ' (suggested '.$product->suggested.')' : ''),
-                'url' => $restockUrl,
-            ]);
-        }
-        foreach ($serviceForecasts->take(4) as $service) {
-            $recommendations->push((object) ['priority' => 3, 'text' => $service->label.': expected '.number_format((float) $service->predicted_value, 1).' jobs', 'url' => route('services.index')]);
-        }
+        $previousStart = $today->copy()->subDays($period);
+        $previousEnd = $today->copy()->subDay();
+        $previousRows = $canSales ? $reader->snapshotRows('predictions')->where('module', 'sales')->where('metric', 'actual_daily')
+            ->whereBetween('period_start', [$previousStart->toDateString(), $previousEnd->toDateString()])->get() : collect();
+        $comparison = $revenueForecast !== null && $previousRows->count() === $period && $previousRows->sum('predicted_value') > 0
+            ? (($revenueForecast - (float) $previousRows->sum('predicted_value')) / (float) $previousRows->sum('predicted_value')) * 100
+            : null;
 
         return view('analytics.index', [
             'generatedAt' => $generatedAt,
@@ -129,11 +184,14 @@ class AnalyticsController extends Controller
             'restockCount' => $restockCount,
             'serviceTotal' => $serviceTotal,
             'inventory' => $inventory,
+            'inventoryPagination' => $inventoryPagination,
+            'inventoryView' => $inventoryView,
+            'inventorySearch' => $inventorySearch,
+            'inventoryPageSize' => $inventoryPageSize,
             'inventoryHasForecast' => $inventory->contains(fn ($product) => $product->daily_demand > 0),
             'movementGroups' => $movementGroups,
-            'nextOrders' => $nextOrders,
+            'upcomingDeliveries' => $upcomingDeliveries,
             'serviceForecasts' => $serviceForecasts,
-            'recommendations' => $recommendations->sortBy('priority')->unique('text')->values(),
             'comparison' => $comparison,
             'accuracy' => $reader->accuracy($user),
         ]);

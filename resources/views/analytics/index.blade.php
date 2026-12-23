@@ -3,13 +3,13 @@
 
 @section('content')
     <section class="analytics-dashboard" data-panel-region="analytics">
-        <dialog class="panel panel-dialog" data-panel-loader aria-label="Purchase request form"><div data-panel-content></div><p role="alert" data-panel-error hidden></p><button class="button button-secondary" type="button" data-panel-close>Close</button></dialog>
+        <dialog class="panel panel-dialog" data-panel-loader aria-label="Purchase order form"><div data-panel-content></div><p role="alert" data-panel-error hidden></p><button class="button button-secondary" type="button" data-panel-close>Close</button></dialog>
         <p role="status" data-panel-status hidden></p>
         <header class="page-heading analytics-page-heading">
             <div>
                 <p class="eyebrow">BUSINESS INSIGHTS</p>
                 <h1>Predictive Analytics</h1>
-                <p>{{ $generatedAt ? 'Updated '.\Carbon\Carbon::parse($generatedAt)->timezone(config('app.business_timezone'))->format('M j, Y g:i A') : 'Not generated yet' }}</p>
+                <p>{{ $generatedAt ? 'Last successful forecast · '.\Carbon\Carbon::parse($generatedAt)->timezone(config('app.business_timezone'))->format('M j, Y g:i A') : 'Not generated yet' }}</p>
             </div>
             <div class="analytics-toolbar">
                 <form method="GET" action="{{ route('analytics.index') }}" class="analytics-filter-form">
@@ -21,11 +21,14 @@
                         </select>
                     </label>
                     <input type="hidden" name="metric" value="{{ $metric }}">
+                    <input type="hidden" name="inventory_view" value="{{ $inventoryView }}">
+                    @if ($inventorySearch !== '')<input type="hidden" name="inventory_search" value="{{ $inventorySearch }}">@endif
+                    <input type="hidden" name="inventory_page_size" value="{{ $inventoryPageSize }}">
                 </form>
                 @if (auth()->user()->hasRole('administrator'))
-                    <form method="POST" action="{{ route('analytics.refresh') }}">
+                    <form method="POST" action="{{ route('analytics.refresh') }}" data-analytics-refresh-form>
                         @csrf<input type="hidden" name="period" value="{{ $period }}"><input type="hidden" name="metric" value="{{ $metric }}">
-                        <button class="button button-primary" type="submit">↻ Refresh forecast</button>
+                        <button class="button button-primary" type="submit" data-analytics-refresh-button>↻ Refresh forecast</button>
                     </form>
                 @endif
             </div>
@@ -35,17 +38,21 @@
 
         <nav class="analytics-summary-grid" aria-label="Forecast summary">
             @if ($canSales)
-                <a class="analytics-summary-card" href="#sales-forecast"><span class="analytics-card-icon">▤</span><span><small>Expected transactions</small><strong>{{ $transactionForecast === null ? '—' : number_format($transactionForecast) }}</strong><small>Next {{ $period }} days · forecast</small></span></a>
-                <a class="analytics-summary-card" href="#sales-forecast"><span class="analytics-card-icon">₱</span><span><small>Expected revenue</small><strong>{{ $revenueForecast === null ? '—' : '₱'.number_format($revenueForecast, 2) }}</strong><small>{{ $comparison === null ? 'Trend unavailable' : sprintf('%+.1f%% vs previous period', $comparison) }}</small></span></a>
+                @php
+                    $compactRevenue = $revenueForecast === null ? '—' : ($revenueForecast >= 1000000 ? '₱'.number_format($revenueForecast / 1000000, 2).'M' : ($revenueForecast >= 10000 ? '₱'.number_format($revenueForecast / 1000, 1).'K' : '₱'.number_format($revenueForecast, 2)));
+                    $exactRevenue = $revenueForecast === null ? 'No saved forecast' : '₱'.number_format($revenueForecast, 2);
+                @endphp
+                <a class="analytics-summary-card" href="#sales-forecast"><span class="analytics-card-icon">₱</span><span><small>Expected revenue</small><strong title="{{ $exactRevenue }}" aria-label="Exact expected revenue: {{ $exactRevenue }}">{{ $compactRevenue }}</strong><small>Next {{ $period }} days · forecast</small></span></a>
+                <a class="analytics-summary-card" href="#sales-forecast"><span class="analytics-card-icon">▤</span><span><small>Expected transactions</small><strong>{{ $transactionForecast === null ? '—' : number_format((int) round($transactionForecast)) }}</strong><small>Next {{ $period }} days · estimated</small></span></a>
             @endif
-            @if ($canInventory)<a class="analytics-summary-card" href="#inventory-forecast"><span class="analytics-card-icon">▦</span><span><small>Products to restock</small><strong>{{ $restockCount }}</strong><small>Based on projected demand</small></span></a>@endif
-            @if ($canServices)<a class="analytics-summary-card" href="#service-forecast"><span class="analytics-card-icon">⚒</span><span><small>Expected service jobs</small><strong>{{ $serviceForecasts->isEmpty() ? '—' : number_format($serviceTotal, 1) }}</strong><small>Next 7 days · catalog-based</small></span></a>@endif
+            @if ($canInventory)<a class="analytics-summary-card" href="{{ route('analytics.index', ['period' => $period, 'metric' => $metric, 'inventory_view' => 'restock']) }}#inventory-forecast"><span class="analytics-card-icon">▦</span><span><small>Products to restock</small><strong>{{ $restockCount }}</strong><small>Based on projected demand</small></span></a>@endif
+            @if ($canServices)<a class="analytics-summary-card" href="#service-forecast"><span class="analytics-card-icon">⚒</span><span><small>Expected service jobs</small><strong>{{ $serviceForecasts->isEmpty() ? '—' : number_format((int) round($serviceTotal)) }}</strong><small>Next 7 days · estimated</small></span></a>@endif
         </nav>
 
         @if ($canSales)
             <section class="panel analytics-section" id="sales-forecast">
                 <div class="panel-heading"><div><span class="panel-kicker">SALES FORECAST</span><h2>Actual vs forecast</h2><p>Completed transactions and revenue from saved forecast snapshots.</p></div>
-                    <form method="GET" action="{{ route('analytics.index') }}" class="analytics-inline-filter"><input type="hidden" name="period" value="{{ $period }}"><label class="sr-only" for="analytics-metric">Chart measure</label><select id="analytics-metric" name="metric" onchange="this.form.submit()"><option value="revenue" @selected($metric === 'revenue')>Revenue (₱)</option><option value="transactions" @selected($metric === 'transactions')>Transactions</option></select></form>
+                    <form method="GET" action="{{ route('analytics.index') }}" class="analytics-inline-filter"><input type="hidden" name="period" value="{{ $period }}"><input type="hidden" name="inventory_view" value="{{ $inventoryView }}">@if ($inventorySearch !== '')<input type="hidden" name="inventory_search" value="{{ $inventorySearch }}">@endif<input type="hidden" name="inventory_page_size" value="{{ $inventoryPageSize }}"><label class="sr-only" for="analytics-metric">Chart measure</label><select id="analytics-metric" name="metric" onchange="this.form.submit()"><option value="revenue" @selected($metric === 'revenue')>Revenue (₱)</option><option value="transactions" @selected($metric === 'transactions')>Transactions</option></select></form>
                 </div>
                 @if ($chart->isEmpty())
                     <div class="analytics-empty"><strong>No sales forecast is available yet.</strong><p>Completed sales on at least 14 distinct days are needed to calculate a forecast. No sales values are being estimated without that history.</p></div>
@@ -61,42 +68,59 @@
             <section class="panel analytics-section" id="inventory-forecast">
                 <div class="panel-heading"><div><span class="panel-kicker">INVENTORY OUTLOOK</span><h2>Demand and restock suggestions</h2><p>Incoming quantity is deducted from projected need so open orders are not counted twice.</p></div></div>
                 @if ($inventory->isEmpty())
-                    <div class="analytics-empty"><strong>No inventory forecast is available yet.</strong><p>Active tracked products need at least 14 days of recorded stock usage. Configure reorder levels and supplier deliveries to improve order suggestions.</p></div>
+                    <div class="analytics-empty"><strong>{{ $inventoryView === 'all' ? 'No tracked products match this search.' : 'No products currently need restocking.' }}</strong><p>{{ $inventoryView === 'all' ? 'Try a different product name, SKU, or barcode.' : 'At least 14 days of recorded stock movement are needed for demand-based restock predictions. Configure reorder levels to improve suggested order quantities. Choose View all to inspect every active tracked product.' }}</p></div>
                 @else
-                    <div class="table-scroll"><table class="data-table analytics-forecast-table"><thead><tr><th>Product</th><th>Stock</th><th>Incoming</th><th>Demand · {{ $period }}d</th><th>Days left</th><th>Suggested restock</th><th>Status</th><th></th></tr></thead><tbody>
-                        @foreach ($inventory as $product)
-                            <tr><td><a href="{{ route('inventory.products.show', $product->id) }}"><strong>{{ $product->name }}</strong></a><small>{{ $product->sku }} · <a href="{{ route('inventory.movements.index', ['search' => $product->sku]) }}">History</a></small></td><td>{{ number_format((float) $product->stock_on_hand, 3) }}</td><td>{{ number_format($product->incoming, 3) }}</td><td>{{ $product->daily_demand > 0 ? number_format($product->demand, 1) : '—' }}</td><td>{{ $product->days_left === null ? '—' : number_format($product->days_left, 0) }}</td><td>{{ number_format($product->suggested, 3) }}<small>{{ $product->restock_basis }}</small></td><td><span class="analytics-stock-status is-{{ $product->status }}">{{ ['urgent' => 'Urgent', 'low' => 'Low', 'on-track' => 'On track'][$product->status] }}</span></td><td>@if ($product->suggested > 0 && auth()->user()->hasPermission('purchasing.manage'))<a class="button button-secondary analytics-purchase-request" data-panel-load data-panel-wide="true" href="{{ route('purchasing.orders.create', ['product' => $product->id, 'quantity' => $product->suggested]) }}">Create purchase request</a>@endif</td></tr>
+                    <form method="GET" action="{{ route('analytics.index') }}" class="analytics-inventory-filters" data-analytics-inventory-filters>
+                        <input type="hidden" name="period" value="{{ $period }}"><input type="hidden" name="metric" value="{{ $metric }}">
+                        <label class="analytics-search-field"><span class="sr-only">Search inventory</span><input type="search" name="inventory_search" value="{{ $inventorySearch }}" placeholder="Search product, SKU, or barcode" autocomplete="off"></label>
+                        <label><span class="sr-only">Products shown</span><select name="inventory_view"><option value="restock" @selected($inventoryView === 'restock')>Restock needed</option><option value="all" @selected($inventoryView === 'all')>View all products</option></select></label>
+                        <label class="analytics-rows-select">Rows <select name="inventory_page_size">@foreach ([10, 20, 50] as $size)<option value="{{ $size }}" @selected($inventoryPageSize === $size)>{{ $size }}</option>@endforeach</select></label>
+                        <button class="button button-secondary" type="submit">Search</button>
+                    </form>
+                    <div class="table-scroll analytics-table-scroll"><table class="data-table analytics-forecast-table"><thead><tr><th>Product</th><th>Available stock</th><th>Incoming</th><th>Demand · {{ $period }}d</th><th>Days left</th><th>Suggested restock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+                        @foreach ($inventoryPagination as $product)
+                            @php
+                                $stockDecimals = strtolower($product->unit) === 'm' ? 3 : 0;
+                                $suggestedDecimals = strtolower($product->unit) === 'm' ? 3 : 0;
+                                $purchaseQuantity = number_format((float) $product->suggested, $suggestedDecimals, '.', '');
+                            @endphp
+                            <tr><td><a class="analytics-product-link" href="{{ route('inventory.products.show', $product->id) }}"><strong>{{ $product->name }}</strong></a><small>{{ $product->sku }}@if ($product->category) · {{ $product->category }}@endif</small></td>
+                                <td>{{ number_format((float) $product->stock_on_hand, $stockDecimals) }} {{ $product->unit }}</td><td>{{ number_format((float) $product->incoming, $stockDecimals) }} {{ $product->unit }}</td>
+                                <td>{{ $product->daily_demand > 0 ? number_format($product->demand, 1) : '—' }} {{ $product->unit }}</td><td>{{ $product->days_left === null ? '—' : number_format($product->days_left, 0) }}</td>
+                                <td>{{ number_format($product->suggested, $suggestedDecimals) }} {{ $product->unit }}<small>{{ $product->restock_basis }}</small></td>
+                                <td><span class="analytics-stock-status is-{{ $product->status }}">{{ ['urgent' => 'Urgent', 'low' => 'Low', 'on-track' => 'On track'][$product->status] }}</span></td>
+                                <td><details class="analytics-actions-dropdown" data-analytics-actions-dropdown><summary aria-label="Actions for {{ $product->name }}" title="Product actions">•••</summary><div class="analytics-actions-menu"><a href="{{ route('inventory.products.show', $product->id) }}">View Stock Details</a>@if ($product->suggested > 0 && auth()->user()->hasPermission('purchasing.manage'))<a class="analytics-purchase-request" data-panel-load data-panel-wide="true" href="{{ route('purchasing.orders.create', ['product' => $product->id, 'quantity' => $purchaseQuantity]) }}">Create Purchase Order</a>@endif</div></details></td></tr>
                         @endforeach
                     </tbody></table></div>
+                    @if ($inventoryPagination->lastPage() > 1)
+                        <nav class="analytics-pagination" aria-label="Inventory results pages"><span>Showing {{ $inventoryPagination->firstItem() }}–{{ $inventoryPagination->lastItem() }} of {{ $inventoryPagination->total() }}</span><div>@if ($inventoryPagination->onFirstPage())<span class="is-disabled">Previous</span>@else<a href="{{ $inventoryPagination->previousPageUrl() }}">Previous</a>@endif<span>Page {{ $inventoryPagination->currentPage() }} of {{ $inventoryPagination->lastPage() }}</span>@if ($inventoryPagination->hasMorePages())<a href="{{ $inventoryPagination->nextPageUrl() }}">Next</a>@else<span class="is-disabled">Next</span>@endif</div></nav>
+                    @endif
                     @if (! $inventoryHasForecast)<p class="panel-footnote">Demand, days-to-stockout, and velocity require at least 14 days of stock movement history. Current reorder-level checks are shown without an estimated demand.</p>@endif
-                    <div class="analytics-inventory-extras">
-                        <section><h3>Fast-moving products</h3>@forelse ($movementGroups->get('fast_mover', collect()) as $product)<a href="{{ route('inventory.products.show', $product->entity_id) }}">{{ $product->label }} <span>{{ number_format((float) $product->predicted_value, 2) }}/day</span></a>@empty<span class="panel-footnote">No fast-mover classification available yet.</span>@endforelse</section>
-                        <section><h3>Slow-moving products</h3>@forelse ($movementGroups->get('slow_mover', collect()) as $product)<a href="{{ route('inventory.products.show', $product->entity_id) }}">{{ $product->label }} <span>{{ number_format((float) $product->predicted_value, 2) }}/day</span></a>@empty<span class="panel-footnote">No slow-mover classification available yet.</span>@endforelse</section>
-                        @if ($canPurchasing)<section><h3>Supplier order outlook</h3>@forelse ($nextOrders as $order)<a href="{{ route('purchasing.suppliers.index', ['supplier' => $order->entity_id]) }}">{{ $order->label }} <span>{{ \Carbon\Carbon::parse($order->period_start)->format('M j, Y') }}</span></a>@empty<span class="panel-footnote">Order timing needs at least 15 distinct order dates per supplier.</span>@endforelse</section>@endif
-                    </div>
                 @endif
+                <div class="analytics-inventory-extras">
+                    <section><h3>Fast-moving products <small>Top 5</small></h3><a class="analytics-view-all" href="{{ route('inventory.products.index') }}">View all inventory →</a>@forelse ($movementGroups->get('fast_mover', collect()) as $product)<a href="{{ route('inventory.products.show', $product->entity_id) }}">{{ $product->label }} <span>{{ number_format((float) $product->predicted_value, 2) }}/day</span></a>@empty<span class="panel-footnote">No fast-mover classification available yet.</span>@endforelse</section>
+                    <section><h3>Slow-moving products <small>Top 5</small></h3><a class="analytics-view-all" href="{{ route('inventory.products.index') }}">View all inventory →</a>@forelse ($movementGroups->get('slow_mover', collect()) as $product)<a href="{{ route('inventory.products.show', $product->entity_id) }}">{{ $product->label }} <span>{{ number_format((float) $product->predicted_value, 2) }}/day</span></a>@empty<span class="panel-footnote">No slow-mover classification available yet.</span>@endforelse</section>
+                </div>
+            </section>
+        @endif
+
+        @if ($canPurchasing)
+            <section class="panel analytics-section" id="supplier-deliveries"><div class="panel-heading"><div><span class="panel-kicker">PURCHASING OUTLOOK</span><h2>Upcoming Supplier Deliveries</h2><p>Open purchase orders and outstanding quantities from current purchasing records.</p></div><a class="table-action" href="{{ route('purchasing.orders.index', ['status' => 'awaiting_delivery']) }}">View all orders</a></div>
+                @if ($upcomingDeliveries->isEmpty())<div class="analytics-empty"><strong>No supplier deliveries are currently outstanding.</strong><p>Submitted purchase orders appear here until all ordered quantities are received.</p></div>
+                @else<div class="table-scroll analytics-table-scroll"><table class="data-table analytics-deliveries-table"><thead><tr><th>Purchase order</th><th>Supplier</th><th>Expected delivery</th><th>Remaining quantity</th><th>Status</th></tr></thead><tbody>@foreach ($upcomingDeliveries as $delivery)@php $deliveryOverdue = $delivery->expected_at && \Carbon\Carbon::parse($delivery->expected_at)->startOfDay()->isBefore(now(config('app.business_timezone'))->startOfDay()); @endphp<tr><td><a href="{{ route('purchasing.orders.show', $delivery->id) }}"><strong>{{ $delivery->order_number }}</strong></a></td><td>{{ $delivery->supplier_name }}</td><td>{{ $delivery->expected_at ? \Carbon\Carbon::parse($delivery->expected_at)->format('M j, Y') : 'Date not set' }}</td><td><ul class="analytics-delivery-quantities">@foreach ($delivery->items as $item)<li>{{ $item->product_name }} · {{ number_format((float) $item->remaining_quantity, strtolower($item->unit) === 'm' ? 3 : 0) }} {{ $item->unit }}</li>@endforeach</ul></td><td><span class="analytics-stock-status {{ $deliveryOverdue ? 'is-urgent' : 'is-low' }}">{{ $deliveryOverdue ? 'Overdue' : str($delivery->status)->replace('_', ' ')->title() }}</span></td></tr>@endforeach</tbody></table></div>@endif
             </section>
         @endif
 
         @if ($canServices)
             <section class="panel analytics-section" id="service-forecast">
-                <div class="panel-heading"><div><span class="panel-kicker">SERVICE OUTLOOK</span><h2>Predicted jobs next week</h2><p>Estimated from service-job history connected to active service catalog entries.</p></div><a class="table-action" href="{{ route('services.index') }}">View service jobs</a></div>
+                <div class="panel-heading"><div><span class="panel-kicker">SERVICE OUTLOOK</span><h2>Service Demand Forecast</h2><p>Estimated whole jobs from valid, non-cancelled service history; not actual orders.</p></div><a class="table-action" href="{{ route('services.index') }}">View service jobs</a></div>
                 @if ($serviceForecasts->isEmpty())
                     <div class="analytics-empty"><strong>Service demand forecast is not ready.</strong><p>At least 14 distinct days of service-job history for a catalog service are needed. Rental activity is excluded.</p></div>
                 @else
-                    <div class="analytics-service-grid">@foreach ($serviceForecasts as $service)<article><span>{{ $service->label }}</span><strong>{{ number_format((float) $service->predicted_value, 1) }} jobs</strong><small>Next 7 days</small></article>@endforeach</div>
+                    <div class="analytics-service-grid">@foreach ($serviceForecasts as $service)<a href="{{ route('services.index', ['service_id' => $service->entity_id]) }}" @class(['analytics-service-card', 'is-unlinked' => $service->entity_id === null])><span>{{ $service->label }}</span><strong>≈ {{ number_format((int) round((float) $service->predicted_value)) }} jobs</strong><small>Next 7 days · forecast</small></a>@endforeach</div>
                 @endif
             </section>
         @endif
-
-        <section class="panel analytics-section" id="recommendations">
-            <div class="panel-heading"><div><span class="panel-kicker">NEXT ACTIONS</span><h2>Recommendations</h2></div></div>
-            @if ($recommendations->isEmpty())
-                <div class="analytics-empty"><strong>No recommendations yet.</strong><p>Recommendations appear when saved forecasts identify stock risk or expected service demand.</p></div>
-            @else
-                <ul class="analytics-recommendation-list">@foreach ($recommendations as $recommendation)<li><a href="{{ $recommendation->url }}" @if (str_contains($recommendation->url, '/purchasing/orders/create')) data-panel-load data-panel-wide="true" @endif>{{ $recommendation->text }} <span aria-hidden="true">→</span></a></li>@endforeach</ul>
-            @endif
-        </section>
 
         <details class="panel analytics-section analytics-advanced"><summary>Advanced · Forecast accuracy</summary>
             @if ($accuracy->isEmpty())<p class="panel-footnote">No validation results are available yet.</p>@else

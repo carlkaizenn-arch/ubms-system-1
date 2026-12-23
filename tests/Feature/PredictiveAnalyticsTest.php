@@ -67,10 +67,10 @@ class PredictiveAnalyticsTest extends TestCase
             ->assertDontSee('analytics-tabs', false)
             ->assertSee('data-panel-region="analytics"', false)
             ->assertSee('data-panel-loader', false);
-        $this->get(route('analytics.index', ['period' => 30]))->assertOk()->assertSee('Demand · 30d');
-        $this->get(route('analytics.index'))->assertOk()->assertSee('Analytics test item')
-            ->assertSee('data-panel-load', false)
-            ->assertSee(str_replace('&', '&amp;', route('purchasing.orders.create', ['product' => $product->id, 'quantity' => 1])), false);
+        $this->get(route('analytics.index', ['period' => 30, 'inventory_view' => 'all']))->assertOk()->assertSee('Demand · 30d');
+        $this->get(route('analytics.index'))->assertOk()->assertDontSee('Analytics test item');
+        $this->get(route('analytics.index', ['inventory_view' => 'all']))->assertOk()->assertSee('Analytics test item')
+            ->assertSee('View all products');
         DB::table('suppliers')->insert(['supplier_code' => 'TEST-SUPPLIER', 'name' => 'Test supplier']);
         $this->get(route('purchasing.orders.create', ['product' => $product->id, 'quantity' => 3]))
             ->assertOk()->assertSee('Analytics test item · TEST-ANALYTICS')->assertSee('value="3.000" data-order-quantity', false);
@@ -167,7 +167,7 @@ class PredictiveAnalyticsTest extends TestCase
 
         $this->actingAs($this->administrator());
         $this->get(route('analytics.index'))->assertOk()
-            ->assertSee('Demand and restock suggestions')->assertSee('Predicted jobs next week')
+            ->assertSee('Demand and restock suggestions')->assertSee('Service Demand Forecast')
             ->assertDontSee('Late-payment risk')->assertDontSee('Refund rate per product')
             ->assertDontSee('Expected completion hours by job type');
         foreach ([
@@ -208,10 +208,65 @@ class PredictiveAnalyticsTest extends TestCase
 
         $response = $this->get(route('analytics.index'))->assertOk()
             ->assertSee('Not generated yet')->assertSee('Completed sales on at least 14 distinct days')
-            ->assertSee('Active tracked products need at least 14 days of recorded stock usage')
+            ->assertSee('At least 14 days of recorded stock movement are needed for demand-based restock predictions')
             ->assertSee('At least 14 distinct days of service-job history')
             ->assertSee('Advanced · Forecast accuracy')->assertDontSee('Last generated Not enough data yet')
             ->assertDontSee('<th>Source</th>', false)->assertDontSee('analytics-tabs', false);
+    }
+
+    public function test_inventory_restock_filter_paginates_and_supplier_delivery_uses_open_purchase_orders(): void
+    {
+        $this->seed();
+        $this->withoutVite();
+        $user = $this->administrator();
+        $unit = Unit::query()->firstOrFail();
+        $restockProduct = Product::query()->create([
+            'unit_id' => $unit->id,
+            'sku' => 'TEST-RESTOCK-001',
+            'name' => 'Restock Candidate',
+            'stock_on_hand' => 4,
+            'reorder_level' => 10,
+            'tracks_inventory' => true,
+            'is_active' => true,
+        ]);
+        for ($index = 1; $index <= 11; $index++) {
+            Product::query()->create([
+                'unit_id' => $unit->id,
+                'sku' => sprintf('TEST-STOCK-%03d', $index),
+                'name' => sprintf('Available Product %02d', $index),
+                'stock_on_hand' => 20,
+                'reorder_level' => 2,
+                'tracks_inventory' => true,
+                'is_active' => true,
+            ]);
+        }
+        $generatedAt = now()->format('Y-m-d H:i:s');
+        DB::table('predictions')->insert([
+            ['module' => 'system', 'entity_type' => 'module', 'entity_id' => null, 'metric' => 'generated', 'predicted_value' => null, 'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $generatedAt],
+            ['module' => 'inventory', 'entity_type' => 'product', 'entity_id' => $restockProduct->id, 'metric' => 'daily_usage', 'predicted_value' => 1, 'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $generatedAt],
+        ]);
+        $supplierId = DB::table('suppliers')->insertGetId(['supplier_code' => 'TEST-DELIVERY', 'name' => 'Analytics Test Supplier']);
+        $purchaseOrderId = DB::table('purchase_orders')->insertGetId([
+            'order_number' => 'TEST-ANALYTICS-PO-1', 'supplier_id' => $supplierId,
+            'status' => 'ordered', 'ordered_at' => now()->toDateString(),
+            'expected_at' => now()->addDays(3)->toDateString(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('purchase_order_items')->insert([
+            'purchase_order_id' => $purchaseOrderId, 'product_id' => $restockProduct->id,
+            'quantity_ordered' => 6, 'quantity_received' => 2, 'unit_cost' => 500,
+            'line_total' => 3000, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->actingAs($user)->get(route('analytics.index'))
+            ->assertOk()->assertSee('Restock Candidate')->assertDontSee('Available Product 01')
+            ->assertSee('Upcoming Supplier Deliveries')->assertSee('TEST-ANALYTICS-PO-1')
+            ->assertSee('Analytics Test Supplier')->assertSee('4 pc')->assertSee('data-panel-load', false)
+            ->assertSee(str_replace('&', '&amp;', route('purchasing.orders.create', ['product' => $restockProduct->id, 'quantity' => 2])), false);
+        $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_page_size' => 10]))
+            ->assertOk()->assertSee('Available Product 01')->assertSee('Page 1 of')
+            ->assertDontSee('Available Product 11');
+        $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_page_size' => 10, 'inventory_search' => 'TEST-STOCK-011']))
+            ->assertOk()->assertSee('Available Product 11')->assertDontSee('Available Product 01');
     }
 
     public function test_alerts_without_source_ids_still_render(): void

@@ -75,10 +75,15 @@ class NotificationCenterTest extends TestCase
     public function test_predictive_notification_links_to_the_analytics_page_instead_of_its_json_feed(): void
     {
         $administrator = $this->userWithRole('administrator');
+        $generatedAt = now()->format('Y-m-d H:i:s');
+        DB::table('predictions')->insert([
+            'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
+            'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $generatedAt,
+        ]);
         DB::table('analytics_alerts')->insert([
             'module' => 'inventory', 'entity_type' => 'product', 'entity_id' => null,
-            'message' => 'A product is forecast to run out soon.', 'priority' => 2,
-            'generated_at' => now(),
+            'message' => 'A product is forecast to run out soon.', 'priority' => 80,
+            'generated_at' => $generatedAt,
         ]);
 
         $notificationResponse = $this->actingAs($administrator)->getJson(route('notifications.index'))
@@ -88,7 +93,54 @@ class NotificationCenterTest extends TestCase
             route('analytics.index'),
             $notificationResponse->json('notifications.0.action_url'),
         );
+        $this->assertSame('warning', $notificationResponse->json('notifications.0.severity'));
         $this->assertNotSame(route('analytics.alerts'), $notificationResponse->json('notifications.0.action_url'));
+    }
+
+    public function test_predictive_alert_reuses_one_notification_and_resolves_when_latest_snapshot_clears_it(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $oldGeneratedAt = now()->subMinute()->format('Y-m-d H:i:s');
+        $latestGeneratedAt = now()->format('Y-m-d H:i:s');
+        foreach ([$oldGeneratedAt, $latestGeneratedAt] as $generatedAt) {
+            DB::table('predictions')->insert([
+                'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
+                'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $generatedAt,
+            ]);
+        }
+        DB::table('analytics_alerts')->insert([
+            ['module' => 'inventory', 'entity_type' => 'product', 'entity_id' => 41, 'message' => 'Old snapshot alert.', 'priority' => 80, 'generated_at' => $oldGeneratedAt],
+            ['module' => 'inventory', 'entity_type' => 'product', 'entity_id' => 41, 'message' => 'Current stockout warning.', 'priority' => 80, 'generated_at' => $latestGeneratedAt],
+        ]);
+
+        $this->actingAs($administrator)->getJson(route('notifications.index'))->assertOk()
+            ->assertJsonPath('unread_count', 1)->assertJsonFragment(['description' => 'Current stockout warning.']);
+        $notification = UserNotification::query()->where('user_id', $administrator->id)->firstOrFail();
+        $nextGeneratedAt = now()->addMinute()->format('Y-m-d H:i:s');
+        DB::table('predictions')->insert([
+            'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
+            'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $nextGeneratedAt,
+        ]);
+        DB::table('analytics_alerts')->insert([
+            'module' => 'inventory', 'entity_type' => 'product', 'entity_id' => 41,
+            'message' => 'Updated stockout warning.', 'priority' => 80, 'generated_at' => $nextGeneratedAt,
+        ]);
+        Cache::forget('notification-center-refreshed:'.$administrator->id);
+
+        $this->getJson(route('notifications.index'))->assertOk()->assertJsonPath('unread_count', 1)
+            ->assertJsonFragment(['description' => 'Updated stockout warning.']);
+        $this->assertSame(1, UserNotification::query()->where('user_id', $administrator->id)->count());
+        $this->assertNull($notification->fresh()->resolved_at);
+
+        $clearedGeneratedAt = now()->addMinutes(2)->format('Y-m-d H:i:s');
+        DB::table('predictions')->insert([
+            'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
+            'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $clearedGeneratedAt,
+        ]);
+        Cache::forget('notification-center-refreshed:'.$administrator->id);
+        $this->getJson(route('notifications.index'))->assertOk();
+        $this->assertNotNull($notification->fresh()->resolved_at);
+        $this->assertNull($notification->fresh()->active_key);
     }
 
     private function userWithRole(string $roleName): User

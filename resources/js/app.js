@@ -10,10 +10,11 @@ window.initializeAnalyticsCharts = () => {
                 const number = new Intl.NumberFormat('en-PH', currency
                     ? { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 }
                     : { maximumFractionDigits: 1 });
+                const dateLabel = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric' });
                 new Chart(canvas, {
                     type: 'line',
                     data: {
-                        labels: points.map(point => point.date),
+                        labels: points.map(point => dateLabel.format(new Date(`${point.date}T12:00:00`))),
                         datasets: [
                             { label: 'Actual', data: points.map(point => point.actual), borderColor: '#5146ca', backgroundColor: 'rgba(81,70,202,.08)', pointRadius: 2, tension: .3, spanGaps: false },
                             { label: 'Forecast', data: points.map(point => point.forecast), borderColor: '#7469dc', backgroundColor: 'rgba(116,105,220,.06)', borderDash: [5, 4], pointRadius: 2, tension: .3, spanGaps: false },
@@ -36,6 +37,69 @@ window.initializeAnalyticsCharts = () => {
             });
             console.error('Unable to load analytics dashboard chart.', error);
         });
+    }
+    document.querySelectorAll('[data-analytics-refresh-form]').forEach(form => {
+        if (form.dataset.analyticsRefreshBound) return;
+        form.dataset.analyticsRefreshBound = 'true';
+        form.addEventListener('submit', event => {
+            if (form.dataset.submitting === 'true') {
+                event.preventDefault();
+                return;
+            }
+            form.dataset.submitting = 'true';
+            const button = form.querySelector('[data-analytics-refresh-button]');
+            if (button) {
+                button.disabled = true;
+                button.setAttribute('aria-busy', 'true');
+                button.textContent = 'Refreshing forecast…';
+            }
+        });
+    });
+    document.querySelectorAll('[data-analytics-inventory-filters]').forEach(form => {
+        if (form.dataset.analyticsFilterBound) return;
+        form.dataset.analyticsFilterBound = 'true';
+        let searchTimer;
+        form.querySelector('[name="inventory_search"]')?.addEventListener('input', () => {
+            window.clearTimeout(searchTimer);
+            searchTimer = window.setTimeout(() => {
+                if (form.requestSubmit) form.requestSubmit();
+                else form.submit();
+            }, 300);
+        });
+        form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => {
+            if (form.requestSubmit) form.requestSubmit();
+            else form.submit();
+        }));
+    });
+    const analyticsActionMenus = [...document.querySelectorAll('[data-analytics-actions-dropdown]')];
+    const positionAnalyticsMenu = details => {
+        if (!details.open) return;
+        const trigger = details.querySelector('summary');
+        const menu = details.querySelector('.analytics-actions-menu');
+        if (!trigger || !menu) return;
+        const triggerRect = trigger.getBoundingClientRect();
+        menu.style.position = 'fixed';
+        menu.style.left = '0px';
+        menu.style.top = '0px';
+        menu.style.visibility = 'hidden';
+        const menuRect = menu.getBoundingClientRect();
+        const left = Math.max(8, Math.min(triggerRect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
+        const below = triggerRect.bottom + 6;
+        const top = below + menuRect.height <= window.innerHeight - 8
+            ? below
+            : Math.max(8, triggerRect.top - menuRect.height - 6);
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+        menu.style.visibility = '';
+    };
+    analyticsActionMenus.forEach(details => details.addEventListener('toggle', () => positionAnalyticsMenu(details)));
+    if (analyticsActionMenus.length > 0 && !window.analyticsActionMenusBound) {
+        window.analyticsActionMenusBound = true;
+        window.addEventListener('resize', () => analyticsActionMenus.forEach(positionAnalyticsMenu));
+        window.addEventListener('scroll', () => analyticsActionMenus.forEach(positionAnalyticsMenu), true);
+        document.addEventListener('click', event => analyticsActionMenus.forEach(details => {
+            if (details.open && !details.contains(event.target)) details.open = false;
+        }));
     }
     const canvases = [...document.querySelectorAll('[data-analytics-chart]')]
         .filter(canvas => !canvas.dataset.chartInitialized);

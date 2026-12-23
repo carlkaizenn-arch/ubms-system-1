@@ -69,6 +69,7 @@
 
     <section class="panel inventory-panel" id="technician-history">
         <form class="inventory-filters service-job-filters" method="GET" action="{{ route('services.index') }}">
+            @if ($serviceId !== '')<input type="hidden" name="service_id" value="{{ $serviceId }}">@endif
             @if ($technicianId)
                 <input type="hidden" name="technician" value="{{ $technicianId }}">
                 <a class="filter-reset" href="{{ route('services.index') }}">Show all employees</a>
