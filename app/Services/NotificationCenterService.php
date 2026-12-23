@@ -203,7 +203,7 @@ class NotificationCenterService
         if ($can('analytics.view')) {
             foreach (DB::table('analytics_alerts')->orderByDesc('generated_at')->limit(40)->get(['id', 'message', 'priority']) as $alert) {
                 $severity = (int) $alert->priority >= 3 ? 'critical' : 'warning';
-                $add($events, 'analytics', 'alert:'.$alert->id, $severity, 'Predictive insight', $alert->message, route('analytics.alerts'), 'analytics_alert', (int) $alert->id);
+                $add($events, 'analytics', 'alert:'.$alert->id, $severity, 'Predictive insight', $alert->message, route('analytics.index'), 'analytics_alert', (int) $alert->id);
             }
         }
 

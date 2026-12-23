@@ -11,6 +11,7 @@ use App\Models\UserNotification;
 use App\Models\WarehouseLocation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class NotificationCenterTest extends TestCase
@@ -69,6 +70,25 @@ class NotificationCenterTest extends TestCase
         $this->patchJson(route('notifications.read', $notification))->assertNotFound();
         $this->actingAs($administrator)->postJson(route('notifications.read-all'))->assertOk();
         $this->assertNotNull($notification->fresh()->read_at);
+    }
+
+    public function test_predictive_notification_links_to_the_analytics_page_instead_of_its_json_feed(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        DB::table('analytics_alerts')->insert([
+            'module' => 'inventory', 'entity_type' => 'product', 'entity_id' => null,
+            'message' => 'A product is forecast to run out soon.', 'priority' => 2,
+            'generated_at' => now(),
+        ]);
+
+        $notificationResponse = $this->actingAs($administrator)->getJson(route('notifications.index'))
+            ->assertOk();
+
+        $this->assertSame(
+            route('analytics.index'),
+            $notificationResponse->json('notifications.0.action_url'),
+        );
+        $this->assertNotSame(route('analytics.alerts'), $notificationResponse->json('notifications.0.action_url'));
     }
 
     private function userWithRole(string $roleName): User
