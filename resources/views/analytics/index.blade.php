@@ -27,6 +27,7 @@
                     </label>
                     <input type="hidden" name="metric" value="{{ $metric }}">
                     <input type="hidden" name="inventory_view" value="{{ $inventoryView }}">
+                    <input type="hidden" name="inventory_status" value="{{ $inventoryStatus }}">
                     @if ($inventorySearch !== '')<input type="hidden" name="inventory_search" value="{{ $inventorySearch }}">@endif
                     <input type="hidden" name="inventory_page_size" value="{{ $inventoryPageSize }}">
                 </form>
@@ -57,7 +58,7 @@
         @if ($canSales)
             <section class="panel analytics-section" id="sales-forecast">
                 <div class="panel-heading"><div><span class="panel-kicker">SALES FORECAST</span><h2>Actual vs forecast</h2><p>Completed transactions and revenue from saved forecast snapshots.</p></div>
-                    <form method="GET" action="{{ route('analytics.index') }}" class="analytics-inline-filter"><input type="hidden" name="period" value="{{ $period }}"><input type="hidden" name="inventory_view" value="{{ $inventoryView }}">@if ($inventorySearch !== '')<input type="hidden" name="inventory_search" value="{{ $inventorySearch }}">@endif<input type="hidden" name="inventory_page_size" value="{{ $inventoryPageSize }}"><label class="sr-only" for="analytics-metric">Chart measure</label><select id="analytics-metric" name="metric" onchange="this.form.submit()"><option value="revenue" @selected($metric === 'revenue')>Revenue (₱)</option><option value="transactions" @selected($metric === 'transactions')>Transactions</option></select></form>
+                    <form method="GET" action="{{ route('analytics.index') }}" class="analytics-inline-filter"><input type="hidden" name="period" value="{{ $period }}"><input type="hidden" name="inventory_view" value="{{ $inventoryView }}"><input type="hidden" name="inventory_status" value="{{ $inventoryStatus }}">@if ($inventorySearch !== '')<input type="hidden" name="inventory_search" value="{{ $inventorySearch }}">@endif<input type="hidden" name="inventory_page_size" value="{{ $inventoryPageSize }}"><label class="sr-only" for="analytics-metric">Chart measure</label><select id="analytics-metric" name="metric" onchange="this.form.submit()"><option value="revenue" @selected($metric === 'revenue')>Revenue (₱)</option><option value="transactions" @selected($metric === 'transactions')>Transactions</option></select></form>
                 </div>
                 @if ($chart->isEmpty())
                     <div class="analytics-empty"><strong>No sales forecast is available yet.</strong><p>Completed sales on at least 14 distinct days are needed to calculate a forecast. No sales values are being estimated without that history.</p></div>
