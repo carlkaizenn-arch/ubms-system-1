@@ -133,7 +133,7 @@
                                         <li>
                                             <span class="analytics-movement-rank" aria-label="Rank {{ $product->rank }}">{{ $product->rank }}</span>
                                             <div class="analytics-movement-product">
-                                                <a data-stock-detail href="{{ route('inventory.products.quick-view', $product->entity_id) }}" title="Open stock details for {{ $product->label }}">{{ $product->label }}</a>
+                                                <a data-stock-detail data-stock-detail-url="{{ route('inventory.products.quick-view', $product->entity_id) }}" href="{{ route('inventory.products.show', $product->entity_id) }}" title="Open stock details for {{ $product->label }}">{{ $product->label }}</a>
                                                 <div class="analytics-movement-bar" aria-hidden="true"><span style="width: {{ $product->bar_percent }}%"></span></div>
                                                 @if ($movementCard['tone'] === 'slow' && $product->stock_on_hand <= 0)
                                                     <small class="analytics-movement-stock is-unavailable">Out of stock · sales may be constrained</small>

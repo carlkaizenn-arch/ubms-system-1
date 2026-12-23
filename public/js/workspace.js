@@ -798,7 +798,7 @@
         if (stockDetail && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
             event.preventDefault();
             stockDetail.closest('[data-stock-actions-dialog]')?.close();
-            await openStockProductDetails(stockDetail.href, stockDetail.closest('[data-panel-region]'));
+            await openStockProductDetails(stockDetail.dataset.stockDetailUrl || stockDetail.href, stockDetail.closest('[data-panel-region]'));
             return;
         }
 
