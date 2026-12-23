@@ -70,10 +70,6 @@ window.initializeAnalyticsCharts = () => {
                 }
             }
         });
-        form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => {
-            if (form.requestSubmit) form.requestSubmit();
-            else form.submit();
-        }));
     });
     const analyticsActionMenus = [...document.querySelectorAll('[data-analytics-actions-dropdown]')];
     const positionAnalyticsMenu = details => {
