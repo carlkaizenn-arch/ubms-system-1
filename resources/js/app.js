@@ -58,6 +58,16 @@ window.initializeAnalyticsCharts = () => {
     document.querySelectorAll('[data-analytics-inventory-filters]').forEach(form => {
         if (form.dataset.analyticsFilterBound) return;
         form.dataset.analyticsFilterBound = 'true';
+        const search = form.querySelector('[name="inventory_search"]');
+        let previousSearchValue = search?.value ?? '';
+        search?.addEventListener('input', () => {
+            const wasCleared = previousSearchValue.trim() !== '' && search.value.trim() === '';
+            previousSearchValue = search.value;
+            if (wasCleared) {
+                if (form.requestSubmit) form.requestSubmit();
+                else form.submit();
+            }
+        });
         form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => {
             if (form.requestSubmit) form.requestSubmit();
             else form.submit();
