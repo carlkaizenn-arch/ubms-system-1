@@ -26,9 +26,19 @@
         $progressStatus = in_array($job->status, ['diagnosed', 'waiting_for_parts'], true) ? 'in_progress' : $job->status;
         $progressIndex = array_search($progressStatus, array_keys($progressSteps), true);
         $progressPercent = $progressIndex === false ? 0 : (int) round(($progressIndex / (count($progressSteps) - 1)) * 100);
-        $amountPaid = $job->sale?->payments
+        $amountPaidCents = $job->sale?->payments
             ->where('status', 'completed')
-            ->sum(fn ($payment) => (float) $payment->amount) ?? 0;
+            ->sum(fn ($payment) => (int) round((float) $payment->amount * 100)) ?? 0;
+        $amountPaid = $amountPaidCents / 100;
+        $saleTotalCents = (int) round((float) $job->sale?->total * 100);
+        $displayPaymentStatus = 'unpaid';
+        if ($job->sale !== null) {
+            $displayPaymentStatus = in_array($job->sale->status, ['voided', 'refunded'], true)
+                ? $job->sale->status
+                : ($amountPaidCents > 0 && $amountPaidCents >= $saleTotalCents
+                    ? 'paid'
+                    : ($amountPaidCents > 0 ? 'partial' : 'unpaid'));
+        }
         $initialTab = $errors->hasAny(['schedule_option', 'scheduled_at', 'assignee', 'assignees'])
             ? 'personnel'
             : ($errors->hasAny(['product_id', 'warehouse_location_id', 'quantity', 'usage_type', 'serial_numbers'])
@@ -87,7 +97,15 @@
         </dialog>
 
         @if (session('status'))
-            <div class="notice notice-success" role="status">{{ session('status') }}</div>
+            @php
+                $jobActionSucceeded = str_contains(strtolower(session('status')), 'completed') || str_contains(strtolower(session('status')), 'finished');
+            @endphp
+            <div class="notice notice-success service-action-notice" role="status">
+                @if ($jobActionSucceeded)
+                    <span class="service-success-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                @endif
+                <span>{{ session('status') }}</span>
+            </div>
         @endif
         @if ($errors->any())
             <div class="notice notice-error" role="alert">
@@ -175,7 +193,7 @@
                             <div><dt>Expected completion</dt><dd>{{ $job->expected_completion_at?->setTimezone($businessTimezone)->format('M j, Y') ?? '—' }}</dd></div>
                             <div><dt>Repair appointment</dt><dd>{{ $job->scheduled_at?->setTimezone($businessTimezone)->format('M j, Y g:i A') ?? 'Pending schedule' }}</dd></div>
                         @endif
-                        <div><dt>Payment status</dt><dd>{{ str($job->payment_status)->replace('_', ' ')->title() }}</dd></div>
+                        <div><dt>Payment status</dt><dd>{{ str($displayPaymentStatus)->replace('_', ' ')->title() }}</dd></div>
                         @if ($job->completed_at)
                             <div><dt>Completed by</dt><dd>{{ $job->completedBy?->name ?? '—' }} · {{ $job->completed_at->setTimezone($businessTimezone)->format('M j, Y g:i A') }}</dd></div>
                         @endif
@@ -211,7 +229,7 @@
                             <div><dt>Service type</dt><dd>{{ str($job->job_type)->title() }}</dd></div>
                             <div><dt>Assigned personnel</dt><dd>{{ $activeAssignments->map(fn ($assignment) => $assignment->employee?->fullName() ?? $assignment->technician?->name)->filter()->join(', ') ?: 'Not assigned' }}</dd></div>
                             <div><dt>Schedule</dt><dd>{{ $job->scheduled_at?->setTimezone($businessTimezone)->format('M j, Y g:i A') ?? 'Pending schedule' }}</dd></div>
-                            <div><dt>Payment</dt><dd>{{ str($job->payment_status)->replace('_', ' ')->title() }}</dd></div>
+                            <div><dt>Payment</dt><dd>{{ str($displayPaymentStatus)->replace('_', ' ')->title() }}</dd></div>
                         </dl>
                         @if ((float) $job->additional_charge_amount > 0)
                             <p class="muted-copy">Additional charge: {{ $job->additional_charge_description }} · ₱{{ number_format((float) $job->additional_charge_amount, 2) }}</p>
@@ -486,7 +504,7 @@
                 <section class="panel service-history-panel">
                     <div class="service-panel-heading">
                         <div><h2>Billing and payment</h2><p>{{ $job->sale->sale_number }} · Total ₱{{ number_format((float) $job->sale->total, 2) }}</p></div>
-                        <span class="service-payment-status">{{ str($job->sale->payment_status)->replace('_', ' ')->title() }}</span>
+                        <span class="service-payment-status">{{ str($displayPaymentStatus)->replace('_', ' ')->title() }}</span>
                     </div>
                     <div class="service-payment-summary">
                         <div><span>Total</span><strong>₱{{ number_format((float) $job->sale->total, 2) }}</strong></div>
@@ -496,7 +514,7 @@
                     @if (auth()->user()->hasPermission('sales.view'))
                         <a class="button button-secondary" href="{{ route('sales.show', $job->sale) }}">View order, payment, and receipt</a>
                     @endif
-                    @if ($job->job_type === 'repair' && $job->status === 'completed' && $job->payment_status === 'paid' && auth()->user()->hasPermission('services.bill'))
+                    @if ($job->job_type === 'repair' && $job->status === 'completed' && $displayPaymentStatus === 'paid' && auth()->user()->hasPermission('services.bill'))
                         <form method="POST" action="{{ route('services.release', $job) }}" class="service-action-form">
                             @csrf
                             <button class="button button-primary" type="submit">Release repaired device</button>

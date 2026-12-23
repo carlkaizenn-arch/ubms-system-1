@@ -100,7 +100,11 @@
         <button class="button button-secondary" type="button" data-pos-close>Cancel</button>
     </dialog>
     <dialog id="pos-receipt" class="panel panel-dialog pos-print-dialog" aria-label="Completed sale">
-        <h2>Sale completed</h2><div data-receipt></div>
+        <div class="pos-completion-heading">
+            <span class="pos-completion-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <div><h2>Sale completed</h2><p>Payment was recorded and the receipt is ready.</p></div>
+        </div>
+        <div data-receipt></div>
         <div class="pos-actions no-print"><button class="button button-primary" type="button" data-print>Print</button>
             <a class="button button-secondary" href="{{ route('sales.create') }}">New sale</a></div>
     </dialog>

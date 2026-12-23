@@ -323,6 +323,7 @@ class PointOfSaleCheckoutTest extends TestCase
             ->assertSee('Test electronics')
             ->assertSee('1 product')
             ->assertSee('Barcode scanners can type into this field')
+            ->assertSee('pos-completion-check', false)
             ->assertSee('VAT 12%')
             ->assertSee('Complete sale');
 

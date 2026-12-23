@@ -2098,6 +2098,16 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .pos-product-quantity-button.is-add { color: #fff; border-color: #29283d; background: #29283d; }
 .pos-product-quantity { color: #354760; font-size: 12px; font-weight: 700; text-align: center; }
 .pos-product-card.is-out { background: #fbfbfc; }
+.service-action-notice { display: flex; align-items: center; gap: 10px; }
+.service-success-check, .pos-completion-check { display: inline-grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border-radius: 50%; color: #fff; background: #16a34a; animation: ubms-success-pop .28s ease-out both; }
+.service-success-check svg, .pos-completion-check svg { width: 17px; height: 17px; }
+.pos-completion-heading { display: flex; align-items: center; gap: 11px; margin-bottom: 12px; }
+.pos-completion-check { width: 38px; height: 38px; flex-basis: 38px; }
+.pos-completion-check svg { width: 22px; height: 22px; }
+.pos-completion-heading h2 { margin: 0; }
+.pos-completion-heading p { margin: 3px 0 0; color: #738198; font-size: 12px; }
+@keyframes ubms-success-pop { from { transform: scale(.65); opacity: .5; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .service-success-check, .pos-completion-check { animation: none; } }
 @media (max-width: 760px) {
     .pos-browse-heading { align-items: stretch; flex-direction: column; }
     .pos-product-search { flex-basis: auto; width: 100%; }

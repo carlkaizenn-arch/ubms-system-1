@@ -41,6 +41,20 @@ class ServiceJobWorkflowTest extends TestCase
         $this->seed();
     }
 
+    public function test_service_job_does_not_show_paid_without_completed_sale_payments(): void
+    {
+        $cashier = $this->userWithRole('cashier');
+        $job = $this->serviceJob($this->customer());
+        $job->update(['payment_status' => 'paid', 'status' => 'in_progress']);
+
+        $this->actingAs($cashier)
+            ->get(route('services.show', $job))
+            ->assertOk()
+            ->assertSee('<dt>Payment status</dt><dd>Unpaid</dd>', false)
+            ->assertSee('<dt>Payment</dt><dd>Unpaid</dd>', false)
+            ->assertDontSee('<span class="service-payment-status">Paid</span>', false);
+    }
+
     public function test_cashier_can_intake_assign_record_parts_and_complete_a_service_order(): void
     {
         $cashier = $this->userWithRole('cashier');
@@ -159,11 +173,13 @@ class ServiceJobWorkflowTest extends TestCase
             'additional_charge_amount' => '0.00',
         ])->assertRedirect(route('services.show', $job));
 
-        $this->from(route('services.show', $job))->actingAs($cashier)
+        $this->from(route('services.show', $job))->actingAs($cashier)->followingRedirects()
             ->post(route('services.updates.store', $job), [
                 'status' => 'service_finished',
                 'notes' => 'Repair complete and tested.',
-            ])->assertRedirect(route('services.show', $job));
+            ])
+            ->assertOk()
+            ->assertSee('service-success-check', false);
 
         $job->refresh();
         $sale = Sale::query()->findOrFail($job->sale_id);
