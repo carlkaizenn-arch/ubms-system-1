@@ -972,4 +972,154 @@
             delete control.dataset.requestPending;
         });
     });
+
+    const notificationCenter = document.querySelector('[data-notification-center]');
+    if (notificationCenter) {
+        const toggle = notificationCenter.querySelector('[data-notifications-toggle]');
+        const panel = notificationCenter.querySelector('[data-notification-panel]');
+        const list = notificationCenter.querySelector('[data-notification-list]');
+        const count = notificationCenter.querySelector('[data-notification-count]');
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+        let activeFilter = 'all';
+        let pollTimer = null;
+
+        const updateCount = (value) => {
+            const unread = Number(value) || 0;
+            count.textContent = unread > 99 ? '99+' : String(unread);
+            count.hidden = unread === 0;
+            toggle.setAttribute('aria-label', unread ? `Notifications, ${unread} unread` : 'Notifications');
+        };
+
+        const renderNotifications = (payload) => {
+            updateCount(payload.unread_count);
+            list.replaceChildren();
+            if (!payload.notifications?.length) {
+                const empty = document.createElement('p');
+                empty.className = 'notification-empty';
+                empty.textContent = activeFilter === 'unread' ? 'You’re all caught up.' : 'No notifications right now.';
+                list.append(empty);
+                return;
+            }
+
+            for (const notification of payload.notifications) {
+                const item = document.createElement('article');
+                item.className = `notification-item notification-${notification.severity}${notification.read_at ? '' : ' is-unread'}`;
+                const icon = document.createElement('span');
+                icon.className = 'notification-item-icon';
+                icon.setAttribute('aria-hidden', 'true');
+                icon.textContent = ({ critical: '!', warning: '▲', success: '✓', information: 'i' })[notification.severity] || 'i';
+                const body = document.createElement('div');
+                body.className = 'notification-item-body';
+                const title = document.createElement(notification.action_url ? 'a' : 'strong');
+                title.className = 'notification-item-title';
+                title.textContent = notification.title;
+                if (notification.action_url) {
+                    title.href = notification.action_url;
+                    title.dataset.notificationOpen = String(notification.id);
+                }
+                const description = document.createElement('p');
+                description.textContent = notification.description;
+                const meta = document.createElement('div');
+                meta.className = 'notification-item-meta';
+                const module = document.createElement('span');
+                module.textContent = notification.module.replaceAll('_', ' ');
+                const time = document.createElement('time');
+                time.textContent = notification.created_at;
+                meta.append(module, time);
+                body.append(title, description, meta);
+                item.append(icon, body);
+                if (!notification.read_at) {
+                    const markRead = document.createElement('button');
+                    markRead.type = 'button';
+                    markRead.className = 'notification-mark-read';
+                    markRead.dataset.notificationMarkRead = String(notification.id);
+                    markRead.setAttribute('aria-label', 'Mark as read');
+                    markRead.title = 'Mark as read';
+                    markRead.textContent = '•';
+                    item.append(markRead);
+                }
+                list.append(item);
+            }
+        };
+
+        const loadNotifications = async () => {
+            try {
+                const url = new URL(notificationCenter.dataset.notificationsUrl, location.href);
+                url.searchParams.set('filter', activeFilter);
+                const response = await fetch(url, { headers: { Accept: 'application/json' } });
+                if (!response.ok) throw new Error('Notifications are temporarily unavailable.');
+                renderNotifications(await response.json());
+            } catch {
+                list.innerHTML = '<p class="notification-empty">Notifications are temporarily unavailable.</p>';
+            }
+        };
+
+        const markRead = async (id) => {
+            try {
+                await fetch(`/notifications/${encodeURIComponent(id)}/read`, {
+                    method: 'PATCH', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+                });
+            } catch {
+            }
+        };
+
+        toggle.addEventListener('click', () => {
+            const opening = panel.hidden;
+            panel.hidden = !opening;
+            toggle.setAttribute('aria-expanded', String(opening));
+            if (opening) loadNotifications();
+        });
+
+        notificationCenter.querySelectorAll('[data-notification-filter]').forEach((button) => {
+            button.addEventListener('click', () => {
+                activeFilter = button.dataset.notificationFilter;
+                notificationCenter.querySelectorAll('[data-notification-filter]').forEach((filter) => {
+                    filter.setAttribute('aria-pressed', String(filter === button));
+                });
+                loadNotifications();
+            });
+        });
+
+        notificationCenter.querySelector('[data-notifications-read-all]').addEventListener('click', async () => {
+            await fetch(notificationCenter.dataset.readAllUrl, {
+                method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            });
+            loadNotifications();
+        });
+
+        notificationCenter.addEventListener('click', async (event) => {
+            const markButton = event.target.closest('[data-notification-mark-read]');
+            if (markButton) {
+                event.preventDefault();
+                await markRead(markButton.dataset.notificationMarkRead);
+                loadNotifications();
+                return;
+            }
+            const notificationLink = event.target.closest('[data-notification-open]');
+            if (notificationLink && notificationLink.origin === location.origin) {
+                event.preventDefault();
+                await markRead(notificationLink.dataset.notificationOpen);
+                location.assign(notificationLink.href);
+            }
+        });
+
+        document.addEventListener('click', (event) => {
+            if (!notificationCenter.contains(event.target) && !panel.hidden) {
+                panel.hidden = true;
+                toggle.setAttribute('aria-expanded', 'false');
+            }
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !panel.hidden) {
+                panel.hidden = true;
+                toggle.setAttribute('aria-expanded', 'false');
+                toggle.focus();
+            }
+        });
+        pollTimer = window.setInterval(() => {
+            if (document.visibilityState === 'visible') loadNotifications();
+        }, 60000);
+        window.addEventListener('pagehide', () => window.clearInterval(pollTimer), { once: true });
+        loadNotifications();
+    }
 })();

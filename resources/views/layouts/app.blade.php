@@ -25,6 +25,21 @@
                     @unless (request()->routeIs('dashboard'))
                         <span class="date-label">{{ now()->format('D, M j, Y') }}</span>
                     @endunless
+                    <div class="notification-center" data-notification-center data-notifications-url="{{ route('notifications.index') }}" data-read-all-url="{{ route('notifications.read-all') }}">
+                        <button class="notification-bell" type="button" data-notifications-toggle aria-expanded="false" aria-controls="notification-panel" aria-label="Notifications">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
+                            <span class="notification-count" data-notification-count hidden>0</span>
+                        </button>
+                        <section class="notification-panel" id="notification-panel" data-notification-panel aria-label="Notifications" hidden>
+                            <header class="notification-panel-header"><div><span class="panel-kicker">UPDATES</span><h2>Notifications</h2></div><button class="notification-mark-all" type="button" data-notifications-read-all>Mark all as read</button></header>
+                            <nav class="notification-filters" aria-label="Notification filters">
+                                <button type="button" data-notification-filter="all" aria-pressed="true">All</button>
+                                <button type="button" data-notification-filter="unread" aria-pressed="false">Unread</button>
+                                <button type="button" data-notification-filter="alerts" aria-pressed="false">Alerts</button>
+                            </nav>
+                            <div class="notification-list" data-notification-list aria-live="polite"><p class="notification-empty">Loading notifications…</p></div>
+                        </section>
+                    </div>
                     <span class="topbar-user">{{ auth()->user()->name }}</span>
                     <span class="avatar avatar-small">{{ strtoupper(substr(auth()->user()->name, 0, 1)) }}</span>
                 </div>

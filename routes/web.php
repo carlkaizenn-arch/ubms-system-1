@@ -31,6 +31,7 @@ use App\Http\Controllers\Inventory\StockTransferController;
 use App\Http\Controllers\Inventory\UnitController;
 use App\Http\Controllers\Inventory\WarehouseController;
 use App\Http\Controllers\Inventory\WarehouseInventoryController;
+use App\Http\Controllers\NotificationCenterController;
 use App\Http\Controllers\Purchasing\PurchaseHistoryController;
 use App\Http\Controllers\Purchasing\PurchaseOrderController;
 use App\Http\Controllers\Purchasing\SupplierController;
@@ -66,6 +67,10 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::get('/notifications', [NotificationCenterController::class, 'index'])->name('notifications.index');
+    Route::patch('/notifications/{userNotification}/read', [NotificationCenterController::class, 'markRead'])
+        ->whereNumber('userNotification')->name('notifications.read');
+    Route::post('/notifications/read-all', [NotificationCenterController::class, 'markAllRead'])->name('notifications.read-all');
     Route::get('/company/logo', [SystemSettingsController::class, 'logo'])->name('company.logo');
     Route::get('/predictive-analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
     Route::get('/predictive-analytics/alerts', [AnalyticsController::class, 'alerts'])->name('analytics.alerts');

@@ -50,6 +50,11 @@ class User extends Authenticatable
         return $this->hasMany(Employee::class, 'manager_user_id');
     }
 
+    public function businessNotifications(): HasMany
+    {
+        return $this->hasMany(UserNotification::class);
+    }
+
     public function hasRole(string $role): bool
     {
         return $this->roles->contains('name', $role);
