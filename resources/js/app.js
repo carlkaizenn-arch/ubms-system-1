@@ -58,17 +58,7 @@ window.initializeAnalyticsCharts = () => {
     document.querySelectorAll('[data-analytics-inventory-filters]').forEach(form => {
         if (form.dataset.analyticsFilterBound) return;
         form.dataset.analyticsFilterBound = 'true';
-        let searchTimer;
-        form.querySelector('[name="inventory_search"]')?.addEventListener('input', () => {
-            window.clearTimeout(searchTimer);
-            searchTimer = window.setTimeout(() => {
-                if (form.requestSubmit) form.requestSubmit();
-                else form.submit();
-            }, 300);
-        });
-        form.addEventListener('submit', () => window.clearTimeout(searchTimer));
         form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => {
-            window.clearTimeout(searchTimer);
             if (form.requestSubmit) form.requestSubmit();
             else form.submit();
         }));
