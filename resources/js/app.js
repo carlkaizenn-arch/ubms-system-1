@@ -64,8 +64,10 @@ window.initializeAnalyticsCharts = () => {
             const wasCleared = previousSearchValue.trim() !== '' && search.value.trim() === '';
             previousSearchValue = search.value;
             if (wasCleared) {
-                if (form.requestSubmit) form.requestSubmit();
-                else form.submit();
+                const clearSearchLink = form.querySelector('[data-analytics-clear-search]');
+                if (clearSearchLink) {
+                    window.location.assign(clearSearchLink.href);
+                }
             }
         });
         form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => {
