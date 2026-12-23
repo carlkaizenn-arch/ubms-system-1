@@ -72,6 +72,23 @@ class NotificationCenterTest extends TestCase
         $this->assertNotNull($notification->fresh()->read_at);
     }
 
+    public function test_notification_center_renders_a_page_for_normal_browser_navigation(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        UserNotification::query()->create([
+            'user_id' => $administrator->id, 'event_key' => 'sales:browser-test', 'active_key' => 'sales:browser-test',
+            'severity' => 'information', 'module' => 'sales', 'title' => 'Browser notification',
+            'description' => 'This notification is shown in the notification center.',
+        ]);
+
+        $this->actingAs($administrator)->get(route('notifications.index'))
+            ->assertOk()
+            ->assertViewIs('notifications.index')
+            ->assertSee('Notification Center')
+            ->assertSee('Browser notification')
+            ->assertDontSee('"notifications"');
+    }
+
     public function test_predictive_notification_links_to_the_analytics_page_instead_of_its_json_feed(): void
     {
         $administrator = $this->userWithRole('administrator');

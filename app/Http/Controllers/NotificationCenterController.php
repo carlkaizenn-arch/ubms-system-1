@@ -8,10 +8,11 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\View\View;
 
 class NotificationCenterController extends Controller
 {
-    public function index(Request $request, NotificationCenterService $notifications): JsonResponse
+    public function index(Request $request, NotificationCenterService $notifications): JsonResponse|View
     {
         $validated = $request->validate(['filter' => ['nullable', 'in:all,unread,alerts']]);
         $user = $request->user();
@@ -19,7 +20,15 @@ class NotificationCenterController extends Controller
             $notifications->refreshFor($user);
         }
 
-        return response()->json($notifications->listForUser($user, $validated['filter'] ?? 'all'));
+        $payload = $notifications->listForUser($user, $validated['filter'] ?? 'all');
+        if ($request->expectsJson()) {
+            return response()->json($payload);
+        }
+
+        return view('notifications.index', [
+            'notifications' => $payload['notifications'],
+            'unreadCount' => $payload['unread_count'],
+        ]);
     }
 
     public function markRead(Request $request, UserNotification $userNotification, NotificationCenterService $notifications): Response
