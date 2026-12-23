@@ -51,7 +51,7 @@
                         <tr><td class="table-empty" colspan="8">No customer receivables are currently outstanding.</td></tr>
                     @endforelse
                 </tbody></table></div>
-                @if ($customerReceivables->hasPages())<div class="pagination-wrap">{{ $customerReceivables->links() }}</div>@endif
+                @if ($customerReceivables->hasPages())<nav class="pagination-wrap" aria-label="Customer receivable pages">@if ($customerReceivables->onFirstPage())<span class="page-button is-muted">Previous</span>@else<a class="page-button" href="{{ $customerReceivables->previousPageUrl() }}">Previous</a>@endif<span class="page-count">Page {{ $customerReceivables->currentPage() }} of {{ $customerReceivables->lastPage() }}</span>@if ($customerReceivables->hasMorePages())<a class="page-button" href="{{ $customerReceivables->nextPageUrl() }}">Next</a>@else<span class="page-button is-muted">Next</span>@endif</nav>@endif
             </section>
 
             <section class="panel inventory-panel">
@@ -63,7 +63,7 @@
                         <tr><td class="table-empty" colspan="7">No released employee advances have an outstanding balance.</td></tr>
                     @endforelse
                 </tbody></table></div>
-                @if ($employeeAdvances->hasPages())<div class="pagination-wrap">{{ $employeeAdvances->links() }}</div>@endif
+                @if ($employeeAdvances->hasPages())<nav class="pagination-wrap" aria-label="Employee receivable pages">@if ($employeeAdvances->onFirstPage())<span class="page-button is-muted">Previous</span>@else<a class="page-button" href="{{ $employeeAdvances->previousPageUrl() }}">Previous</a>@endif<span class="page-count">Page {{ $employeeAdvances->currentPage() }} of {{ $employeeAdvances->lastPage() }}</span>@if ($employeeAdvances->hasMorePages())<a class="page-button" href="{{ $employeeAdvances->nextPageUrl() }}">Next</a>@else<span class="page-button is-muted">Next</span>@endif</nav>@endif
             </section>
         @else
             <section class="finance-summary-grid finance-purchases-summary"><article><span>Supplier payables outstanding</span><strong>₱{{ number_format($outstandingPayables, 2) }}</strong><small>Goods received less returns and payments</small></article><article><span>Payments in selected period</span><strong>₱{{ number_format((float) $supplierPayments->sum('amount'), 2) }}</strong><small>{{ $supplierPayments->count() }} recorded supplier payments</small></article></section>
