@@ -64,9 +64,13 @@ class PredictiveAnalyticsTest extends TestCase
         $this->get(route('analytics.index'))->assertOk()->assertSee('Expected transactions')
             ->assertSee('Expected revenue')->assertSee('Next 7 days')->assertSee('Actual vs forecast')
             ->assertSee('Products to restock')->assertSee('Forecast accuracy')->assertDontSee('Promotion savings recorded · last 90 days')
-            ->assertDontSee('analytics-tabs', false);
+            ->assertDontSee('analytics-tabs', false)
+            ->assertSee('data-panel-region="analytics"', false)
+            ->assertSee('data-panel-loader', false);
         $this->get(route('analytics.index', ['period' => 30]))->assertOk()->assertSee('Demand · 30d');
-        $this->get(route('analytics.index'))->assertOk()->assertSee('Analytics test item');
+        $this->get(route('analytics.index'))->assertOk()->assertSee('Analytics test item')
+            ->assertSee('data-panel-load', false)
+            ->assertSee(str_replace('&', '&amp;', route('purchasing.orders.create', ['product' => $product->id, 'quantity' => 1])), false);
         DB::table('suppliers')->insert(['supplier_code' => 'TEST-SUPPLIER', 'name' => 'Test supplier']);
         $this->get(route('purchasing.orders.create', ['product' => $product->id, 'quantity' => 3]))
             ->assertOk()->assertSee('Analytics test item · TEST-ANALYTICS')->assertSee('value="3.000" data-order-quantity', false);

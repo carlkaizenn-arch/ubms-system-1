@@ -2,7 +2,9 @@
 @section('title', 'Predictive Analytics')
 
 @section('content')
-    <section class="analytics-dashboard">
+    <section class="analytics-dashboard" data-panel-region="analytics">
+        <dialog class="panel panel-dialog" data-panel-loader aria-label="Purchase request form"><div data-panel-content></div><p role="alert" data-panel-error hidden></p><button class="button button-secondary" type="button" data-panel-close>Close</button></dialog>
+        <p role="status" data-panel-status hidden></p>
         <header class="page-heading analytics-page-heading">
             <div>
                 <p class="eyebrow">BUSINESS INSIGHTS</p>
@@ -63,7 +65,7 @@
                 @else
                     <div class="table-scroll"><table class="data-table analytics-forecast-table"><thead><tr><th>Product</th><th>Stock</th><th>Incoming</th><th>Demand · {{ $period }}d</th><th>Days left</th><th>Suggested restock</th><th>Status</th><th></th></tr></thead><tbody>
                         @foreach ($inventory as $product)
-                            <tr><td><a href="{{ route('inventory.products.show', $product->id) }}"><strong>{{ $product->name }}</strong></a><small>{{ $product->sku }} · <a href="{{ route('inventory.movements.index', ['search' => $product->sku]) }}">History</a></small></td><td>{{ number_format((float) $product->stock_on_hand, 3) }}</td><td>{{ number_format($product->incoming, 3) }}</td><td>{{ $product->daily_demand > 0 ? number_format($product->demand, 1) : '—' }}</td><td>{{ $product->days_left === null ? '—' : number_format($product->days_left, 0) }}</td><td>{{ number_format($product->suggested, 3) }}<small>{{ $product->restock_basis }}</small></td><td><span class="analytics-stock-status is-{{ $product->status }}">{{ ['urgent' => 'Urgent', 'low' => 'Low', 'on-track' => 'On track'][$product->status] }}</span></td><td>@if ($product->suggested > 0 && auth()->user()->hasPermission('purchasing.manage'))<a class="button button-secondary" data-panel-load data-panel-wide="true" href="{{ route('purchasing.orders.create', ['product' => $product->id, 'quantity' => $product->suggested]) }}">Create purchase request</a>@endif</td></tr>
+                            <tr><td><a href="{{ route('inventory.products.show', $product->id) }}"><strong>{{ $product->name }}</strong></a><small>{{ $product->sku }} · <a href="{{ route('inventory.movements.index', ['search' => $product->sku]) }}">History</a></small></td><td>{{ number_format((float) $product->stock_on_hand, 3) }}</td><td>{{ number_format($product->incoming, 3) }}</td><td>{{ $product->daily_demand > 0 ? number_format($product->demand, 1) : '—' }}</td><td>{{ $product->days_left === null ? '—' : number_format($product->days_left, 0) }}</td><td>{{ number_format($product->suggested, 3) }}<small>{{ $product->restock_basis }}</small></td><td><span class="analytics-stock-status is-{{ $product->status }}">{{ ['urgent' => 'Urgent', 'low' => 'Low', 'on-track' => 'On track'][$product->status] }}</span></td><td>@if ($product->suggested > 0 && auth()->user()->hasPermission('purchasing.manage'))<a class="button button-secondary analytics-purchase-request" data-panel-load data-panel-wide="true" href="{{ route('purchasing.orders.create', ['product' => $product->id, 'quantity' => $product->suggested]) }}">Create purchase request</a>@endif</td></tr>
                         @endforeach
                     </tbody></table></div>
                     @if (! $inventoryHasForecast)<p class="panel-footnote">Demand, days-to-stockout, and velocity require at least 14 days of stock movement history. Current reorder-level checks are shown without an estimated demand.</p>@endif
