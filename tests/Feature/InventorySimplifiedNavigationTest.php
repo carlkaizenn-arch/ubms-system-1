@@ -158,6 +158,7 @@ class InventorySimplifiedNavigationTest extends TestCase
             ->assertSee('Inventory UI test product')
             ->assertSee('5 pc')
             ->assertSee('Low stock')
+            ->assertSee('data-stock-row-open', false)
             ->assertSee('data-stock-actions-open', false)
             ->assertSee('data-stock-actions-template', false)
             ->assertSee('data-panel-load', false);
@@ -182,6 +183,46 @@ class InventorySimplifiedNavigationTest extends TestCase
             ->assertSee('0.000 → 5.000 pc')
             ->assertSee('Local test receipt')
             ->assertSee('data-panel-open="movement-details-'.$movement->id.'"', false);
+    }
+
+    public function test_stock_management_supports_compact_page_sizes_and_keeps_filter_values(): void
+    {
+        $administrator = $this->userWithRole('administrator');
+        $unitId = Unit::query()->where('abbreviation', 'pc')->value('id');
+
+        foreach (range(1, 12) as $index) {
+            Product::query()->create([
+                'unit_id' => $unitId,
+                'sku' => 'PAGE-SIZE-TEST-'.$index,
+                'name' => 'Page size test product '.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+                'purchase_price' => 10,
+                'selling_price' => 20,
+                'stock_on_hand' => 0,
+                'reorder_level' => 5,
+                'tracks_inventory' => true,
+                'is_active' => true,
+            ]);
+        }
+
+        $firstPage = $this->actingAs($administrator)
+            ->get(route('inventory.stock-management.index', ['search' => 'PAGE-SIZE-TEST']))
+            ->assertOk()
+            ->assertSee('data-stock-autofilter', false)
+            ->assertSee('name="per_page"', false)
+            ->assertSee('value="10" selected', false)
+            ->assertSee('stock-pagination', false)
+            ->assertSee('Page size test product 01')
+            ->assertDontSee('Page size test product 11');
+
+        $this->assertSame(10, substr_count((string) $firstPage->getContent(), 'class="stock-product-row"'));
+
+        $secondPageSize = $this->actingAs($administrator)
+            ->get(route('inventory.stock-management.index', ['search' => 'PAGE-SIZE-TEST', 'per_page' => 20]))
+            ->assertOk()
+            ->assertSee('value="20" selected', false)
+            ->assertSee('Page size test product 12');
+
+        $this->assertSame(12, substr_count((string) $secondPageSize->getContent(), 'class="stock-product-row"'));
     }
 
     private function userWithRole(string $roleName): User

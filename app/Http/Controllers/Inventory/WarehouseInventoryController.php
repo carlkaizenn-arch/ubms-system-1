@@ -108,6 +108,7 @@ class WarehouseInventoryController extends Controller
             'stock' => ['nullable', Rule::in(['all', 'in', 'low', 'out'])],
             'tab' => ['nullable', Rule::in(['current', 'incoming'])],
             'expected' => ['nullable', Rule::in(['all', 'today'])],
+            'per_page' => ['nullable', Rule::in([10, 20, 50])],
         ]);
         $locations = WarehouseLocation::query()
             ->whereIn('location_type', [WarehouseLocation::TYPE_WAREHOUSE, WarehouseLocation::TYPE_STORE])
@@ -118,6 +119,7 @@ class WarehouseInventoryController extends Controller
         $visibleLocationIds = $selectedLocation === null ? $locationIds : [(int) $selectedLocation];
         $search = trim($filters['search'] ?? '');
         $stockFilter = $filters['stock'] ?? 'all';
+        $perPage = (int) ($filters['per_page'] ?? 10);
         $tab = $filters['tab'] ?? 'current';
         $expectedFilter = $filters['expected'] ?? 'all';
 
@@ -153,7 +155,7 @@ class WarehouseInventoryController extends Controller
         if ($tab !== 'current') {
             $productQuery->whereRaw('1 = 0');
         }
-        $products = $productQuery->paginate(20)->withQueryString();
+        $products = $productQuery->paginate($perPage)->withQueryString();
 
         $trackedProducts = Product::query()->where('is_active', true)->where('tracks_inventory', true);
         $allBalancesForAvailableStock = DB::table('inventory_balances')
@@ -233,6 +235,7 @@ class WarehouseInventoryController extends Controller
             'categoryFilter' => (string) ($filters['category_id'] ?? ''),
             'locationFilter' => (string) ($selectedLocation ?? ''),
             'stockFilter' => $stockFilter,
+            'perPage' => $perPage,
             'productCount' => (clone $trackedProducts)->count(),
             'awaitingCount' => PurchaseOrder::query()->whereIn('status', ['ordered', 'partially_received'])
                 ->whereHas('items', fn (Builder $query) => $query->whereColumn('quantity_ordered', '>', 'quantity_received'))

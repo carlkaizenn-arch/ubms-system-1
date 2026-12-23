@@ -711,6 +711,40 @@
         }
     };
 
+    const openStockProductDetails = async (url, region) => {
+        const drawer = region?.querySelector('[data-stock-drawer]');
+        const content = drawer?.querySelector('[data-stock-drawer-content]');
+        if (!drawer || !content) return;
+        drawer.showModal();
+        drawer.setAttribute('aria-busy', 'true');
+        content.textContent = 'Loading product details…';
+        try {
+            const response = await fetch(url, { headers: { Accept: 'text/html' } });
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const detail = page.querySelector('[data-stock-detail-fragment]');
+            if (!response.ok || !detail) throw new Error('Product details could not be loaded.');
+            content.replaceChildren(detail);
+        } catch (error) {
+            content.textContent = error.message;
+        } finally {
+            drawer.removeAttribute('aria-busy');
+        }
+    };
+
+    document.querySelectorAll('[data-stock-autofilter]').forEach((form) => {
+        form.querySelectorAll('select').forEach((select) => {
+            select.addEventListener('change', () => form.requestSubmit());
+        });
+        const search = form.querySelector('input[type="search"]');
+        if (search) {
+            let searchTimer;
+            search.addEventListener('input', () => {
+                window.clearTimeout(searchTimer);
+                searchTimer = window.setTimeout(() => form.requestSubmit(), 350);
+            });
+        }
+    });
+
     document.addEventListener('click', async (event) => {
         const payrollDetailRow = event.target.closest('[data-payroll-detail-row]');
         if (payrollDetailRow && !event.target.closest('a, button, input, select, textarea, summary')) {
@@ -764,24 +798,13 @@
         if (stockDetail && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
             event.preventDefault();
             stockDetail.closest('[data-stock-actions-dialog]')?.close();
-            const region = stockDetail.closest('[data-panel-region]');
-            const drawer = region?.querySelector('[data-stock-drawer]');
-            const content = drawer?.querySelector('[data-stock-drawer-content]');
-            if (!drawer || !content) return;
-            drawer.showModal();
-            drawer.setAttribute('aria-busy', 'true');
-            content.textContent = 'Loading product details…';
-            try {
-                const response = await fetch(stockDetail.href, { headers: { Accept: 'text/html' } });
-                const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-                const detail = page.querySelector('[data-stock-detail-fragment]');
-                if (!response.ok || !detail) throw new Error('Product details could not be loaded.');
-                content.replaceChildren(detail);
-            } catch (error) {
-                content.textContent = error.message;
-            } finally {
-                drawer.removeAttribute('aria-busy');
-            }
+            await openStockProductDetails(stockDetail.href, stockDetail.closest('[data-panel-region]'));
+            return;
+        }
+
+        const stockRow = event.target.closest('[data-stock-row-open]');
+        if (stockRow && !event.target.closest('a, button, input, select, textarea, summary')) {
+            await openStockProductDetails(stockRow.dataset.stockDetailUrl, stockRow.closest('[data-panel-region]'));
             return;
         }
 
@@ -832,6 +855,13 @@
         } catch (error) {
             content.textContent = error.message;
         }
+    });
+
+    document.addEventListener('keydown', async (event) => {
+        const stockRow = event.target.closest('[data-stock-row-open]');
+        if (!stockRow || !['Enter', ' '].includes(event.key)) return;
+        event.preventDefault();
+        await openStockProductDetails(stockRow.dataset.stockDetailUrl, stockRow.closest('[data-panel-region]'));
     });
 
     document.addEventListener('keydown', (event) => {
