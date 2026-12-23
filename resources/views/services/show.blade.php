@@ -39,6 +39,9 @@
                     ? 'paid'
                     : ($amountPaidCents > 0 ? 'partial' : 'unpaid'));
         }
+        $remainingAmountDueCents = in_array($displayPaymentStatus, ['voided', 'refunded'], true)
+            ? 0
+            : max(0, $saleTotalCents - $amountPaidCents);
         $initialTab = $errors->hasAny(['schedule_option', 'scheduled_at', 'assignee', 'assignees'])
             ? 'personnel'
             : ($errors->hasAny(['product_id', 'warehouse_location_id', 'quantity', 'usage_type', 'serial_numbers'])
@@ -96,7 +99,7 @@
             </div>
         </dialog>
 
-        @if (session('status'))
+        @if (session('status') && ! session('serviceCompletion'))
             @php
                 $jobActionSucceeded = str_contains(strtolower(session('status')), 'completed') || str_contains(strtolower(session('status')), 'finished');
             @endphp
@@ -112,6 +115,38 @@
                 <span class="notice-title">Service job action could not be saved.</span>
                 <span>{{ $errors->first() }}</span>
             </div>
+        @endif
+
+        @if (session('serviceCompletion') && $job->sale)
+            <dialog class="service-completion-dialog" data-service-completion-dialog aria-labelledby="service-completion-title" aria-describedby="service-completion-message">
+                <div class="service-completion-content">
+                    <span class="service-completion-mark" aria-hidden="true">
+                        <svg viewBox="0 0 64 64" fill="none">
+                            <circle class="service-completion-circle" cx="32" cy="32" r="28" stroke="currentColor" stroke-width="3" />
+                            <path class="service-completion-tick" d="m18 33 9 9 19-21" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </span>
+                    <p class="eyebrow">SERVICE JOB UPDATE</p>
+                    <h2 id="service-completion-title">Service Completed!</h2>
+                    <p id="service-completion-message">The service job has been successfully completed and is ready for payment.</p>
+                    <dl class="service-completion-details">
+                        <div><dt>Job order</dt><dd>{{ $job->job_number }}</dd></div>
+                        <div><dt>Customer</dt><dd>{{ $job->customer->name }}</dd></div>
+                        <div><dt>Service type</dt><dd>{{ $job->service?->name ?? $job->device_type }} · {{ str($job->job_type)->title() }}</dd></div>
+                        <div><dt>Completion status</dt><dd>{{ str($job->status)->replace('_', ' ')->title() }}</dd></div>
+                        <div><dt>Payment status</dt><dd>{{ str($displayPaymentStatus)->replace('_', ' ')->title() }}</dd></div>
+                        <div><dt>Remaining amount due</dt><dd>₱{{ number_format($remainingAmountDueCents / 100, 2) }}</dd></div>
+                    </dl>
+                    <div class="service-completion-actions">
+                        @if ($displayPaymentStatus === 'paid')
+                            <a class="button button-primary" href="{{ route('sales.show', $job->sale) }}">View Receipt</a>
+                        @elseif (auth()->user()->hasPermission('sales.view'))
+                            <a class="button button-primary" href="{{ route('sales.show', $job->sale) }}#service-payment-form">Proceed to Payment</a>
+                        @endif
+                        <a class="button button-secondary" href="{{ route('services.index') }}">Back to Service Jobs</a>
+                    </div>
+                </div>
+            </dialog>
         @endif
 
         @if ($job->status === 'cancelled')
@@ -237,7 +272,7 @@
                     </article>
 
                     @if ($canUpdateJob && ! $isClosed)
-                        <form method="POST" action="{{ route('services.updates.store', $job) }}" class="panel service-action-panel">
+                        <form method="POST" action="{{ route('services.updates.store', $job) }}" class="panel service-action-panel" data-service-progress-form>
                             @csrf
                             <h2>Update job progress</h2>
                             <label class="form-field"><span>Status</span><select name="status" id="service-job-status" required>@foreach ($statusOptions as $value => $label)<option value="{{ $value }}" @selected($job->status === $value)>{{ $label }}</option>@endforeach</select></label>
@@ -642,6 +677,28 @@
                     activateServiceTab(serviceTabs[nextIndex].dataset.serviceTab);
                 });
             });
+        }
+
+        const serviceProgressForm = document.querySelector('[data-service-progress-form]');
+        const serviceProgressStatus = serviceProgressForm?.querySelector('select[name="status"]');
+        const serviceProgressSubmit = serviceProgressForm?.querySelector('button[type="submit"]');
+        serviceProgressForm?.addEventListener('submit', (event) => {
+            if (!['service_finished', 'completed'].includes(serviceProgressStatus?.value) || !serviceProgressSubmit) {
+                return;
+            }
+            if (serviceProgressSubmit.disabled) {
+                event.preventDefault();
+                return;
+            }
+            serviceProgressSubmit.disabled = true;
+            serviceProgressSubmit.textContent = 'Saving completion…';
+            serviceProgressForm.setAttribute('aria-busy', 'true');
+        });
+
+        const serviceCompletionDialog = document.querySelector('[data-service-completion-dialog]');
+        if (serviceCompletionDialog) {
+            serviceCompletionDialog.addEventListener('cancel', (event) => event.preventDefault());
+            serviceCompletionDialog.showModal();
         }
 
         const serviceJobStatus = document.querySelector('#service-job-status');

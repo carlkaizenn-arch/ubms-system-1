@@ -38,7 +38,14 @@ class ServiceOrderPaymentTest extends TestCase
             'payment_method' => 'cash',
             'amount_tendered' => '75.00',
         ])->assertRedirect(route('sales.show', $sale))
-            ->assertSessionHas('status', 'Payment recorded.');
+            ->assertSessionHas('status', 'Payment recorded.')
+            ->assertSessionHas('paymentSuccess', true);
+
+        $this->actingAs($cashier)->get(route('sales.show', $sale))
+            ->assertOk()
+            ->assertSee('Payment Successful')
+            ->assertSee('View Receipt')
+            ->assertSee('Print Receipt');
 
         $sale->refresh();
         $job->refresh();
@@ -70,7 +77,13 @@ class ServiceOrderPaymentTest extends TestCase
             'payment_method' => 'cash',
             'amount_tendered' => '150.00',
         ])->assertRedirect(route('sales.show', $sale))
-            ->assertSessionHas('status', 'Payment recorded.');
+            ->assertSessionHas('status', 'Payment recorded.')
+            ->assertSessionHas('paymentSuccess', true);
+
+        $this->actingAs($cashier)->get(route('sales.show', $sale))
+            ->assertOk()
+            ->assertSee('Payment Successful')
+            ->assertSee('Print Receipt');
 
         $sale->refresh();
         $job->refresh();
@@ -91,7 +104,8 @@ class ServiceOrderPaymentTest extends TestCase
             'payment_method' => 'cash',
             'amount_tendered' => '75.00',
         ])->assertRedirect(route('sales.show', $sale))
-            ->assertSessionHas('status', 'This payment was already recorded; showing the sales order.');
+            ->assertSessionHas('status', 'This payment was already recorded; showing the sales order.')
+            ->assertSessionMissing('paymentSuccess');
 
         $this->assertSame(2, Payment::query()->where('sale_id', $sale->id)->count());
 

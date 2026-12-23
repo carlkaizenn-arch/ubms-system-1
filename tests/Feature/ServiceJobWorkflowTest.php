@@ -102,7 +102,8 @@ class ServiceJobWorkflowTest extends TestCase
             ->assertSee('Personnel and Schedule')
             ->assertSee('Products and Materials')
             ->assertSee('Billing and Payment')
-            ->assertSee('Activity History');
+            ->assertSee('Activity History')
+            ->assertSee('data-service-progress-form', false);
         preg_match(
             '/<option\s+value="'.$meterPart->id.'"\s+data-stock="([^"]*)"/s',
             $showResponse->getContent(),
@@ -173,13 +174,24 @@ class ServiceJobWorkflowTest extends TestCase
             'additional_charge_amount' => '0.00',
         ])->assertRedirect(route('services.show', $job));
 
-        $this->from(route('services.show', $job))->actingAs($cashier)->followingRedirects()
+        $this->from(route('services.show', $job))->actingAs($cashier)
             ->post(route('services.updates.store', $job), [
                 'status' => 'service_finished',
                 'notes' => 'Repair complete and tested.',
             ])
+            ->assertRedirect(route('services.show', $job))
+            ->assertSessionHas('serviceCompletion', true);
+
+        $this->actingAs($cashier)->get(route('services.show', $job))
             ->assertOk()
-            ->assertSee('service-success-check', false);
+            ->assertSee('Service Completed!')
+            ->assertSee($job->job_number)
+            ->assertSee('Service Customer')
+            ->assertSee('Awaiting payment')
+            ->assertSee('Remaining amount due')
+            ->assertSee('Proceed to Payment')
+            ->assertSee(route('sales.show', Sale::query()->where('service_job_id', $job->id)->firstOrFail()).'#service-payment-form', false)
+            ->assertSee('service-completion-mark', false);
 
         $job->refresh();
         $sale = Sale::query()->findOrFail($job->sale_id);

@@ -1611,7 +1611,7 @@ class ServiceJobController extends Controller
             ]);
         });
 
-        return back()->with(
+        $redirect = redirect()->route('services.show', $serviceJob)->with(
             'status',
             $createdSaleNumber === null
                 ? 'Service job updated.'
@@ -1619,6 +1619,12 @@ class ServiceJobController extends Controller
                     ? 'Service completed. Sales order '.$createdSaleNumber.' is ready for payment.'
                     : 'Work marked finished. Sales order '.$createdSaleNumber.' is awaiting payment.'),
         );
+
+        if ($createdSaleNumber !== null) {
+            $redirect->with('serviceCompletion', true);
+        }
+
+        return $redirect;
     }
 
     public function updateBilling(Request $request, ServiceJob $serviceJob): RedirectResponse

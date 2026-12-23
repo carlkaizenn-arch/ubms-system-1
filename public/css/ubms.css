@@ -789,6 +789,28 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
 .service-progress-steps { display: flex; justify-content: space-between; gap: 8px; margin: 0; padding: 0; color: #9aa6b7; font-size: 10px; list-style: none; }
 .service-progress-steps li { text-align: center; }
 .service-progress-steps li.is-reached { color: #235db2; font-weight: 600; }
+.service-completion-dialog { position: fixed; inset: auto; top: 50%; left: 50%; width: min(560px, calc(100vw - 28px)); max-height: min(90dvh, 760px); margin: 0; padding: 0; overflow-x: hidden; overflow-y: auto; transform: translate(-50%, -50%); border: 1px solid #e0e6ef; border-radius: 18px; color: #263b59; background: #fff; box-shadow: 0 24px 64px rgba(20,30,55,.24); }
+.service-completion-dialog::backdrop { background: rgba(20,24,42,.56); backdrop-filter: blur(3px); }
+.service-completion-content { display: grid; justify-items: center; gap: 9px; padding: 28px; text-align: center; }
+.service-completion-mark { display: grid; width: 64px; height: 64px; place-items: center; margin-bottom: 5px; color: #16a34a; animation: service-completion-pop .68s cubic-bezier(.2,.75,.25,1) both; }
+.service-completion-mark svg { display: block; width: 64px; height: 64px; overflow: visible; }
+.service-completion-circle { stroke-dasharray: 176; stroke-dashoffset: 176; animation: service-completion-draw .55s ease-out forwards; }
+.service-completion-tick { stroke-dasharray: 44; stroke-dashoffset: 44; animation: service-completion-draw .42s .24s ease-out forwards; }
+.service-completion-content > .eyebrow { margin: 2px 0 0; }
+.service-completion-content > h2 { margin: 0; color: #1d2d47; font-size: 23px; line-height: 1.25; }
+.service-completion-content > p:not(.eyebrow) { max-width: 430px; margin: 0; color: #6b7890; font-size: 13px; line-height: 1.55; }
+.service-completion-details { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; margin: 10px 0 4px; padding: 5px 14px; border: 1px solid #e7ebf2; border-radius: 12px; background: #f9fafc; text-align: left; }
+.service-completion-details > div { min-width: 0; padding: 9px 0; border-bottom: 1px solid #e9edf3; }
+.service-completion-details > div:nth-last-child(-n + 2) { border-bottom: 0; }
+.service-completion-details dt { color: #77849a; font-size: 10px; }
+.service-completion-details dd { margin: 3px 0 0; color: #263b59; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+.service-completion-actions { display: flex; width: 100%; flex-wrap: wrap; justify-content: center; gap: 9px; margin-top: 6px; }
+.service-completion-actions .button { min-height: 42px; }
+.payment-success-dialog .service-completion-content { padding-block: 32px; }
+.payment-success-dialog .service-completion-content > p:not(.eyebrow) { margin: 2px 0 8px; }
+@keyframes service-completion-draw { to { stroke-dashoffset: 0; } }
+@keyframes service-completion-pop { 0% { transform: scale(.72); opacity: 0; } 65% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .service-completion-mark, .service-completion-circle, .service-completion-tick { animation: none; stroke-dashoffset: 0; } }
 .service-tab-list { display: flex; gap: 5px; overflow-x: auto; padding: 5px; border: 1px solid #e6ecf4; border-radius: 11px; background: #f7f9fc; }
 .service-tab-button { flex: 0 0 auto; padding: 9px 13px; border: 0; border-radius: 8px; background: transparent; color: #64748b; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .service-tab-button[aria-selected="true"] { background: #fff; color: #145ac7; box-shadow: 0 1px 4px rgba(27, 47, 77, .12); }
@@ -987,6 +1009,12 @@ a.count-pill:hover { border-color: #c6dcfb; background: #e5f1ff; }
     .service-progress-steps { overflow-x: auto; justify-content: flex-start; }
     .service-progress-steps li { flex: 0 0 auto; min-width: 85px; }
     .service-payment-summary { grid-template-columns: 1fr; }
+    .service-completion-content { padding: 22px 16px; }
+    .service-completion-content > h2 { font-size: 20px; }
+    .service-completion-details { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .service-completion-details > div:nth-last-child(2) { border-bottom: 1px solid #e9edf3; }
+    .service-completion-actions { flex-direction: column; }
+    .service-completion-actions .button { width: 100%; }
     .service-form-grid { grid-template-columns: 1fr; }
     .service-full-field { grid-column: auto; }
     .service-page { gap: 12px; }

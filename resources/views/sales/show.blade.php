@@ -27,6 +27,26 @@
         <div class="notice notice-error no-print" role="alert">{{ $errors->first() }}</div>
     @endif
 
+    @if (session('paymentSuccess') && $sale->service_job_id !== null)
+        <dialog class="service-completion-dialog payment-success-dialog" data-payment-success-dialog aria-labelledby="payment-success-title">
+            <div class="service-completion-content">
+                <span class="service-completion-mark" aria-hidden="true">
+                    <svg viewBox="0 0 64 64" fill="none">
+                        <circle class="service-completion-circle" cx="32" cy="32" r="28" stroke="currentColor" stroke-width="3" />
+                        <path class="service-completion-tick" d="m18 33 9 9 19-21" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </span>
+                <p class="eyebrow">SERVICE PAYMENT</p>
+                <h2 id="payment-success-title">Payment Successful</h2>
+                <p>Payment recorded for {{ $sale->sale_number }}. Remaining balance: ₱{{ number_format($balanceDue, 2) }}.</p>
+                <div class="service-completion-actions">
+                    <button class="button button-primary" type="button" data-payment-success-view>View Receipt</button>
+                    <button class="button button-secondary" type="button" data-payment-success-print>Print Receipt</button>
+                </div>
+            </div>
+        </dialog>
+    @endif
+
     @if ($sale->status === 'completed' && $sale->checkout_token && ! $sale->service_job_id && auth()->user()->hasRole('administrator'))
         <button class="button button-secondary no-print" type="button" data-panel-open="pos-reversal">Void or refund</button>
         <dialog class="panel panel-dialog no-print" id="pos-reversal" aria-label="Reverse sale">
@@ -50,7 +70,7 @@
         </dialog>
     @endif
 
-    <section class="panel receipt-panel">
+    <section class="panel receipt-panel" id="receipt-panel" tabindex="-1">
         <div class="receipt-heading">
             @if ($companyProfile['logo_path'])
                 <img class="receipt-company-logo" src="{{ route('company.logo') }}?v={{ substr(sha1($companyProfile['logo_path']), 0, 10) }}" alt="{{ $companyProfile['company_name'] }} logo">
@@ -140,7 +160,7 @@
         <section class="panel service-history-panel no-print">
             <h2>Record customer payment</h2>
             <p>Total payable ₱{{ number_format((float) $sale->total, 2) }} · Remaining ₱{{ number_format($balanceDue, 2) }}</p>
-            <form method="POST" action="{{ route('sales.payments.store', $sale) }}" class="service-action-form">
+            <form method="POST" action="{{ route('sales.payments.store', $sale) }}" class="service-action-form" id="service-payment-form">
                 @csrf
                 <input type="hidden" name="idempotency_key" value="{{ $paymentToken }}">
                 <label class="form-field">
@@ -173,6 +193,20 @@
         const orderPaymentChange = document.querySelector('#order-payment-change');
         const orderPaymentBalance = document.querySelector('#order-payment-balance');
         const orderBalanceDueCents = {{ (int) round($balanceDue * 100) }};
+        const paymentSuccessDialog = document.querySelector('[data-payment-success-dialog]');
+        if (paymentSuccessDialog) {
+            paymentSuccessDialog.addEventListener('cancel', (event) => event.preventDefault());
+            paymentSuccessDialog.showModal();
+            paymentSuccessDialog.querySelector('[data-payment-success-view]')?.addEventListener('click', () => {
+                paymentSuccessDialog.close();
+                document.querySelector('#receipt-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                document.querySelector('#receipt-panel')?.focus({ preventScroll: true });
+            });
+            paymentSuccessDialog.querySelector('[data-payment-success-print]')?.addEventListener('click', () => {
+                paymentSuccessDialog.close();
+                window.setTimeout(() => window.print(), 100);
+            });
+        }
 
         if (orderPaymentMethod && orderReferenceField) {
             const updateOrderReference = () => {

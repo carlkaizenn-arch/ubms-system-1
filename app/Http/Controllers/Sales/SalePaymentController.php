@@ -42,7 +42,7 @@ class SalePaymentController extends Controller
             $serviceFeeAccrual,
         );
 
-        return redirect()
+        $redirect = redirect()
             ->route('sales.show', $sale)
             ->with(
                 'status',
@@ -50,5 +50,11 @@ class SalePaymentController extends Controller
                     ? 'Payment recorded.'
                     : 'This payment was already recorded; showing the sales order.',
             );
+
+        if ($payment->wasRecentlyCreated) {
+            $redirect->with('paymentSuccess', true);
+        }
+
+        return $redirect;
     }
 }
