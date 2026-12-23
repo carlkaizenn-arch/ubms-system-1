@@ -1,0 +1,23 @@
+.finance-page .finance-table--report {
+    width: 100%;
+    max-width: none;
+    table-layout: fixed;
+}
+
+.finance-page .finance-table--report th:first-child,
+.finance-page .finance-table--report td:first-child {
+    width: auto;
+    white-space: normal;
+}
+
+.finance-page .finance-table--report th:last-child,
+.finance-page .finance-table--report td:last-child {
+    width: 190px;
+}
+
+@media (max-width: 640px) {
+    .finance-page .finance-table--report th:last-child,
+    .finance-page .finance-table--report td:last-child {
+        width: 140px;
+    }
+}

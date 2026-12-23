@@ -3,6 +3,7 @@
 @section('title', 'Finance reports')
 
 @section('content')
+    <link rel="stylesheet" href="{{ asset('css/finance-reports.css') }}?v={{ filemtime(public_path('css/finance-reports.css')) }}">
     <div class="finance-page">
     <section class="page-heading">
         <div>
