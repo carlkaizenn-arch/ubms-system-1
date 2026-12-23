@@ -64,7 +64,7 @@ return [
     'analytics' => [
         'label' => 'Analytics', 'roles' => ['finance_staff', 'manager'],
         'items' => [
-            $item('Sales report', '▩', 'reports.sales', 'reports.view', 'reports.*'),
+            $item('Sales Report', '▩', 'reports.sales', 'reports.view', 'reports.*'),
             $item('Predictive Analytics', '⌇', 'analytics.index', 'analytics.view', 'analytics.*') + ['roles' => ['manager']],
         ],
     ],

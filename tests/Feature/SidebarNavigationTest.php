@@ -62,6 +62,11 @@ class SidebarNavigationTest extends TestCase
             ->assertSee('title="Inventory"', false);
     }
 
+    public function test_analytics_sidebar_keeps_only_the_two_existing_links(): void
+    {
+        $this->assertSame(['Sales Report', 'Predictive Analytics'], collect(config('sidebar.analytics.items'))->pluck('label')->all());
+    }
+
     public function test_admin_routes_require_the_admin_role_even_with_individual_permissions(): void
     {
         $this->seed();

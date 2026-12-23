@@ -1,6 +1,61 @@
 window.initializeAnalyticsCharts = () => {
+    const tabNavigation = document.querySelector('[data-analytics-tabs]');
+    if (tabNavigation && !tabNavigation.dataset.analyticsTabsBound) {
+        tabNavigation.dataset.analyticsTabsBound = 'true';
+        const tabLinks = [...document.querySelectorAll('[data-analytics-tab-link]')];
+        const tabPanels = [...document.querySelectorAll('[data-analytics-tab-panel]')];
+        const activateTab = (key, updateUrl = true) => {
+            if (!tabPanels.some(panel => panel.dataset.analyticsTabPanel === key)) return false;
+            for (const panel of tabPanels) panel.hidden = panel.dataset.analyticsTabPanel !== key;
+            for (const link of tabLinks) {
+                const active = link.dataset.analyticsTabLink === key;
+                if (link.getAttribute('role') === 'tab') {
+                    link.setAttribute('aria-selected', String(active));
+                    link.tabIndex = active ? 0 : -1;
+                }
+            }
+            if (updateUrl) {
+                const url = new URL(window.location.href);
+                url.searchParams.set('tab', key);
+                window.history.pushState({}, '', url);
+            }
+            window.requestAnimationFrame(() => window.initializeAnalyticsCharts?.());
+            return true;
+        };
+        document.addEventListener('click', event => {
+            const link = event.target.closest('[data-analytics-tab-link]');
+            if (!link || !tabPanels.some(panel => panel.dataset.analyticsTabPanel === link.dataset.analyticsTabLink)) return;
+            event.preventDefault();
+            const destination = new URL(link.href, window.location.origin);
+            activateTab(link.dataset.analyticsTabLink, false);
+            window.history.pushState({}, '', destination);
+        });
+        tabNavigation.addEventListener('keydown', event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            const links = [...tabNavigation.querySelectorAll('[role="tab"]')];
+            const current = links.indexOf(document.activeElement);
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? links.length - 1
+                : (current + (event.key === 'ArrowRight' ? 1 : links.length - 1)) % links.length;
+            event.preventDefault();
+            links[next]?.focus();
+            links[next]?.click();
+        });
+        window.addEventListener('popstate', () => {
+            const key = new URL(window.location.href).searchParams.get('tab') || 'overview';
+            activateTab(key, false);
+        });
+        document.querySelectorAll('[data-analytics-workforce-filters]').forEach(form => {
+            const search = form.querySelector('[name="attendance_search"]');
+            let timer;
+            search?.addEventListener('input', () => {
+                window.clearTimeout(timer);
+                timer = window.setTimeout(() => form.requestSubmit(), 350);
+            });
+            form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => form.requestSubmit()));
+        });
+    }
     const dashboards = [...document.querySelectorAll('[data-analytics-dashboard-chart]')]
-        .filter(canvas => !canvas.dataset.chartInitialized);
+        .filter(canvas => !canvas.dataset.chartInitialized && !canvas.closest('[data-analytics-tab-panel][hidden]'));
     if (dashboards.length > 0) {
         import('chart.js').then(({ Chart, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip, Legend, Filler }) => {
             Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip, Legend, Filler);

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Employee;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\Role;
@@ -67,7 +68,12 @@ class PredictiveAnalyticsTest extends TestCase
         $this->get(route('analytics.index'))->assertOk()->assertSee('Expected transactions')
             ->assertSee('Expected revenue')->assertSee('Next 7 days')->assertSee('Actual vs forecast')
             ->assertSee('Products to restock')->assertSee('Forecast accuracy')->assertDontSee('Promotion savings recorded · last 90 days')
-            ->assertDontSee('analytics-tabs', false)
+            ->assertSee('data-analytics-tabs', false)
+            ->assertSee('role="tab" data-analytics-tab-link="overview"', false)
+            ->assertSee('role="tab" data-analytics-tab-link="sales"', false)
+            ->assertSee('role="tab" data-analytics-tab-link="inventory"', false)
+            ->assertSee('role="tab" data-analytics-tab-link="services"', false)
+            ->assertSee('role="tab" data-analytics-tab-link="workforce"', false)
             ->assertSee('data-panel-region="analytics"', false)
             ->assertSee('data-panel-loader', false);
         $this->get(route('analytics.index', ['period' => 30, 'inventory_view' => 'all']))->assertOk()
@@ -293,7 +299,8 @@ class PredictiveAnalyticsTest extends TestCase
             ->assertSee('At least 14 days of recorded stock movement are needed for demand-based restock predictions')
             ->assertSee('At least 14 distinct days of service-job history')
             ->assertSee('Advanced · Forecast accuracy')->assertDontSee('Last generated Not enough data yet')
-            ->assertDontSee('<th>Source</th>', false)->assertDontSee('analytics-tabs', false);
+            ->assertDontSee('<th>Source</th>', false)->assertSee('data-analytics-tabs', false)
+            ->assertSee('role="tab" data-analytics-tab-link="overview"', false);
     }
 
     public function test_inventory_restock_filter_paginates_and_supplier_delivery_uses_open_purchase_orders(): void
@@ -445,6 +452,95 @@ class PredictiveAnalyticsTest extends TestCase
         $this->actingAs($user)->get(route('analytics.index'))->assertOk()
             ->assertSee('Service demand forecast is not ready')->assertSee('View service jobs')
             ->assertDontSee('technician assignment permission');
+    }
+
+    public function test_workforce_tab_uses_scheduled_attendance_and_keeps_missing_logs_separate(): void
+    {
+        $this->seed();
+        $this->withoutVite();
+        $user = $this->administrator();
+        $employee = Employee::factory()->create([
+            'first_name' => 'Workforce',
+            'last_name' => 'Test',
+            'hired_at' => now('Asia/Manila')->subMonths(4)->toDateString(),
+        ]);
+        foreach (range(1, 5) as $weekday) {
+            DB::table('work_schedules')->insert([
+                'employee_id' => $employee->id,
+                'weekday' => $weekday,
+                'starts_at' => '09:00:00',
+                'ends_at' => '18:00:00',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+        $recorded = 0;
+        $approvedLeaveDate = null;
+        for ($offset = 30; $offset >= 1 && $recorded < 15; $offset--) {
+            $date = now('Asia/Manila')->startOfDay()->subDays($offset);
+            if ($date->isWeekend()) {
+                continue;
+            }
+            DB::table('attendance')->insert([
+                'employee_id' => $employee->id,
+                'attendance_date' => $date->toDateString(),
+                'status' => $recorded === 1 ? 'absent' : ($recorded === 2 ? 'late' : 'present'),
+                'late_minutes' => $recorded === 2 ? 8 : 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            if ($recorded === 1) {
+                $approvedLeaveDate = $date->toDateString();
+            }
+            $recorded++;
+        }
+        $leaveTypeId = DB::table('leave_types')->value('id') ?? DB::table('leave_types')->insertGetId([
+            'code' => 'WORKFORCE-TEST',
+            'name' => 'Workforce test leave',
+            'days_per_year' => 1,
+            'is_paid' => true,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('leave_requests')->insert([
+            'employee_id' => $employee->id,
+            'leave_type_id' => $leaveTypeId,
+            'starts_on' => $approvedLeaveDate,
+            'ends_on' => $approvedLeaveDate,
+            'requested_days' => 1,
+            'reason' => 'Approved test leave',
+            'status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($user)->get(route('analytics.index', ['tab' => 'workforce', 'attendance_period' => 30]))
+            ->assertOk()
+            ->assertSee('Workforce availability')
+            ->assertSee('Recorded absences')
+            ->assertSee('Workforce Test')
+            ->assertSee('missing logs')
+            ->assertSee('Expected workforce attendance')
+            ->assertSee('aggregate weekday attendance rates');
+    }
+
+    public function test_workforce_tab_is_not_exposed_without_attendance_permission(): void
+    {
+        $this->seed();
+        $this->withoutVite();
+        $role = Role::query()->create(['name' => 'analytics_without_hr', 'label' => 'Analytics viewer']);
+        $role->permissions()->attach(Permission::query()->where('name', 'analytics.view')->sole());
+        $user = User::factory()->create();
+        $user->roles()->attach($role);
+
+        $this->actingAs($user)->get(route('analytics.index'))
+            ->assertOk()
+            ->assertDontSee('role="tab" data-analytics-tab-link="workforce"', false);
+        $this->get(route('analytics.index', ['tab' => 'workforce']))
+            ->assertOk()
+            ->assertSee('data-analytics-tab-panel="overview"', false)
+            ->assertDontSee('Employee attendance summary');
     }
 
     private function administrator(): User

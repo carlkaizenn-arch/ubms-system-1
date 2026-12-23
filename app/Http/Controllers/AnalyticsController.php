@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ServicePartUsed;
 use App\Services\Analytics\AnalyticsGenerator;
 use App\Services\Analytics\PredictionReader;
+use App\Services\Analytics\WorkforceAnalyticsService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -15,7 +16,7 @@ use Illuminate\View\View;
 
 class AnalyticsController extends Controller
 {
-    public function index(Request $request, PredictionReader $reader): View
+    public function index(Request $request, PredictionReader $reader, WorkforceAnalyticsService $workforceAnalytics): View
     {
         $filters = $request->validate([
             'period' => ['sometimes', 'integer', 'in:7,14,30'],
@@ -24,14 +25,41 @@ class AnalyticsController extends Controller
             'inventory_status' => ['sometimes', 'in:all,out_of_stock,urgent,low,sufficient'],
             'inventory_search' => ['sometimes', 'string', 'max:100'],
             'inventory_page_size' => ['sometimes', 'integer', 'in:10,20,50'],
+            'tab' => ['sometimes', 'in:overview,sales,inventory,services,workforce'],
+            'attendance_period' => ['sometimes', 'integer', 'in:30,60,90'],
+            'attendance_search' => ['sometimes', 'string', 'max:100'],
+            'attendance_filter' => ['sometimes', 'in:all,recorded_absences,late_arrivals,below_90'],
+            'attendance_sort' => ['sometimes', 'in:name,absent,late,rate'],
         ]);
+        $user = $request->user();
+        $canAttendance = $user->hasPermission('attendance.view');
+        $tab = $filters['tab'] ?? 'overview';
+        if ($tab === 'workforce' && ! $canAttendance) {
+            $tab = 'overview';
+        }
         $period = (int) ($filters['period'] ?? 7);
         $metric = $filters['metric'] ?? 'revenue';
-        $user = $request->user();
         $canSales = $reader->canSee($user, 'sales');
         $canInventory = $reader->canSee($user, 'inventory');
         $canPurchasing = $reader->canSee($user, 'purchasing');
         $canServices = $reader->canSee($user, 'technicians');
+        $attendancePeriod = (int) ($filters['attendance_period'] ?? 30);
+        $attendanceSearch = trim($filters['attendance_search'] ?? '');
+        $attendanceFilter = $filters['attendance_filter'] ?? 'all';
+        $attendanceSort = $filters['attendance_sort'] ?? 'name';
+        $workforce = $canAttendance
+            ? $workforceAnalytics->analyze($attendancePeriod, $attendanceSearch, $attendanceFilter, $attendanceSort)
+            : ['start' => null, 'end' => null, 'employees' => collect(), 'summary' => ['rate' => null, 'absent' => 0, 'late' => 0, 'scheduled' => 0, 'missing' => 0, 'recorded' => 0], 'trend' => collect(), 'forecast' => ['available' => false, 'expected' => null, 'scheduled' => 0, 'message' => 'Attendance analytics is unavailable.'], 'pending_corrections' => 0];
+        $attendancePage = LengthAwarePaginator::resolveCurrentPage('attendance_page');
+        $attendancePageSize = 10;
+        $attendancePagination = new LengthAwarePaginator(
+            $workforce['employees']->slice(($attendancePage - 1) * $attendancePageSize, $attendancePageSize)->values(),
+            $workforce['employees']->count(),
+            $attendancePageSize,
+            $attendancePage,
+            ['path' => LengthAwarePaginator::resolveCurrentPath(), 'pageName' => 'attendance_page']
+        );
+        $attendancePagination->appends($request->except('attendance_page'));
         $today = now((string) config('app.business_timezone'))->startOfDay();
         $generatedAt = $reader->generatedAt();
 
@@ -274,13 +302,25 @@ class AnalyticsController extends Controller
             'serviceForecasts' => $serviceForecasts,
             'comparison' => $comparison,
             'accuracy' => $reader->accuracy($user),
+            'tab' => $tab,
+            'canAttendance' => $canAttendance,
+            'workforce' => $workforce,
+            'attendancePagination' => $attendancePagination,
+            'attendancePeriod' => $attendancePeriod,
+            'attendanceSearch' => $attendanceSearch,
+            'attendanceFilter' => $attendanceFilter,
+            'attendanceSort' => $attendanceSort,
         ]);
     }
 
     public function refresh(Request $request, AnalyticsGenerator $generator): RedirectResponse
     {
         abort_unless($request->user()->hasRole('administrator'), 403);
-        $filters = $request->validate(['period' => ['nullable', 'integer', 'in:7,14,30'], 'metric' => ['nullable', 'in:revenue,transactions']]);
+        $filters = $request->validate([
+            'period' => ['nullable', 'integer', 'in:7,14,30'],
+            'metric' => ['nullable', 'in:revenue,transactions'],
+            'tab' => ['nullable', 'in:overview,sales,inventory,services,workforce'],
+        ]);
         $generated = $generator->generate();
 
         return redirect()->route('analytics.index', array_filter($filters))
