@@ -2,6 +2,7 @@
 @section('title', 'Predictive Analytics')
 
 @section('content')
+    @vite('resources/js/app.js')
     <section class="analytics-dashboard" data-panel-region="analytics">
         <dialog class="panel panel-dialog" data-panel-loader aria-label="Purchase order form"><div data-panel-content></div><p role="alert" data-panel-error hidden></p><button class="button button-secondary" type="button" data-panel-close>Close</button></dialog>
         <dialog class="stock-detail-drawer" data-stock-drawer aria-labelledby="analytics-stock-drawer-title">
@@ -61,7 +62,6 @@
                 @if ($chart->isEmpty())
                     <div class="analytics-empty"><strong>No sales forecast is available yet.</strong><p>Completed sales on at least 14 distinct days are needed to calculate a forecast. No sales values are being estimated without that history.</p></div>
                 @else
-                    @vite('resources/js/app.js')
                     <div class="analytics-chart"><canvas role="img" aria-label="Actual and forecast {{ $metric }}" data-analytics-dashboard-chart data-currency="{{ $metric === 'revenue' ? 'true' : 'false' }}" data-points="{{ $chart->toJson() }}"></canvas><p class="analytics-chart-state" data-analytics-chart-state>Loading chart…</p></div>
                     <div class="analytics-chart-legend"><span class="actual-key">Actual</span><span class="forecast-key">Forecast</span></div>
                 @endif
@@ -70,31 +70,38 @@
 
         @if ($canInventory)
             <section class="panel analytics-section" id="inventory-forecast">
-                <div class="panel-heading"><div><span class="panel-kicker">INVENTORY OUTLOOK</span><h2>Demand and restock suggestions</h2><p>Incoming quantity is deducted from projected need so open orders are not counted twice.</p></div></div>
-                <form method="GET" action="{{ route('analytics.index') }}#inventory-forecast" class="analytics-inventory-filters" data-analytics-inventory-filters>
+                <div class="panel-heading"><div><span class="panel-kicker">INVENTORY OUTLOOK</span><h2>Restock Recommendations</h2></div></div>
+                <form method="GET" action="{{ route('analytics.index') }}#inventory-forecast" class="analytics-inventory-filters" data-analytics-inventory-filters data-analytics-filter-url="{{ route('analytics.index') }}">
                         <input type="hidden" name="period" value="{{ $period }}"><input type="hidden" name="metric" value="{{ $metric }}">
                         <label class="analytics-search-field"><span class="sr-only">Search inventory</span><input type="search" name="inventory_search" value="{{ $inventorySearch }}" placeholder="Search product, SKU, or barcode" autocomplete="off"></label>
                         <label><span class="sr-only">Products shown</span><select name="inventory_view"><option value="restock" @selected($inventoryView === 'restock')>Restock needed</option><option value="all" @selected($inventoryView === 'all')>View all products</option></select></label>
+                        <label><span class="sr-only">Filter by stock status</span><select name="inventory_status"><option value="all" @selected($inventoryStatus === 'all')>All statuses</option><option value="out_of_stock" @selected($inventoryStatus === 'out_of_stock')>Out of stock</option><option value="urgent" @selected($inventoryStatus === 'urgent')>Urgent</option><option value="low" @selected($inventoryStatus === 'low')>Low stock</option><option value="sufficient" @selected($inventoryStatus === 'sufficient')>Sufficient</option></select></label>
                         <label class="analytics-rows-select">Rows <select name="inventory_page_size">@foreach ([10, 20, 50] as $size)<option value="{{ $size }}" @selected($inventoryPageSize === $size)>{{ $size }}</option>@endforeach</select></label>
                         <button class="button button-secondary" type="submit">Search</button>
-                        @if ($inventorySearch !== '')<a class="analytics-clear-search" data-analytics-clear-search href="{{ route('analytics.index', ['period' => $period, 'metric' => $metric, 'inventory_view' => $inventoryView, 'inventory_page_size' => $inventoryPageSize]) }}#inventory-forecast">Clear search</a>@endif
+                        @if ($inventorySearch !== '')<a class="analytics-clear-search" data-analytics-clear-search href="{{ route('analytics.index', ['period' => $period, 'metric' => $metric, 'inventory_view' => $inventoryView, 'inventory_status' => $inventoryStatus, 'inventory_page_size' => $inventoryPageSize]) }}#inventory-forecast">Clear search</a>@endif
                 </form>
+                <nav class="analytics-restock-summary" aria-label="Filter restock recommendations">
+                    <a @class(['analytics-restock-indicator', 'is-active' => $inventoryView === 'restock' && $inventoryStatus === 'all']) href="{{ route('analytics.index', ['period' => $period, 'metric' => $metric, 'inventory_view' => 'restock', 'inventory_status' => 'all', 'inventory_page_size' => $inventoryPageSize]) }}#inventory-forecast"><span>Products needing restock</span><strong>{{ $inventorySummary['restock'] }}</strong></a>
+                    <a @class(['analytics-restock-indicator', 'is-urgent', 'is-active' => $inventoryStatus === 'urgent']) href="{{ route('analytics.index', ['period' => $period, 'metric' => $metric, 'inventory_view' => 'all', 'inventory_status' => 'urgent', 'inventory_page_size' => $inventoryPageSize]) }}#inventory-forecast"><span>Urgent shortages</span><strong>{{ $inventorySummary['urgent'] }}</strong></a>
+                    <a @class(['analytics-restock-indicator', 'is-low', 'is-active' => $inventoryStatus === 'low']) href="{{ route('analytics.index', ['period' => $period, 'metric' => $metric, 'inventory_view' => 'all', 'inventory_status' => 'low', 'inventory_page_size' => $inventoryPageSize]) }}#inventory-forecast"><span>Low stock</span><strong>{{ $inventorySummary['low'] }}</strong></a>
+                </nav>
                 @if ($inventory->isEmpty())
                     <div class="analytics-empty"><strong>{{ $inventoryView === 'all' ? 'No tracked products match this search.' : ($inventorySearch !== '' ? 'No restock suggestions match this search.' : 'No products currently need restocking.') }}</strong><p>{{ $inventoryView === 'all' ? 'Try a different product name, SKU, or barcode.' : ($inventorySearch !== '' ? 'Try another search, clear the search, or choose View all products to inspect every active tracked product.' : 'At least 14 days of recorded stock movement are needed for demand-based restock predictions. Configure reorder levels to improve suggested order quantities. Choose View all to inspect every active tracked product.') }}</p></div>
                 @else
-                    <div class="table-scroll analytics-table-scroll"><table class="data-table analytics-forecast-table"><thead><tr><th>Product</th><th>Available stock</th><th>Incoming</th><th>Demand · {{ $period }}d</th><th>Days left</th><th>Suggested restock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+                    <div class="table-scroll analytics-table-scroll"><table class="data-table analytics-forecast-table"><thead><tr><th>Product</th><th>Available stock</th><th>Estimated days left</th><th>Suggested restock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
                         @foreach ($inventoryPagination as $product)
                             @php
                                 $stockDecimals = strtolower($product->unit) === 'm' ? 3 : 0;
                                 $suggestedDecimals = strtolower($product->unit) === 'm' ? 3 : 0;
                                 $purchaseQuantity = number_format((float) $product->suggested, $suggestedDecimals, '.', '');
+                                $statusLabels = ['out_of_stock' => 'Out of stock', 'urgent' => 'Urgent', 'low' => 'Low stock', 'sufficient' => 'Sufficient stock'];
                             @endphp
-                            <tr><td><a class="analytics-product-link" href="{{ route('inventory.products.show', $product->id) }}"><strong>{{ $product->name }}</strong></a><small>{{ $product->sku }}@if ($product->category) · {{ $product->category }}@endif</small></td>
-                                <td>{{ number_format((float) $product->stock_on_hand, $stockDecimals) }} {{ $product->unit }}</td><td>{{ number_format((float) $product->incoming, $stockDecimals) }} {{ $product->unit }}</td>
-                                <td>{{ $product->daily_demand > 0 ? number_format($product->demand, 1) : '—' }} {{ $product->unit }}</td><td>{{ $product->days_left === null ? '—' : number_format($product->days_left, 0) }}</td>
+                            <tr><td><a class="analytics-product-link" data-stock-detail data-stock-detail-url="{{ route('inventory.products.quick-view', $product->id) }}" href="{{ route('inventory.products.show', $product->id) }}"><strong>{{ $product->name }}</strong></a><small>{{ $product->sku }}@if ($product->category) · {{ $product->category }}@endif</small></td>
+                                <td>{{ number_format((float) $product->available, $stockDecimals) }} {{ $product->unit }}@if ($product->reserved > 0)<small>{{ number_format((float) $product->reserved, $stockDecimals) }} reserved</small>@endif</td>
+                                <td>{{ $product->days_left === null ? '—' : number_format($product->days_left, 0).' days' }}</td>
                                 <td>{{ number_format($product->suggested, $suggestedDecimals) }} {{ $product->unit }}<small>{{ $product->restock_basis }}</small></td>
-                                <td><span class="analytics-stock-status is-{{ $product->status }}">{{ ['urgent' => 'Urgent', 'low' => 'Low', 'on-track' => 'On track'][$product->status] }}</span></td>
-                                <td><details class="analytics-actions-dropdown" data-analytics-actions-dropdown><summary aria-label="Actions for {{ $product->name }}" title="Product actions">•••</summary><div class="analytics-actions-menu"><a href="{{ route('inventory.products.show', $product->id) }}">View Stock Details</a>@if ($product->suggested > 0 && auth()->user()->hasPermission('purchasing.manage'))<a class="analytics-purchase-request" data-panel-load data-panel-wide="true" href="{{ route('purchasing.orders.create', ['product' => $product->id, 'quantity' => $purchaseQuantity]) }}">Create Purchase Order</a>@endif</div></details></td></tr>
+                                <td><span class="analytics-stock-status is-{{ $product->status }}">{{ $statusLabels[$product->status] }}</span></td>
+                                <td><details class="analytics-actions-dropdown" data-analytics-actions-dropdown><summary aria-label="Actions for {{ $product->name }}" title="Product actions">•••</summary><div class="analytics-actions-menu"><a data-stock-detail data-stock-detail-url="{{ route('inventory.products.quick-view', $product->id) }}" href="{{ route('inventory.products.show', $product->id) }}"><span aria-hidden="true">▣</span> View Stock Details</a><button type="button" data-restock-calculation data-product="{{ $product->name }}" data-sku="{{ $product->sku }}" data-unit="{{ $product->unit }}" data-available="{{ number_format((float) $product->available, $stockDecimals) }}" data-reserved="{{ number_format((float) $product->reserved, $stockDecimals) }}" data-incoming="{{ number_format((float) $product->incoming, $stockDecimals) }}" data-demand="{{ number_format((float) $product->demand, 2) }}" data-days="{{ $product->days_left === null ? 'Not available' : $product->days_left }}" data-suggested="{{ number_format((float) $product->suggested, $suggestedDecimals) }}" data-reason="{{ $product->restock_basis }}"><span aria-hidden="true">◷</span> View Restock Calculation</button>@if ($product->suggested > 0 && auth()->user()->hasPermission('purchasing.manage'))<a class="analytics-purchase-request" data-panel-load data-panel-wide="true" href="{{ route('purchasing.orders.create', ['product' => $product->id, 'quantity' => $purchaseQuantity]) }}"><span aria-hidden="true">＋</span> Create Purchase Order</a>@endif</div></details></td></tr>
                         @endforeach
                     </tbody></table></div>
                     @if ($inventoryPagination->lastPage() > 1)
@@ -102,6 +109,10 @@
                     @endif
                     @if (! $inventoryHasForecast)<p class="panel-footnote">Demand, days-to-stockout, and velocity require at least 14 days of stock movement history. Current reorder-level checks are shown without an estimated demand.</p>@endif
                 @endif
+            </section>
+            <dialog class="analytics-restock-dialog" data-analytics-restock-dialog aria-labelledby="analytics-restock-dialog-title"><header><div><span class="panel-kicker">RESTOCK REVIEW</span><h2 id="analytics-restock-dialog-title" data-restock-dialog-product>Restock calculation</h2></div><button class="button button-secondary" type="button" data-restock-dialog-close>Close</button></header><p data-restock-dialog-reason></p><dl><div><dt>Available stock</dt><dd data-restock-dialog-available></dd></div><div><dt>Reserved for jobs</dt><dd data-restock-dialog-reserved></dd></div><div><dt>Incoming stock</dt><dd data-restock-dialog-incoming></dd></div><div><dt>Estimated demand · {{ $period }} days</dt><dd data-restock-dialog-demand></dd></div><div><dt>Estimated days left</dt><dd data-restock-dialog-days></dd></div><div><dt>Suggested purchase</dt><dd data-restock-dialog-suggested></dd></div></dl><small>Suggestions include open purchase order quantities and respect the configured reorder level and available stock.</small></dialog>
+            <section class="panel analytics-section analytics-movement-section" aria-labelledby="analytics-movement-title">
+                <div class="panel-heading"><div><span class="panel-kicker">PRODUCT MOVEMENT</span><h2 id="analytics-movement-title">Fast and slow movers</h2><p>Historical movement rankings are separate from current restock recommendations.</p></div></div>
                 <div class="analytics-inventory-extras">
                     @foreach ([['metric' => 'fast_mover', 'title' => 'Fast-moving products', 'trend' => 'up', 'tone' => 'fast'], ['metric' => 'slow_mover', 'title' => 'Slow-moving products', 'trend' => 'down', 'tone' => 'slow']] as $movementCard)
                         @php

@@ -92,13 +92,19 @@ class NotificationCenterTest extends TestCase
     public function test_predictive_notification_links_to_the_analytics_page_instead_of_its_json_feed(): void
     {
         $administrator = $this->userWithRole('administrator');
+        $product = Product::query()->create([
+            'unit_id' => Unit::query()->where('abbreviation', 'pc')->value('id'),
+            'sku' => 'NOTICE-FORECAST-01', 'name' => 'Forecast notification product',
+            'purchase_price' => 10, 'selling_price' => 20, 'stock_on_hand' => 0,
+            'reorder_level' => 5, 'tracks_inventory' => true, 'is_active' => true,
+        ]);
         $generatedAt = now()->format('Y-m-d H:i:s');
         DB::table('predictions')->insert([
             'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
             'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $generatedAt,
         ]);
         DB::table('analytics_alerts')->insert([
-            'module' => 'inventory', 'entity_type' => 'product', 'entity_id' => null,
+            'module' => 'inventory', 'entity_type' => 'product', 'entity_id' => $product->id,
             'message' => 'A product is forecast to run out soon.', 'priority' => 80,
             'generated_at' => $generatedAt,
         ]);
@@ -107,7 +113,7 @@ class NotificationCenterTest extends TestCase
             ->assertOk();
 
         $this->assertSame(
-            route('analytics.index'),
+            route('analytics.index', ['inventory_view' => 'all', 'inventory_search' => $product->sku]).'#inventory-forecast',
             $notificationResponse->json('notifications.0.action_url'),
         );
         $this->assertSame('warning', $notificationResponse->json('notifications.0.severity'));

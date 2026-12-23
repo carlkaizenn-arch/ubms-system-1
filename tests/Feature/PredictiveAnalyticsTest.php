@@ -70,7 +70,8 @@ class PredictiveAnalyticsTest extends TestCase
             ->assertDontSee('analytics-tabs', false)
             ->assertSee('data-panel-region="analytics"', false)
             ->assertSee('data-panel-loader', false);
-        $this->get(route('analytics.index', ['period' => 30, 'inventory_view' => 'all']))->assertOk()->assertSee('Demand · 30d');
+        $this->get(route('analytics.index', ['period' => 30, 'inventory_view' => 'all']))->assertOk()
+            ->assertSee('Restock Recommendations')->assertSee('Estimated days left')->assertSee('Suggested restock');
         $this->get(route('analytics.index'))->assertOk()->assertDontSee('Analytics test item');
         $this->get(route('analytics.index', ['inventory_view' => 'all']))->assertOk()->assertSee('Analytics test item')
             ->assertSee('View all products');
@@ -170,7 +171,7 @@ class PredictiveAnalyticsTest extends TestCase
 
         $this->actingAs($this->administrator());
         $this->get(route('analytics.index'))->assertOk()
-            ->assertSee('Demand and restock suggestions')->assertSee('Service Demand Forecast')
+            ->assertSee('Restock Recommendations')->assertSee('Service Demand Forecast')
             ->assertDontSee('Late-payment risk')->assertDontSee('Refund rate per product')
             ->assertDontSee('Expected completion hours by job type');
         foreach ([
@@ -355,7 +356,60 @@ class PredictiveAnalyticsTest extends TestCase
             ->assertOk()->assertSee('No restock suggestions match this search.')
             ->assertSee('Products shown')->assertSee('name="inventory_view"', false)
             ->assertSee('View all products')->assertSee('Clear search')
-            ->assertSee(route('analytics.index').'#inventory-forecast', false);
+            ->assertSee(route('analytics.index').'#inventory-forecast', false)
+            ->assertSee('data-analytics-filter-url="'.route('analytics.index').'"', false);
+    }
+
+    public function test_restock_summary_filters_and_stock_statuses_use_available_stock_and_lead_time_quantity(): void
+    {
+        $this->seed();
+        $this->withoutVite();
+        $unit = Unit::query()->firstOrFail();
+        $products = collect([
+            ['sku' => 'TEST-OUT-001', 'name' => 'Out of stock device', 'stock' => 0, 'reorder' => 5],
+            ['sku' => 'TEST-LOW-001', 'name' => 'Lead time restock device', 'stock' => 100, 'reorder' => 5],
+            ['sku' => 'TEST-RESERVED-001', 'name' => 'Reserved stock device', 'stock' => 20, 'reorder' => 10],
+            ['sku' => 'TEST-SUFFICIENT-001', 'name' => 'Sufficient stock device', 'stock' => 50, 'reorder' => 5],
+        ])->map(fn (array $values): Product => Product::query()->create([
+            'unit_id' => $unit->id,
+            'sku' => $values['sku'],
+            'name' => $values['name'],
+            'stock_on_hand' => $values['stock'],
+            'reorder_level' => $values['reorder'],
+            'tracks_inventory' => true,
+            'is_active' => true,
+        ]));
+        $generatedAt = now()->format('Y-m-d H:i:s');
+        DB::table('predictions')->insert([
+            ['module' => 'system', 'entity_type' => 'module', 'entity_id' => null, 'metric' => 'generated', 'predicted_value' => null, 'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $generatedAt],
+            ['module' => 'inventory', 'entity_type' => 'product', 'entity_id' => $products[1]->id, 'metric' => 'daily_usage', 'predicted_value' => 1, 'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $generatedAt],
+            ['module' => 'inventory', 'entity_type' => 'product', 'entity_id' => $products[1]->id, 'metric' => 'reorder_quantity', 'predicted_value' => 30, 'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $generatedAt],
+            ['module' => 'inventory', 'entity_type' => 'product', 'entity_id' => $products[2]->id, 'metric' => 'daily_usage', 'predicted_value' => 1, 'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(), 'generated_at' => $generatedAt],
+        ]);
+        $customerId = DB::table('customers')->insertGetId(['customer_number' => 'TEST-RESERVE-CUSTOMER', 'name' => 'Reservation test customer']);
+        $jobId = DB::table('service_jobs')->insertGetId([
+            'job_number' => 'TEST-RESERVE-JOB', 'customer_id' => $customerId, 'device_type' => 'Service',
+            'reported_problem' => 'Test reservation', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('service_parts_used')->insert([
+            'service_job_id' => $jobId, 'product_id' => $products[2]->id,
+            'quantity' => 12, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $user = $this->administrator();
+        $this->actingAs($user)->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_search' => 'TEST-OUT-001']))
+            ->assertOk()->assertSee('Out of stock device')->assertSee('Out of stock')
+            ->assertSee('Products needing restock')->assertSee('Urgent shortages')
+            ->assertSee('data-restock-calculation', false);
+        $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_status' => 'urgent']))
+            ->assertOk()->assertSee('Out of stock device')->assertDontSee('Lead time restock device');
+        $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_status' => 'low', 'inventory_search' => 'TEST-LOW-001']))
+            ->assertOk()->assertSee('Lead time restock device')->assertSee('Lead-time demand plus reorder buffer')
+            ->assertSee('30 pc')->assertSee('100 days');
+        $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_search' => 'TEST-RESERVED-001']))
+            ->assertOk()->assertSee('8 pc')->assertSee('12 reserved')->assertSee('Urgent');
+        $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_status' => 'sufficient']))
+            ->assertOk()->assertSee('Sufficient stock');
     }
 
     public function test_alerts_without_source_ids_still_render(): void

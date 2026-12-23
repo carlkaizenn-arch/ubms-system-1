@@ -59,16 +59,62 @@ window.initializeAnalyticsCharts = () => {
         if (form.dataset.analyticsFilterBound) return;
         form.dataset.analyticsFilterBound = 'true';
         const search = form.querySelector('[name="inventory_search"]');
-        let previousSearchValue = search?.value ?? '';
-        search?.addEventListener('input', () => {
-            const wasCleared = previousSearchValue.trim() !== '' && search.value.trim() === '';
-            previousSearchValue = search.value;
-            if (wasCleared) {
-                const clearSearchLink = form.querySelector('[data-analytics-clear-search]');
-                if (clearSearchLink) {
-                    window.location.assign(clearSearchLink.href);
-                }
+        let debounceTimer;
+        const navigateToFilteredAnalytics = () => {
+            const baseUrl = form.dataset.analyticsFilterUrl;
+            if (!baseUrl) return;
+            const target = new URL(baseUrl, window.location.origin);
+            for (const [name, value] of new FormData(form).entries()) {
+                if (name === 'inventory_search' && String(value).trim() === '') continue;
+                target.searchParams.set(name, String(value));
             }
+            target.hash = 'inventory-forecast';
+            window.location.assign(target.toString());
+        };
+        search?.addEventListener('input', () => {
+            window.clearTimeout(debounceTimer);
+            debounceTimer = window.setTimeout(navigateToFilteredAnalytics, 600);
+        });
+        form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => {
+            window.clearTimeout(debounceTimer);
+            navigateToFilteredAnalytics();
+        }));
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            window.clearTimeout(debounceTimer);
+            navigateToFilteredAnalytics();
+        });
+    });
+    document.querySelectorAll('[data-analytics-restock-dialog]').forEach(dialog => {
+        if (dialog.dataset.restockDialogBound) return;
+        dialog.dataset.restockDialogBound = 'true';
+        const fields = {
+            product: '[data-restock-dialog-product]', reason: '[data-restock-dialog-reason]',
+            available: '[data-restock-dialog-available]', reserved: '[data-restock-dialog-reserved]',
+            incoming: '[data-restock-dialog-incoming]', demand: '[data-restock-dialog-demand]',
+            days: '[data-restock-dialog-days]', suggested: '[data-restock-dialog-suggested]',
+        };
+        document.addEventListener('click', event => {
+            const trigger = event.target.closest('[data-restock-calculation]');
+            if (!trigger || !dialog.isConnected) return;
+            event.preventDefault();
+            for (const [key, selector] of Object.entries(fields)) {
+                const value = key === 'product' ? `${trigger.dataset.product} · ${trigger.dataset.sku}`
+                    : key === 'reason' ? trigger.dataset.reason
+                        : key === 'available' ? `${trigger.dataset.available} ${trigger.dataset.unit}`
+                            : key === 'reserved' ? `${trigger.dataset.reserved} ${trigger.dataset.unit}`
+                                : key === 'incoming' ? `${trigger.dataset.incoming} ${trigger.dataset.unit}`
+                                    : key === 'demand' ? `${trigger.dataset.demand} ${trigger.dataset.unit}`
+                                        : key === 'suggested' ? `${trigger.dataset.suggested} ${trigger.dataset.unit}`
+                                            : `${trigger.dataset.days}${trigger.dataset.days === 'Not available' ? '' : ' days'}`;
+                const field = dialog.querySelector(selector);
+                if (field) field.textContent = value;
+            }
+            dialog.showModal();
+        });
+        dialog.querySelector('[data-restock-dialog-close]')?.addEventListener('click', () => dialog.close());
+        dialog.addEventListener('click', event => {
+            if (event.target === dialog) dialog.close();
         });
     });
     const analyticsActionMenus = [...document.querySelectorAll('[data-analytics-actions-dropdown]')];
@@ -98,7 +144,9 @@ window.initializeAnalyticsCharts = () => {
         window.addEventListener('resize', () => analyticsActionMenus.forEach(positionAnalyticsMenu));
         window.addEventListener('scroll', () => analyticsActionMenus.forEach(positionAnalyticsMenu), true);
         document.addEventListener('click', event => analyticsActionMenus.forEach(details => {
-            if (details.open && !details.contains(event.target)) details.open = false;
+            const clickedAction = details.querySelector('.analytics-actions-menu')?.contains(event.target)
+                && event.target.closest('a, button');
+            if (details.open && (!details.contains(event.target) || clickedAction)) details.open = false;
         }));
     }
     const canvases = [...document.querySelectorAll('[data-analytics-chart]')]

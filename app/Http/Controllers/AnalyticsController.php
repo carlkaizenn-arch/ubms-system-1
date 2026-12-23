@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ServicePartUsed;
 use App\Services\Analytics\AnalyticsGenerator;
 use App\Services\Analytics\PredictionReader;
 use Carbon\Carbon;
@@ -20,6 +21,7 @@ class AnalyticsController extends Controller
             'period' => ['sometimes', 'integer', 'in:7,14,30'],
             'metric' => ['sometimes', 'in:revenue,transactions'],
             'inventory_view' => ['sometimes', 'in:restock,all'],
+            'inventory_status' => ['sometimes', 'in:all,out_of_stock,urgent,low,sufficient'],
             'inventory_search' => ['sometimes', 'string', 'max:100'],
             'inventory_page_size' => ['sometimes', 'integer', 'in:10,20,50'],
         ]);
@@ -50,6 +52,7 @@ class AnalyticsController extends Controller
 
         $inventory = collect();
         $inventoryView = $filters['inventory_view'] ?? 'restock';
+        $inventoryStatus = $filters['inventory_status'] ?? 'all';
         $inventorySearch = trim($filters['inventory_search'] ?? '');
         $inventoryPageSize = (int) ($filters['inventory_page_size'] ?? 10);
         if ($canInventory) {
@@ -59,6 +62,10 @@ class AnalyticsController extends Controller
                 ->whereIn('po.status', ['ordered', 'partially_received'])->select('item.product_id')
                 ->selectRaw('SUM(CASE WHEN item.quantity_ordered > item.quantity_received THEN item.quantity_ordered - item.quantity_received ELSE 0 END) as incoming_quantity')
                 ->groupBy('item.product_id')->pluck('incoming_quantity', 'product_id');
+            $reserved = ServicePartUsed::query()
+                ->whereNull('inventory_movement_id')->whereNull('removed_at')
+                ->selectRaw('product_id, SUM(quantity) as reserved_quantity')
+                ->groupBy('product_id')->pluck('reserved_quantity', 'product_id');
             $products = DB::table('products')
                 ->join('units', 'units.id', '=', 'products.unit_id')
                 ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
@@ -72,36 +79,56 @@ class AnalyticsController extends Controller
                 $daily = (float) ($usage->get($product->id)->predicted_value ?? 0);
                 $arriving = (float) ($incoming[$product->id] ?? 0);
                 $stock = (float) $product->stock_on_hand;
+                $reservedQuantity = min($stock, (float) ($reserved[$product->id] ?? 0));
+                $available = max(0, $stock - $reservedQuantity);
                 $demand = $daily * $period;
-                $availableAfterDemand = $stock + $arriving - $demand;
                 $leadTimeOrder = $reorders->get($product->id);
                 $suggested = $leadTimeOrder
-                    ? max(0, (float) $leadTimeOrder->predicted_value - $arriving)
-                    : max(0, (float) $product->reorder_level - $stock - $arriving);
-                $status = $availableAfterDemand <= 0 ? 'urgent' : ($availableAfterDemand <= (float) $product->reorder_level ? 'low' : 'on-track');
-                if ($daily <= 0 && $stock > (float) $product->reorder_level && $inventoryView !== 'all') {
-                    continue;
-                }
+                    ? max(0, (float) $leadTimeOrder->predicted_value + $reservedQuantity - $arriving)
+                    : max(0, (float) $product->reorder_level - $available - $arriving);
+                $daysLeft = $daily > 0 ? (int) floor($available / $daily) : null;
+                $status = $available <= 0 ? 'out_of_stock'
+                    : ($daily > 0 && $daysLeft <= 14 ? 'urgent'
+                        : ($suggested > 0 || $available <= (float) $product->reorder_level ? 'low' : 'sufficient'));
+                $reason = match (true) {
+                    $available <= 0 => 'No available stock',
+                    $daily > 0 && $daysLeft <= 14 => 'Forecasted shortage within 14 days',
+                    $available <= (float) $product->reorder_level => 'At or below reorder threshold',
+                    $suggested > 0 && $leadTimeOrder !== null => 'Lead-time demand plus reorder buffer',
+                    $suggested > 0 => 'Configured reorder threshold',
+                    default => 'Stock is sufficient for the current forecast',
+                };
                 $inventory->push((object) [
                     ...(array) $product,
+                    'reserved' => $reservedQuantity,
+                    'available' => $available,
                     'incoming' => $arriving,
                     'daily_demand' => $daily,
                     'demand' => $demand,
                     'suggested' => strtolower($product->unit) === 'm'
                         ? ceil($suggested * 1000) / 1000
                         : ceil($suggested),
-                    'restock_basis' => $leadTimeOrder ? 'Usage, supplier lead time, reorder level' : 'Configured reorder level',
+                    'restock_basis' => $reason,
                     'status' => $status,
-                    'days_left' => $daily > 0 ? floor(($stock + $arriving) / $daily) : null,
+                    'days_left' => $daysLeft,
                 ]);
             }
             $inventory = $inventory->sortBy(fn ($product) => [
-                ['urgent' => 0, 'low' => 1, 'on-track' => 2][$product->status],
+                ['out_of_stock' => 0, 'urgent' => 1, 'low' => 2, 'sufficient' => 3][$product->status],
                 $product->days_left ?? PHP_INT_MAX,
                 mb_strtolower($product->name),
             ])->values();
+            $inventorySummary = [
+                'restock' => $inventory->filter(fn ($product) => $product->suggested > 0 || $product->status === 'out_of_stock')->count(),
+                'urgent' => $inventory->whereIn('status', ['out_of_stock', 'urgent'])->count(),
+                'low' => $inventory->where('status', 'low')->count(),
+            ];
             if ($inventoryView !== 'all') {
-                $inventory = $inventory->filter(fn ($product) => $product->suggested > 0)->values();
+                $inventory = $inventory->filter(fn ($product) => $product->suggested > 0 || $product->status === 'out_of_stock')->values();
+            }
+            if ($inventoryStatus !== 'all') {
+                $statuses = $inventoryStatus === 'urgent' ? ['out_of_stock', 'urgent'] : [$inventoryStatus];
+                $inventory = $inventory->filter(fn ($product) => in_array($product->status, $statuses, true))->values();
             }
             if ($inventorySearch !== '') {
                 $needle = mb_strtolower($inventorySearch);
@@ -209,7 +236,7 @@ class AnalyticsController extends Controller
         $transactionRows = $canSales ? $reader->snapshotRows('predictions')->where('module', 'sales')->where('metric', 'forecast_transactions_daily')->orderBy('period_start')->limit($period)->get(['predicted_value']) : collect();
         $revenueForecast = $revenueRows->isEmpty() ? null : (float) $revenueRows->sum('predicted_value');
         $transactionForecast = $transactionRows->isEmpty() ? null : (float) $transactionRows->sum('predicted_value');
-        $restockCount = $inventory->filter(fn ($product) => $product->suggested > 0)->count();
+        $restockCount = $inventorySummary['restock'] ?? 0;
         $previousStart = $today->copy()->subDays($period);
         $previousEnd = $today->copy()->subDay();
         $previousRows = $canSales ? $reader->snapshotRows('predictions')->where('module', 'sales')->where('metric', 'actual_daily')
@@ -234,6 +261,8 @@ class AnalyticsController extends Controller
             'inventory' => $inventory,
             'inventoryPagination' => $inventoryPagination,
             'inventoryView' => $inventoryView,
+            'inventoryStatus' => $inventoryStatus,
+            'inventorySummary' => $inventorySummary ?? ['restock' => 0, 'urgent' => 0, 'low' => 0],
             'inventorySearch' => $inventorySearch,
             'inventoryPageSize' => $inventoryPageSize,
             'inventoryHasForecast' => $inventory->contains(fn ($product) => $product->daily_demand > 0),

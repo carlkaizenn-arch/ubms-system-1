@@ -209,8 +209,18 @@ class NotificationCenterService
                         'alert', $alert->module, $alert->entity_type,
                         $alert->entity_id === null ? 'module' : (string) $alert->entity_id,
                     ]);
+                    $actionUrl = route('analytics.index');
+                    if ($alert->module === 'inventory' && $alert->entity_type === 'product' && $alert->entity_id !== null && $can('inventory.view')) {
+                        $productSku = Product::query()->whereKey($alert->entity_id)->value('sku');
+                        if ($productSku !== null) {
+                            $actionUrl = route('analytics.index', [
+                                'inventory_view' => 'all',
+                                'inventory_search' => $productSku,
+                            ]).'#inventory-forecast';
+                        }
+                    }
                     $add($events, 'analytics', $conditionKey, $severity, 'Predictive insight', $alert->message,
-                        route('analytics.index'), $alert->entity_type, $alert->entity_id === null ? null : (int) $alert->entity_id);
+                        $actionUrl, $alert->entity_type, $alert->entity_id === null ? null : (int) $alert->entity_id);
                 }
             }
         }
