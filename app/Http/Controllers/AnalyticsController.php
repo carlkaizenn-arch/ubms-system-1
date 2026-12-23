@@ -65,7 +65,7 @@ class AnalyticsController extends Controller
 
         $salesMetrics = $metric === 'transactions' ? ['actual_transactions_daily', 'forecast_transactions_daily'] : ['actual_daily', 'forecast_daily'];
         $salesRows = $canSales && $generatedAt
-            ? $reader->snapshotRows('predictions')->where('module', 'sales')->whereIn('metric', $salesMetrics)
+            ? $reader->snapshotRows('predictions')->where('module', 'sales')->whereIn('metric', array_unique([...$salesMetrics, 'actual_daily', 'forecast_daily']))
                 ->orderBy('period_start')->get()->groupBy('metric')
             : collect();
         $actual = $salesRows->get($salesMetrics[0], collect())->sortByDesc('period_start')->take($period)->sortBy('period_start')->values();
@@ -76,6 +76,15 @@ class AnalyticsController extends Controller
         }
         foreach ($forecast as $row) {
             $chart->push(['date' => $row->period_start, 'actual' => null, 'forecast' => (float) $row->predicted_value]);
+        }
+        $revenueActual = $salesRows->get('actual_daily', collect())->sortByDesc('period_start')->take($period)->sortBy('period_start')->values();
+        $revenueProjected = $salesRows->get('forecast_daily', collect())->take($period)->values();
+        $revenueChart = collect();
+        foreach ($revenueActual as $row) {
+            $revenueChart->push(['date' => $row->period_start, 'actual' => (float) $row->predicted_value, 'forecast' => null]);
+        }
+        foreach ($revenueProjected as $row) {
+            $revenueChart->push(['date' => $row->period_start, 'actual' => null, 'forecast' => (float) $row->predicted_value]);
         }
 
         $inventory = collect();
@@ -146,6 +155,7 @@ class AnalyticsController extends Controller
                 $product->days_left ?? PHP_INT_MAX,
                 mb_strtolower($product->name),
             ])->values();
+            $overviewRestockPriorities = $inventory->filter(fn ($product) => $product->suggested > 0 || $product->status === 'out_of_stock')->take(3)->values();
             $inventorySummary = [
                 'restock' => $inventory->filter(fn ($product) => $product->suggested > 0 || $product->status === 'out_of_stock')->count(),
                 'urgent' => $inventory->whereIn('status', ['out_of_stock', 'urgent'])->count(),
@@ -278,6 +288,7 @@ class AnalyticsController extends Controller
             'period' => $period,
             'metric' => $metric,
             'chart' => $chart,
+            'revenueChart' => $revenueChart,
             'canSales' => $canSales,
             'canInventory' => $canInventory,
             'canPurchasing' => $canPurchasing,
@@ -287,6 +298,7 @@ class AnalyticsController extends Controller
             'restockCount' => $restockCount,
             'serviceTotal' => $serviceTotal,
             'inventory' => $inventory,
+            'overviewRestockPriorities' => $overviewRestockPriorities ?? collect(),
             'inventoryPagination' => $inventoryPagination,
             'inventoryView' => $inventoryView,
             'inventoryStatus' => $inventoryStatus,

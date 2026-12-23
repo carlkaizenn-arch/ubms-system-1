@@ -43,6 +43,266 @@
     padding: 18px;
 }
 
+.analytics-overview-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+@media (min-width: 1440px) {
+    .analytics-overview-summary {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+
+.analytics-overview-summary .analytics-summary-card {
+    min-height: 92px;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+}
+
+.analytics-overview-summary .analytics-card-icon {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+}
+
+.analytics-overview-summary .analytics-summary-card > span:last-child {
+    overflow: hidden;
+}
+
+.analytics-overview-summary .analytics-summary-card small,
+.analytics-overview-summary .analytics-summary-card strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.analytics-overview-summary .analytics-summary-card strong {
+    font-size: clamp(16px, 1.35vw, 22px);
+}
+
+.analytics-revenue-outlook .panel-heading {
+    align-items: center;
+}
+
+.analytics-revenue-outlook .panel-heading p {
+    margin: 3px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.analytics-overview-chart {
+    position: relative;
+    min-height: 230px;
+    padding: 4px 8px 0;
+}
+
+.analytics-overview-chart canvas {
+    display: block;
+    width: 100%;
+    height: 220px;
+}
+
+.analytics-chart-legend strong {
+    margin-left: auto;
+    color: var(--ink);
+}
+
+.analytics-priority-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+    gap: 9px;
+}
+
+.analytics-priority-item {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) 16px;
+    align-items: center;
+    gap: 10px;
+    min-height: 68px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    color: var(--ink);
+    text-decoration: none;
+    transition: border-color .16s ease, background-color .16s ease, transform .16s ease;
+}
+
+.analytics-priority-item:hover {
+    border-color: var(--blue);
+    background: #f9fbff;
+    transform: translateY(-1px);
+}
+
+.analytics-priority-icon {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border-radius: 9px;
+    color: #1769e8;
+    background: #eef5ff;
+    font-weight: 750;
+}
+
+.analytics-priority-item.is-warning .analytics-priority-icon {
+    color: #b45309;
+    background: #fff4e5;
+}
+
+.analytics-priority-item > span:nth-child(2) {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+}
+
+.analytics-priority-item strong {
+    font-size: 13px;
+}
+
+.analytics-priority-item small,
+.analytics-priority-item > b {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.analytics-priority-empty,
+.analytics-outlook-empty {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.analytics-overview-outlooks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 12px;
+}
+
+.analytics-outlook-card {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+}
+
+.analytics-outlook-card .panel-heading {
+    align-items: center;
+}
+
+.analytics-outlook-total {
+    color: var(--blue);
+    font-size: 21px;
+}
+
+.analytics-outlook-list {
+    display: grid;
+    gap: 0;
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+}
+
+.analytics-outlook-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+    min-height: 42px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+}
+
+.analytics-outlook-list li:last-child {
+    border-bottom: 0;
+}
+
+.analytics-outlook-list a,
+.analytics-outlook-list li > span:first-child {
+    overflow: hidden;
+    color: var(--ink);
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.analytics-outlook-list strong {
+    color: var(--ink);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.analytics-outlook-status {
+    justify-self: start;
+    grid-column: 1;
+    color: #16815d;
+    font-size: 11px;
+}
+
+.analytics-outlook-status.is-urgent {
+    color: #b42318;
+}
+
+.analytics-outlook-status.is-low {
+    color: #b45309;
+}
+
+.analytics-outlook-list li > strong:last-child {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+}
+
+.analytics-outlook-link {
+    align-self: flex-start;
+    margin-top: auto;
+    padding-top: 8px;
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.analytics-outlook-link:hover {
+    text-decoration: underline;
+}
+
+.analytics-workforce-outlook-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 9px;
+}
+
+.analytics-workforce-outlook-metrics > div {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    padding: 9px;
+    border-radius: 9px;
+    background: #f7f9fc;
+}
+
+.analytics-workforce-outlook-metrics small {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.35;
+}
+
+.analytics-workforce-outlook-metrics strong {
+    font-size: 19px;
+}
+
+.analytics-outlook-note {
+    margin: 0 0 6px;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
 .analytics-insight-links {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
@@ -248,6 +508,18 @@
 }
 
 @media (max-width: 900px) {
+    .analytics-overview-summary {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .analytics-overview-outlooks {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .analytics-overview-outlooks > :last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+    }
+
     .analytics-workforce-summary {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -266,6 +538,56 @@
 
     .analytics-business-insights {
         padding: 13px;
+    }
+
+    .analytics-overview-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 7px;
+    }
+
+    .analytics-overview-summary .analytics-summary-card {
+        min-height: 82px;
+        padding: 10px;
+    }
+
+    .analytics-overview-summary .analytics-card-icon {
+        flex-basis: 30px;
+        width: 30px;
+        height: 30px;
+    }
+
+    .analytics-overview-summary .analytics-summary-card strong {
+        font-size: 17px;
+    }
+
+    .analytics-overview-outlooks {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+    }
+
+    .analytics-overview-outlooks > :last-child:nth-child(odd) {
+        grid-column: auto;
+    }
+
+    .analytics-overview-chart {
+        min-height: 190px;
+    }
+
+    .analytics-overview-chart canvas {
+        height: 180px;
+    }
+
+    .analytics-chart-legend {
+        flex-wrap: wrap;
+    }
+
+    .analytics-chart-legend strong {
+        width: 100%;
+        margin-left: 0;
+    }
+
+    .analytics-priority-list {
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .analytics-workforce-summary {
@@ -305,7 +627,9 @@
 
 @media (prefers-reduced-motion: reduce) {
     .analytics-tabs [role="tab"],
-    .analytics-insight-links a {
+    .analytics-insight-links a,
+    .analytics-priority-item,
+    .analytics-summary-card {
         transition: none;
     }
 }

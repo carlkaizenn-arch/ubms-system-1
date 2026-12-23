@@ -9,6 +9,7 @@ use App\Models\Role;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\Analytics\PredictionReader;
+use App\Services\Analytics\WorkforceAnalyticsService;
 use Database\Seeders\LocalAnalyticsDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -67,6 +68,9 @@ class PredictiveAnalyticsTest extends TestCase
         $this->get(route('inventory.products.index'))->assertOk()->assertSee('Days until stockout')->assertSee('Suggested reorder');
         $this->get(route('analytics.index'))->assertOk()->assertSee('Expected transactions')
             ->assertSee('Expected revenue')->assertSee('Next 7 days')->assertSee('Actual vs forecast')
+            ->assertSee('Actual vs forecast revenue')->assertSee('Business Priorities')
+            ->assertSee('Restock priorities')->assertSee('Service outlook')->assertSee('Workforce outlook')
+            ->assertSee('data-analytics-dashboard-chart', false)
             ->assertSee('Products to restock')->assertSee('Forecast accuracy')->assertDontSee('Promotion savings recorded · last 90 days')
             ->assertSee('data-analytics-tabs', false)
             ->assertSee('role="tab" data-analytics-tab-link="overview"', false)
@@ -310,7 +314,7 @@ class PredictiveAnalyticsTest extends TestCase
         $this->actingAs($this->administrator());
 
         $expectedContent = [
-            'overview' => 'Business insights',
+            'overview' => 'Business Priorities',
             'sales' => 'Actual vs forecast',
             'inventory' => 'Restock Recommendations',
             'services' => 'Service Demand Forecast',
@@ -450,8 +454,17 @@ class PredictiveAnalyticsTest extends TestCase
             ->assertOk()->assertSee('Out of stock device')->assertSee('Out of stock')
             ->assertSee('Products needing restock')->assertSee('Urgent shortages')
             ->assertSee('data-restock-calculation', false);
-        $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_status' => 'urgent']))
-            ->assertOk()->assertSee('Out of stock device')->assertDontSee('Lead time restock device');
+        $urgentInventoryResponse = $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_status' => 'urgent']))
+            ->assertOk()->assertSee('Out of stock device');
+        $urgentInventoryDocument = new \DOMDocument;
+        $previousLibxmlErrorState = libxml_use_internal_errors(true);
+        $urgentInventoryDocument->loadHTML($urgentInventoryResponse->getContent());
+        libxml_clear_errors();
+        libxml_use_internal_errors($previousLibxmlErrorState);
+        $urgentInventoryPanel = (new \DOMXPath($urgentInventoryDocument))->query('//*[@data-analytics-tab-panel="inventory"]')->item(0);
+        $this->assertInstanceOf(\DOMElement::class, $urgentInventoryPanel);
+        $this->assertStringContainsString('Out of stock device', $urgentInventoryPanel->textContent);
+        $this->assertStringNotContainsString('Lead time restock device', $urgentInventoryPanel->textContent);
         $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_status' => 'low', 'inventory_search' => 'TEST-LOW-001']))
             ->assertOk()->assertSee('Lead time restock device')->assertSee('Lead-time demand plus reorder buffer')
             ->assertSee('30 pc')->assertSee('100 days');
@@ -518,6 +531,7 @@ class PredictiveAnalyticsTest extends TestCase
         }
         $recorded = 0;
         $approvedLeaveDate = null;
+        $correctionDate = null;
         for ($offset = 30; $offset >= 1 && $recorded < 15; $offset--) {
             $date = now('Asia/Manila')->startOfDay()->subDays($offset);
             if ($date->isWeekend()) {
@@ -533,6 +547,8 @@ class PredictiveAnalyticsTest extends TestCase
             ]);
             if ($recorded === 1) {
                 $approvedLeaveDate = $date->toDateString();
+            } elseif ($recorded === 2) {
+                $correctionDate = $date->toDateString();
             }
             $recorded++;
         }
@@ -556,6 +572,15 @@ class PredictiveAnalyticsTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        DB::table('attendance_corrections')->insert([
+            'employee_id' => $employee->id,
+            'attendance_date' => $correctionDate,
+            'requested_values' => json_encode(['status' => 'present']),
+            'reason' => 'Review corrected attendance',
+            'status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         $this->actingAs($user)->get(route('analytics.index', ['tab' => 'workforce', 'attendance_period' => 30]))
             ->assertOk()
@@ -563,8 +588,17 @@ class PredictiveAnalyticsTest extends TestCase
             ->assertSee('Recorded absences')
             ->assertSee('Workforce Test')
             ->assertSee('missing logs')
-            ->assertSee('Expected workforce attendance')
+            ->assertSee('Expected employee workdays')
+            ->assertSee('eligible scheduled workdays')
             ->assertSee('aggregate weekday attendance rates');
+
+        $workforce = app(WorkforceAnalyticsService::class)->analyze(30);
+        $employeeSummary = $workforce['employees']->sole();
+        $this->assertGreaterThan(0, $employeeSummary->missing);
+        $this->assertSame(1, $workforce['pending_corrections']);
+        $this->assertSame($employeeSummary->present + $employeeSummary->absent + $employeeSummary->missing, $employeeSummary->scheduled);
+        $this->assertSame(round($employeeSummary->present / $employeeSummary->scheduled * 100, 1), round($employeeSummary->rate, 1));
+        $this->assertNotSame(round($employeeSummary->present / ($employeeSummary->present + $employeeSummary->absent) * 100, 1), round($employeeSummary->rate, 1));
     }
 
     public function test_workforce_tab_is_not_exposed_without_attendance_permission(): void
