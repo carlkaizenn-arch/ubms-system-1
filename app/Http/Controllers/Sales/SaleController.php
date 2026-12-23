@@ -114,7 +114,18 @@ class SaleController extends Controller
                 'unit:id,abbreviation',
                 'inventoryBalances' => fn ($query) => $query->where('location_id', $store->id),
             ])
-            ->get(['id', 'name', 'sku', 'barcode', 'unit_id', 'category_id', 'selling_price', 'tracks_inventory', 'reorder_level']);
+            ->get([
+                'id',
+                'name',
+                'sku',
+                'barcode',
+                'unit_id',
+                'category_id',
+                'image_path',
+                'selling_price',
+                'tracks_inventory',
+                'reorder_level',
+            ]);
         $productPromotions = $promotionPricing->activeProductPromotionsFor($products);
         $reserved = DB::table('service_parts_used')->whereIn('product_id', $products->modelKeys())
             ->where('warehouse_location_id', $store->id)->whereNull('inventory_movement_id')->whereNull('removed_at')
