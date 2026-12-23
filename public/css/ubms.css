@@ -95,6 +95,8 @@ button, input { font: inherit; }
 .analytics-inventory-filters input, .analytics-inventory-filters select { min-height: 38px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); }
 .analytics-search-field { flex: 1 1 260px; }
 .analytics-search-field input { width: 100%; }
+.analytics-clear-search { align-self: center; color: #1768db; font-size: 11px; font-weight: 700; text-decoration: none; }
+.analytics-clear-search:hover { text-decoration: underline; text-underline-offset: 2px; }
 .analytics-rows-select { display: flex !important; align-items: center; gap: 6px !important; }
 .analytics-row-actions { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .analytics-row-actions .button-small { min-height: 32px; padding: 6px 9px; font-size: 12px; }

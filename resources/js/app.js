@@ -66,7 +66,9 @@ window.initializeAnalyticsCharts = () => {
                 else form.submit();
             }, 300);
         });
+        form.addEventListener('submit', () => window.clearTimeout(searchTimer));
         form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => {
+            window.clearTimeout(searchTimer);
             if (form.requestSubmit) form.requestSubmit();
             else form.submit();
         }));

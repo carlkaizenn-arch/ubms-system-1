@@ -67,16 +67,17 @@
         @if ($canInventory)
             <section class="panel analytics-section" id="inventory-forecast">
                 <div class="panel-heading"><div><span class="panel-kicker">INVENTORY OUTLOOK</span><h2>Demand and restock suggestions</h2><p>Incoming quantity is deducted from projected need so open orders are not counted twice.</p></div></div>
-                @if ($inventory->isEmpty())
-                    <div class="analytics-empty"><strong>{{ $inventoryView === 'all' ? 'No tracked products match this search.' : 'No products currently need restocking.' }}</strong><p>{{ $inventoryView === 'all' ? 'Try a different product name, SKU, or barcode.' : 'At least 14 days of recorded stock movement are needed for demand-based restock predictions. Configure reorder levels to improve suggested order quantities. Choose View all to inspect every active tracked product.' }}</p></div>
-                @else
-                    <form method="GET" action="{{ route('analytics.index') }}" class="analytics-inventory-filters" data-analytics-inventory-filters>
+                <form method="GET" action="{{ route('analytics.index') }}#inventory-forecast" class="analytics-inventory-filters" data-analytics-inventory-filters>
                         <input type="hidden" name="period" value="{{ $period }}"><input type="hidden" name="metric" value="{{ $metric }}">
                         <label class="analytics-search-field"><span class="sr-only">Search inventory</span><input type="search" name="inventory_search" value="{{ $inventorySearch }}" placeholder="Search product, SKU, or barcode" autocomplete="off"></label>
                         <label><span class="sr-only">Products shown</span><select name="inventory_view"><option value="restock" @selected($inventoryView === 'restock')>Restock needed</option><option value="all" @selected($inventoryView === 'all')>View all products</option></select></label>
                         <label class="analytics-rows-select">Rows <select name="inventory_page_size">@foreach ([10, 20, 50] as $size)<option value="{{ $size }}" @selected($inventoryPageSize === $size)>{{ $size }}</option>@endforeach</select></label>
                         <button class="button button-secondary" type="submit">Search</button>
-                    </form>
+                        @if ($inventorySearch !== '')<a class="analytics-clear-search" href="{{ route('analytics.index', ['period' => $period, 'metric' => $metric, 'inventory_view' => $inventoryView, 'inventory_page_size' => $inventoryPageSize]) }}#inventory-forecast">Clear search</a>@endif
+                </form>
+                @if ($inventory->isEmpty())
+                    <div class="analytics-empty"><strong>{{ $inventoryView === 'all' ? 'No tracked products match this search.' : ($inventorySearch !== '' ? 'No restock suggestions match this search.' : 'No products currently need restocking.') }}</strong><p>{{ $inventoryView === 'all' ? 'Try a different product name, SKU, or barcode.' : ($inventorySearch !== '' ? 'Try another search, clear the search, or choose View all products to inspect every active tracked product.' : 'At least 14 days of recorded stock movement are needed for demand-based restock predictions. Configure reorder levels to improve suggested order quantities. Choose View all to inspect every active tracked product.') }}</p></div>
+                @else
                     <div class="table-scroll analytics-table-scroll"><table class="data-table analytics-forecast-table"><thead><tr><th>Product</th><th>Available stock</th><th>Incoming</th><th>Demand · {{ $period }}d</th><th>Days left</th><th>Suggested restock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
                         @foreach ($inventoryPagination as $product)
                             @php
@@ -93,7 +94,7 @@
                         @endforeach
                     </tbody></table></div>
                     @if ($inventoryPagination->lastPage() > 1)
-                        <nav class="analytics-pagination" aria-label="Inventory results pages"><span>Showing {{ $inventoryPagination->firstItem() }}–{{ $inventoryPagination->lastItem() }} of {{ $inventoryPagination->total() }}</span><div>@if ($inventoryPagination->onFirstPage())<span class="is-disabled">Previous</span>@else<a href="{{ $inventoryPagination->previousPageUrl() }}">Previous</a>@endif<span>Page {{ $inventoryPagination->currentPage() }} of {{ $inventoryPagination->lastPage() }}</span>@if ($inventoryPagination->hasMorePages())<a href="{{ $inventoryPagination->nextPageUrl() }}">Next</a>@else<span class="is-disabled">Next</span>@endif</div></nav>
+                        <nav class="analytics-pagination" aria-label="Inventory results pages"><span>Showing {{ $inventoryPagination->firstItem() }}–{{ $inventoryPagination->lastItem() }} of {{ $inventoryPagination->total() }}</span><div>@if ($inventoryPagination->onFirstPage())<span class="is-disabled">Previous</span>@else<a href="{{ $inventoryPagination->previousPageUrl() }}#inventory-forecast">Previous</a>@endif<span>Page {{ $inventoryPagination->currentPage() }} of {{ $inventoryPagination->lastPage() }}</span>@if ($inventoryPagination->hasMorePages())<a href="{{ $inventoryPagination->nextPageUrl() }}#inventory-forecast">Next</a>@else<span class="is-disabled">Next</span>@endif</div></nav>
                     @endif
                     @if (! $inventoryHasForecast)<p class="panel-footnote">Demand, days-to-stockout, and velocity require at least 14 days of stock movement history. Current reorder-level checks are shown without an estimated demand.</p>@endif
                 @endif

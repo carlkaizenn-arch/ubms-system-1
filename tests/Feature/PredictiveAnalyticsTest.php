@@ -223,6 +223,7 @@ class PredictiveAnalyticsTest extends TestCase
         $restockProduct = Product::query()->create([
             'unit_id' => $unit->id,
             'sku' => 'TEST-RESTOCK-001',
+            'barcode' => 'RESTOCK-BARCODE-001',
             'name' => 'Restock Candidate',
             'stock_on_hand' => 4,
             'reorder_level' => 10,
@@ -267,6 +268,13 @@ class PredictiveAnalyticsTest extends TestCase
             ->assertDontSee('Available Product 11');
         $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_page_size' => 10, 'inventory_search' => 'TEST-STOCK-011']))
             ->assertOk()->assertSee('Available Product 11')->assertDontSee('Available Product 01');
+        $this->get(route('analytics.index', ['inventory_view' => 'all', 'inventory_search' => 'RESTOCK-BARCODE-001']))
+            ->assertOk()->assertSee('Restock Candidate')->assertDontSee('Available Product 01');
+        $this->get(route('analytics.index', ['inventory_view' => 'restock', 'inventory_search' => 'no-matching-restock-product']))
+            ->assertOk()->assertSee('No restock suggestions match this search.')
+            ->assertSee('Products shown')->assertSee('name="inventory_view"', false)
+            ->assertSee('View all products')->assertSee('Clear search')
+            ->assertSee(route('analytics.index').'#inventory-forecast', false);
     }
 
     public function test_alerts_without_source_ids_still_render(): void
