@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Analytics\AnalyticsGenerator;
 use App\Services\Analytics\PredictionReader;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -130,6 +131,53 @@ class AnalyticsController extends Controller
                     ? $rows->sortByDesc('predicted_value')->take(5)->values()
                     : $rows->sortBy('predicted_value')->take(5)->values())
             : collect();
+        $movementContext = collect(['new' => 0, 'zero_sales' => 0, 'insufficient_history' => 0]);
+        $movementScale = (float) $movementGroups->flatten(1)->max('predicted_value');
+        $movementEligibleCount = 0;
+        if ($canInventory) {
+            $forecastProductIds = $reader->snapshotRows('predictions')->where('module', 'inventory')
+                ->where('metric', 'daily_usage')->where('entity_type', 'product')->pluck('entity_id')->all();
+            $movementEligibleCount = count($forecastProductIds);
+            $rankedProductIds = $movementGroups->flatten(1)->pluck('entity_id')->filter()->unique()->all();
+            $rankedProducts = DB::table('products')->whereIn('id', $rankedProductIds)
+                ->get(['id', 'stock_on_hand', 'reorder_level'])->keyBy('id');
+            $movementGroups = $movementGroups->map(fn ($rows) => $rows->map(function (object $row, int $index) use ($movementScale, $rankedProducts): object {
+                $row->rank = $index + 1;
+                $row->bar_percent = $movementScale > 0 ? max(3, (float) $row->predicted_value / $movementScale * 100) : 0;
+                $row->stock_on_hand = (float) ($rankedProducts->get($row->entity_id)->stock_on_hand ?? 0);
+                $row->reorder_level = (float) ($rankedProducts->get($row->entity_id)->reorder_level ?? 0);
+
+                return $row;
+            }));
+
+            $analysisStart = $today->copy()->subDays(90)->startOfDay();
+            $recentStart = $today->copy()->subDays(28)->startOfDay();
+            $productsWithoutRank = DB::table('products')->where('is_active', true)->where('tracks_inventory', true)
+                ->whereNotIn('id', $forecastProductIds)->get(['id', 'created_at']);
+            $historicalMovement = DB::table('inventory_movements')->whereIn('movement_type', ['sale', 'service_part'])
+                ->where('quantity', '<', 0)->where('created_at', '>=', $analysisStart->copy()->utc())
+                ->where('created_at', '<', $today->copy()->startOfDay()->utc())
+                ->select('product_id')->selectRaw('COUNT(DISTINCT DATE(created_at)) as movement_days')
+                ->selectRaw('SUM(CASE WHEN created_at >= ? THEN -quantity ELSE 0 END) as recent_units', [$recentStart->copy()->utc()])
+                ->groupBy('product_id')->get()->keyBy('product_id');
+            foreach ($productsWithoutRank as $product) {
+                if ($product->created_at && Carbon::parse($product->created_at)->greaterThanOrEqualTo($analysisStart)) {
+                    $context = 'new';
+                } elseif ((int) ($historicalMovement->get($product->id)->movement_days ?? 0) === 0
+                    || (float) ($historicalMovement->get($product->id)->recent_units ?? 0) <= 0) {
+                    $context = 'zero_sales';
+                } elseif ((int) $historicalMovement->get($product->id)->movement_days < 14) {
+                    $context = 'insufficient_history';
+                } else {
+                    $context = 'insufficient_history';
+                }
+                $movementContext->put($context, $movementContext->get($context) + 1);
+            }
+        }
+        $movementPeriod = [
+            'start' => $today->copy()->subDays(90)->toDateString(),
+            'end' => $today->copy()->subDay()->toDateString(),
+        ];
         $upcomingDeliveries = $canPurchasing
             ? DB::table('purchase_orders as po')->join('suppliers as supplier', 'supplier.id', '=', 'po.supplier_id')
                 ->whereIn('po.status', ['ordered', 'partially_received'])
@@ -190,6 +238,9 @@ class AnalyticsController extends Controller
             'inventoryPageSize' => $inventoryPageSize,
             'inventoryHasForecast' => $inventory->contains(fn ($product) => $product->daily_demand > 0),
             'movementGroups' => $movementGroups,
+            'movementPeriod' => $movementPeriod,
+            'movementContext' => $movementContext,
+            'movementEligibleCount' => $movementEligibleCount,
             'upcomingDeliveries' => $upcomingDeliveries,
             'serviceForecasts' => $serviceForecasts,
             'comparison' => $comparison,

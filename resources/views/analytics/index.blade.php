@@ -4,6 +4,10 @@
 @section('content')
     <section class="analytics-dashboard" data-panel-region="analytics">
         <dialog class="panel panel-dialog" data-panel-loader aria-label="Purchase order form"><div data-panel-content></div><p role="alert" data-panel-error hidden></p><button class="button button-secondary" type="button" data-panel-close>Close</button></dialog>
+        <dialog class="stock-detail-drawer" data-stock-drawer aria-labelledby="analytics-stock-drawer-title">
+            <header class="stock-drawer-header"><div><span class="panel-kicker">INVENTORY QUICK VIEW</span><h2 id="analytics-stock-drawer-title">Stock details</h2></div><button class="button button-secondary" type="button" data-panel-close aria-label="Close stock details">Close</button></header>
+            <div class="stock-drawer-body" data-stock-drawer-content><p class="table-empty">Choose a product to view its stock details.</p></div>
+        </dialog>
         <p role="status" data-panel-status hidden></p>
         <header class="page-heading analytics-page-heading">
             <div>
@@ -99,9 +103,56 @@
                     @if (! $inventoryHasForecast)<p class="panel-footnote">Demand, days-to-stockout, and velocity require at least 14 days of stock movement history. Current reorder-level checks are shown without an estimated demand.</p>@endif
                 @endif
                 <div class="analytics-inventory-extras">
-                    <section><h3>Fast-moving products <small>Top 5</small></h3><a class="analytics-view-all" href="{{ route('inventory.products.index') }}">View all inventory →</a>@forelse ($movementGroups->get('fast_mover', collect()) as $product)<a href="{{ route('inventory.products.show', $product->entity_id) }}">{{ $product->label }} <span>{{ number_format((float) $product->predicted_value, 2) }}/day</span></a>@empty<span class="panel-footnote">No fast-mover classification available yet.</span>@endforelse</section>
-                    <section><h3>Slow-moving products <small>Top 5</small></h3><a class="analytics-view-all" href="{{ route('inventory.products.index') }}">View all inventory →</a>@forelse ($movementGroups->get('slow_mover', collect()) as $product)<a href="{{ route('inventory.products.show', $product->entity_id) }}">{{ $product->label }} <span>{{ number_format((float) $product->predicted_value, 2) }}/day</span></a>@empty<span class="panel-footnote">No slow-mover classification available yet.</span>@endforelse</section>
+                    @foreach ([['metric' => 'fast_mover', 'title' => 'Fast-moving products', 'trend' => 'up', 'tone' => 'fast'], ['metric' => 'slow_mover', 'title' => 'Slow-moving products', 'trend' => 'down', 'tone' => 'slow']] as $movementCard)
+                        @php
+                            $products = $movementGroups->get($movementCard['metric'], collect());
+                        @endphp
+                        <section @class(['analytics-movement-card', 'is-'.$movementCard['tone']])>
+                            <header class="analytics-movement-heading">
+                                <span class="analytics-movement-icon" aria-hidden="true">
+                                    @if ($movementCard['trend'] === 'up')
+                                        <svg viewBox="0 0 24 24" fill="none"><path d="M4 16.5 9 11l3.5 3.5L20 7"/><path d="M14.5 7H20v5.5"/></svg>
+                                    @else
+                                        <svg viewBox="0 0 24 24" fill="none"><path d="M4 7.5 9 13l3.5-3.5L20 17"/><path d="M14.5 17H20v-5.5"/></svg>
+                                    @endif
+                                </span>
+                                <div><h3>{{ $movementCard['title'] }}</h3><p>Top {{ $products->count() }} · {{ $movementPeriod['start'] }} to {{ $movementPeriod['end'] }}</p></div>
+                            </header>
+                            <p class="analytics-movement-scale">Average daily units · 28-day average within 90-day history</p>
+                            @if ($products->isEmpty())
+                                <p class="analytics-movement-empty">
+                                    @if ($movementEligibleCount === 1)
+                                        One product has enough history, but at least two are needed to create separate fast and slow rankings.
+                                    @else
+                                        No products qualify for a movement ranking yet. Each product needs at least 14 distinct movement days.
+                                    @endif
+                                </p>
+                            @else
+                                <ol class="analytics-movement-list">
+                                    @foreach ($products as $product)
+                                        <li>
+                                            <span class="analytics-movement-rank" aria-label="Rank {{ $product->rank }}">{{ $product->rank }}</span>
+                                            <div class="analytics-movement-product">
+                                                <a data-stock-detail href="{{ route('inventory.products.quick-view', $product->entity_id) }}" title="Open stock details for {{ $product->label }}">{{ $product->label }}</a>
+                                                <div class="analytics-movement-bar" aria-hidden="true"><span style="width: {{ $product->bar_percent }}%"></span></div>
+                                                @if ($movementCard['tone'] === 'slow' && $product->stock_on_hand <= 0)
+                                                    <small class="analytics-movement-stock is-unavailable">Out of stock · sales may be constrained</small>
+                                                @elseif ($movementCard['tone'] === 'slow' && $product->reorder_level > 0 && $product->stock_on_hand <= $product->reorder_level)
+                                                    <small class="analytics-movement-stock is-constrained">At/below reorder level · availability may limit sales</small>
+                                                @endif
+                                            </div>
+                                            <span class="analytics-movement-value" title="Average daily units from recorded POS sale and service-part inventory movements">{{ number_format((float) $product->predicted_value, 2) }}<small>units/day</small></span>
+                                        </li>
+                                    @endforeach
+                                </ol>
+                            @endif
+                            <a class="analytics-view-all" href="{{ route('inventory.products.index') }}">View all products <span aria-hidden="true">→</span></a>
+                        </section>
+                    @endforeach
                 </div>
+                @if ($movementContext->sum() > 0)
+                    <p class="analytics-movement-summary">Outside the rankings: {{ $movementContext['new'] }} new · {{ $movementContext['zero_sales'] }} with no recorded movement in the latest 28 days · {{ $movementContext['insufficient_history'] }} with limited movement history.</p>
+                @endif
             </section>
         @endif
 

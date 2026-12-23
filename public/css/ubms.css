@@ -123,6 +123,39 @@ button, input { font: inherit; }
 .analytics-service-card strong { color: var(--ink); }
 .analytics-deliveries-table { min-width: 660px; }
 .analytics-dashboard .notice { overflow-wrap: anywhere; }
+.analytics-inventory-extras { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 12px; }
+.analytics-inventory-extras .analytics-movement-card { display: flex; min-width: 0; min-height: 300px; flex-direction: column; gap: 12px; padding: 16px; background: var(--paper); transition: border-color .16s ease, background-color .16s ease; }
+.analytics-inventory-extras .analytics-movement-card:hover { border-color: color-mix(in srgb, var(--movement-accent) 32%, var(--line)); background: color-mix(in srgb, var(--movement-accent) 2%, var(--paper)); }
+.analytics-movement-card.is-fast { --movement-accent: #16834a; }
+.analytics-movement-card.is-slow { --movement-accent: #b66b08; }
+.analytics-movement-heading { display: flex; align-items: center; gap: 10px; }
+.analytics-movement-icon { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border-radius: 10px; color: var(--movement-accent); background: color-mix(in srgb, var(--movement-accent) 10%, white); }
+.analytics-movement-icon svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.analytics-inventory-extras .analytics-movement-heading h3 { color: var(--ink); font-size: 14px; }
+.analytics-movement-heading p, .analytics-movement-scale, .analytics-movement-context { margin: 3px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.analytics-movement-scale { margin: -5px 0 0 46px; }
+.analytics-movement-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.analytics-movement-list li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-width: 0; }
+.analytics-movement-rank { display: grid; width: 23px; height: 23px; place-items: center; border: 1px solid color-mix(in srgb, var(--movement-accent) 22%, var(--line)); border-radius: 7px; color: var(--movement-accent); background: color-mix(in srgb, var(--movement-accent) 6%, white); font-size: 11px; font-weight: 750; }
+.analytics-inventory-extras .analytics-movement-product { display: grid; min-width: 0; gap: 5px; }
+.analytics-inventory-extras .analytics-movement-product > a { display: block; overflow: hidden; color: var(--ink); font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.analytics-inventory-extras .analytics-movement-product > a:hover { color: var(--movement-accent); text-decoration: underline; text-underline-offset: 2px; }
+.analytics-movement-bar { height: 5px; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--movement-accent) 9%, #edf0f4); }
+.analytics-movement-bar span { display: block; height: 100%; border-radius: inherit; background: var(--movement-accent); transition: width .25s ease; }
+.analytics-movement-value { display: grid; min-width: 68px; justify-items: end; color: var(--ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.analytics-inventory-extras .analytics-movement-value small { color: var(--muted); font-size: 10px; }
+.analytics-inventory-extras .analytics-movement-stock { font-size: 10px; line-height: 1.35; }
+.analytics-inventory-extras .analytics-movement-stock.is-unavailable { color: #a52828; }
+.analytics-inventory-extras .analytics-movement-stock.is-constrained { color: #9a5a05; }
+.analytics-inventory-extras .analytics-movement-context { padding-top: 9px; border-top: 1px solid var(--line); }
+.analytics-movement-empty { margin: 0; padding: 14px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.analytics-inventory-extras a.analytics-view-all { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); font-weight: 700; text-decoration: none; }
+.analytics-inventory-extras a.analytics-view-all:hover { color: var(--movement-accent); }
+.analytics-movement-summary { margin: 0; padding: 0 2px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+@media (max-width: 680px) {
+    .analytics-inventory-extras { grid-template-columns: minmax(0, 1fr); }
+    .analytics-inventory-extras .analytics-movement-card { min-height: 0; }
+}
 @media (max-width: 680px) {
     .analytics-dashboard { gap: 12px; }
     .analytics-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

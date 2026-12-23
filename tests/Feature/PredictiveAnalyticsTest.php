@@ -49,6 +49,9 @@ class PredictiveAnalyticsTest extends TestCase
         }
 
         $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('Not generated yet');
+        $this->get(route('analytics.index'))->assertOk()
+            ->assertSee('No products qualify for a movement ranking yet')
+            ->assertSee('Outside the rankings: 1 new');
         $this->assertDatabaseEmpty('predictions');
         $this->artisan('analytics:generate')->assertSuccessful();
         $this->travel(11)->seconds();
@@ -180,6 +183,84 @@ class PredictiveAnalyticsTest extends TestCase
         ] as $route => $copy) {
             $this->followingRedirects()->get(route($route))->assertOk()->assertSee($copy);
         }
+    }
+
+    public function test_product_movement_cards_rank_precise_values_and_open_the_stock_details_drawer(): void
+    {
+        $this->seed();
+        $this->withoutVite();
+        $user = $this->administrator();
+        $unit = Unit::query()->firstOrFail();
+        $generatedAt = now()->format('Y-m-d H:i:s');
+        DB::table('predictions')->insert([
+            'module' => 'system', 'entity_type' => 'module', 'metric' => 'generated',
+            'period_start' => now()->toDateString(), 'period_end' => now()->toDateString(),
+            'predicted_value' => null, 'lower_bound' => null, 'upper_bound' => null,
+            'label' => null, 'generated_at' => $generatedAt,
+        ]);
+
+        $products = collect([
+            ['Fast item one', 'fast_mover', 3.125], ['Fast item two', 'fast_mover', 2.5],
+            ['Slow item one', 'slow_mover', 0.25], ['Slow item two', 'slow_mover', 0.75],
+        ])->map(function (array $item, int $index) use ($unit, $generatedAt): Product {
+            $product = Product::query()->create([
+                'unit_id' => $unit->id, 'sku' => 'MOVE-TEST-'.$index, 'name' => $item[0],
+                'stock_on_hand' => $index === 2 ? 0 : 20, 'reorder_level' => 5,
+                'tracks_inventory' => true, 'is_active' => true,
+            ]);
+            DB::table('predictions')->insert([
+                [
+                    'module' => 'inventory', 'entity_type' => 'product', 'entity_id' => $product->id,
+                    'metric' => $item[1], 'period_start' => now()->subDays(90)->toDateString(),
+                    'period_end' => now()->subDay()->toDateString(), 'predicted_value' => $item[2],
+                    'lower_bound' => null, 'upper_bound' => null, 'label' => $product->name,
+                    'generated_at' => $generatedAt,
+                ],
+                [
+                    'module' => 'inventory', 'entity_type' => 'product', 'entity_id' => $product->id,
+                    'metric' => 'daily_usage', 'period_start' => now()->subDays(90)->toDateString(),
+                    'period_end' => now()->subDay()->toDateString(), 'predicted_value' => $item[2],
+                    'lower_bound' => null, 'upper_bound' => null, 'label' => $product->name,
+                    'generated_at' => $generatedAt,
+                ],
+            ]);
+
+            return $product;
+        });
+        $unrankedProducts = collect(['New movement item', 'No recent sales item', 'Limited movement item'])
+            ->map(function (string $name, int $index) use ($unit): Product {
+                $product = Product::query()->create([
+                    'unit_id' => $unit->id, 'sku' => 'UNRANKED-'.$index, 'name' => $name,
+                    'stock_on_hand' => 10, 'reorder_level' => 2, 'tracks_inventory' => true, 'is_active' => true,
+                ]);
+                if ($index > 0) {
+                    $product->forceFill(['created_at' => now()->subDays(120)])->save();
+                }
+                if ($index > 0) {
+                    $movementDays = $index === 1 ? range(30, 43) : [3, 9, 18];
+                    foreach ($movementDays as $daysAgo) {
+                        DB::table('inventory_movements')->insert([
+                            'product_id' => $product->id, 'movement_type' => 'sale', 'quantity' => -1,
+                            'created_at' => now()->subDays($daysAgo), 'updated_at' => now()->subDays($daysAgo),
+                        ]);
+                    }
+                }
+
+                return $product;
+            });
+
+        $this->actingAs($user)->get(route('analytics.index'))->assertOk()
+            ->assertSee('Average daily units · 28-day average within 90-day history')
+            ->assertSee('90-day history', false)
+            ->assertSeeInOrder(['Fast item one', 'Fast item two'])
+            ->assertSeeInOrder(['Slow item one', 'Slow item two'])
+            ->assertSee('3.13')
+            ->assertSee('0.25')
+            ->assertSee('Out of stock · sales may be constrained')
+            ->assertSee('Outside the rankings: 1 new · 1 with no recorded movement in the latest 28 days · 1 with limited movement history.')
+            ->assertSee('data-stock-detail', false)
+            ->assertSee(route('inventory.products.quick-view', $products[0]->id), false)
+            ->assertSee('data-stock-drawer', false);
     }
 
     public function test_analytics_is_read_only_and_finance_predictions_are_private(): void
